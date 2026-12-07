@@ -159,7 +159,7 @@ export class PluginEngine {
   }
 
   buildMenu(filterCategory = "") {
-    const p = this.config.prefix || ".";
+    const p = this.config.prefix || "!";
     const cmds = this.uniqueCommands();
     const dets = this.activeDetectors();
 
@@ -215,7 +215,7 @@ export class PluginEngine {
     return handled;
   }
 
-  async runCommand(rawName, argsText, ctx) {
+  async handleCommand(rawName, argsText, ctx) {\n    return this.runCommand(rawName, argsText, ctx);\n  }\n\n  async runCommand(rawName, argsText, ctx) {
     const key = String(rawName || "").trim().toLowerCase();
     const entry = this.commands.get(key);
     if (!entry || entry.pluginDisabled) return false;
