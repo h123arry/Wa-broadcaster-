@@ -1,1 +1,51 @@
-# Wa-broadcaster-
+# WA Broadcaster
+
+WhatsApp automation with a private Telegram control centre.
+
+## Current architecture
+
+- WhatsApp connection: Baileys multi-file sessions, stored locally under `wa_sessions/`.
+- Telegram controller: private-chat pairing, session status, group listing, and invited-group join queue.
+- WhatsApp command prefix: `!`.
+- Plugin engine: loads command plugins from `src/plugins/` and builds the menu from the real registered commands.
+
+The long-term target is a modular library of 400 useful features. The menu reports the actual active command count; it does not pretend unfinished features are implemented.
+
+## Run
+
+Requires Node.js 20 or newer.
+
+1. Create a Telegram bot with BotFather and copy its token.
+2. Copy `.env.example` to `.env` and set `TELEGRAM_BOT_TOKEN`.
+3. Install dependencies with `npm install`.
+4. Start with `npm start`.
+5. Open your Telegram bot in a **private chat** and send `/start`.
+6. Choose **Pair WhatsApp**, enter your number with country code, then enter the returned code in WhatsApp → Linked devices → Link a device → Link with phone number.
+
+No website is required for pairing.
+
+## Environment
+
+- `TELEGRAM_BOT_TOKEN`: required to enable Telegram control.
+- `TELEGRAM_OWNER_IDS`: optional comma-separated Telegram numeric IDs reserved for future global-owner controls.
+- `TG_BRIDGE_PORT`: optional local bridge port (default 3099).
+- `TG_BRIDGE_KEY`: optional secret for local bridge requests. If omitted, a random per-process key is generated.
+
+## Telegram controls
+
+- Pair WhatsApp
+- Connection status
+- List groups on the paired account
+- Submit up to 200 invited WhatsApp group links for a confirmed, paced join queue
+- Browse the active WhatsApp command count
+- Disconnect the current user's own WhatsApp session
+
+Each Telegram user is assigned a separate WhatsApp session. The bot accepts control messages only in private Telegram chats. Pairing codes are sensitive: never forward or share them.
+
+## Safety and deployment notes
+
+- Never commit `.env`, `wa_sessions/`, `sessions/`, logs, or runtime configuration.
+- Use only group invitation links you are authorized to join.
+- Do not use the bot for unsolicited bulk messaging, scraping, or spam. Respect group rules and WhatsApp limits.
+- Before deployment, review repository history for accidentally committed WhatsApp session files. Removing a file from the latest commit does not erase it from Git history; revoke the linked WhatsApp device and rotate the session first.
+- Configure the Telegram token as a deployment secret, not in source code.
