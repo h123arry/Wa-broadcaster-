@@ -24,6 +24,7 @@ await engine.loadPlugins();
 
 let telegramController = null;
 const sessions = new Map();
+const dashboardSessions = new Map();
 let defaultSessionId = "default";
 
 function sanitizeSessionId(raw) {
@@ -265,16 +266,32 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 }
 
 const httpServer = http.createServer((req, res) => {
-  if (req.method !== "POST") {
-    res.writeHead(405, { "Content-Type": "application/json", Allow: "POST" });
-    return res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
+  if (req.method === "GET" && (req.url === "/" || req.url === "/dashboard")) {
+    fs.readFile(path.join(process.cwd(), "public", "dashboard.html"), "utf8")
+      .then((html) => {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(html);
+      })
+      .catch(() => {
+        res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Dashboard files are missing. Redeploy the latest repository commit.");
+      });
+    return;
   }
+  if (req.method !== "POST") {
+    res.writeHead(405, { "Content-Type": "application/json", Allow: "GET, POST" });
+    return res.end(JSON.stringify({ ok: false, error: "Method not allowed. Open the dashboard at /" }));
+  }
+  const cookieToken = String(req.headers.cookie || "").split(";").map((part) => part.trim()).find((part) => part.startsWith("wb_session="))?.slice("wb_session=".length) || "";
+  const cookieExpiry = dashboardSessions.get(cookieToken);
+  const dashboardAuthorized = Boolean(cookieToken && cookieExpiry && cookieExpiry > Date.now());
+  if (cookieToken && cookieExpiry && cookieExpiry <= Date.now()) dashboardSessions.delete(cookieToken);
   const suppliedKey = Buffer.from(String(req.headers["x-bridge-key"] || ""));
   const expectedKey = Buffer.from(TG_BRIDGE_KEY);
-  const authorized = suppliedKey.length === expectedKey.length && timingSafeEqual(suppliedKey, expectedKey);
-  if (!authorized) {
+  const bridgeAuthorized = suppliedKey.length === expectedKey.length && timingSafeEqual(suppliedKey, expectedKey);
+  if (req.url !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized) {
     res.writeHead(401, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ok: false, error: "Unauthorized" }));
+    return res.end(JSON.stringify({ ok: false, error: "Sign in to the dashboard first." }));
   }
   let body = "";
   let bodyTooLarge = false;
@@ -292,6 +309,30 @@ const httpServer = http.createServer((req, res) => {
     if (bodyTooLarge) return;
     try {
       const payload = body ? JSON.parse(body) : {};
+
+      if (req.url === "/dashboard/login") {
+        const configuredPassword = String(process.env.DASHBOARD_PASSWORD || "");
+        if (!configuredPassword) {
+          res.writeHead(503, { "Content-Type": "application/json" });
+          return res.end(JSON.stringify({ ok: false, error: "Dashboard password is not configured. Set DASHBOARD_PASSWORD in Render environment variables." }));
+        }
+        const suppliedPassword = Buffer.from(String(payload.password || ""));
+        const expectedPassword = Buffer.from(configuredPassword);
+        const valid = suppliedPassword.length === expectedPassword.length && timingSafeEqual(suppliedPassword, expectedPassword);
+        if (!valid) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          return res.end(JSON.stringify({ ok: false, error: "Incorrect dashboard password." }));
+        }
+        const token = randomUUID();
+        dashboardSessions.set(token, Date.now() + 8 * 60 * 60 * 1000);
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "Set-Cookie": `wb_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800`,
+        });
+        return res.end(JSON.stringify({ ok: true }));
+      }
+
       const sessionId = sanitizeSessionId(payload.sessionId || defaultSessionId);
 
       if (req.url === "/sessions") {
