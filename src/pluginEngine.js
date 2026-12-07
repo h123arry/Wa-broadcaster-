@@ -162,40 +162,53 @@ export class PluginEngine {
     const p = this.config.prefix || "!";
     const cmds = this.uniqueCommands();
     const dets = this.activeDetectors();
-
     const grouped = new Map();
-    for (const c of cmds) {
-      if (filterCategory && c.category !== filterCategory.toLowerCase()) continue;
-      if (!grouped.has(c.category)) grouped.set(c.category, []);
-      grouped.get(c.category).push(c);
+
+    for (const command of cmds) {
+      if (filterCategory && command.category !== filterCategory.toLowerCase()) continue;
+      if (!grouped.has(command.category)) grouped.set(command.category, []);
+      grouped.get(command.category).push(command);
     }
 
-    const sortedCategories = [...grouped.keys()].sort();
+    const categories = [...grouped.keys()].sort();
+    const visibleCount = categories.reduce((total, category) => total + grouped.get(category).length, 0);
     const lines = [
-      `╭━━━ ⚡ *COMMAND & AUTO-DETECT MENU* ━━━╮`,
-      `│ • Active Commands: *${cmds.length}*`,
-      `│ • Auto-Detectors: *${dets.length}* (${this.config.autoDetectEnabled ? "ON" : "OFF"})`,
-      `│ • Prefix: *${p}*  |  Reload: *${p}reload*`,
-      `╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯`,
+      "╭━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╮",
+      "       ⚡ WA BOT COMMAND CENTRE",
+      "╰━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╯",
+      "",
+      `  📚 Commands: ${visibleCount}${filterCategory ? ` in ${filterCategory}` : ""}`,
+      `  🧠 Auto-detect: ${this.config.autoDetectEnabled ? "ON" : "OFF"} (${dets.length} active)`,
+      `  ⌨️ Prefix: ${p}    🔄 Reload: ${p}reload`,
+      "",
+      "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
     ];
 
-    for (const cat of sortedCategories) {
-      const items = grouped.get(cat).sort((a, b) => a.name.localeCompare(b.name));
-      lines.push(`\n*${this.formatCategoryTitle(cat)}* (${items.length})`);
+    for (const category of categories) {
+      const items = grouped.get(category).sort((a, b) => a.name.localeCompare(b.name));
+      lines.push("", `┏━ ${this.formatCategoryTitle(category)} ━ (${items.length})`);
       for (const item of items) {
-        lines.push(`  ▸ \`${p}${item.name}\` — ${item.desc}`);
+        lines.push(`┃  ${p}${item.name}`);
+        if (item.desc) lines.push(`┃     ${String(item.desc).replace(/\\s+/g, " ").trim()}`);
       }
+      lines.push("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     }
 
     if (dets.length && !filterCategory) {
-      lines.push(`\n*🕵️ LIVE AUTO-DETECT RULES* (${dets.length})`);
-      for (const d of dets) {
-        lines.push(`  ▸ *${d.label}* [${d.category}]`);
+      lines.push("", `🕵️ AUTO-DETECT RULES (${dets.length})`);
+      for (const detector of dets) {
+        lines.push(`  • ${detector.label} · ${detector.category}`);
       }
     }
 
-    lines.push(`\n_Tip: Send \`${p}menu <category>\` (e.g., \`${p}menu utility\`) to filter._`);
-    return lines.join("\n");
+    lines.push(
+      "",
+      "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+      `💡 Filter: ${p}menu <category>`,
+      `Example: ${p}menu utility`,
+      "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+    );
+    return lines.join("\\n");
   }
 
   async runAutoDetectors(ctx) {
