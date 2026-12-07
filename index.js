@@ -11,9 +11,11 @@ import makeWASocket, {
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
 import { PluginEngine } from "./src/pluginEngine.js";
+import { startTelegramController } from "./src/telegramController.js";
+import { randomUUID } from "node:crypto";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
-const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || "voh-local-bridge-key";
+const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
 const SESSIONS_ROOT = path.resolve("./wa_sessions");
 
 const engine = new PluginEngine();
@@ -228,7 +230,6 @@ http.createServer((req, res) => {
             connected: Boolean(s.sock?.user),
             userId: s.sock?.user?.id || null,
             lastPairPhone: s.lastPairPhone || null,
-            lastPairCode: s.lastPairCode || null,
             lastDisconnectCode: s.lastDisconnectCode,
           });
         }
@@ -395,4 +396,4 @@ http.createServer((req, res) => {
   console.log(`[TG BRIDGE] http://127.0.0.1:${TG_BRIDGE_PORT}`);
 });
 
-createOrGetSession(defaultSessionId, { autoPromptCli: true });
+startTelegramController({ requestPairingForSession, createOrGetSession, getSession, engine });
