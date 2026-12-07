@@ -12,7 +12,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
-import { randomUUID } from "node:crypto";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -43,10 +43,15 @@ async function waitForSocketOpen(sock, timeoutMs = 15000) {
   return sock?.ws?.readyState === 1;
 }
 
-async function createOrGetSession(rawSessionId = "default", { autoPromptCli = false } = {}) {
+async function createOrGetSession(rawSessionId = "default", { autoPromptCli = false, forceNew = false } = {}) {
   const sessionId = sanitizeSessionId(rawSessionId);
-  if (sessions.has(sessionId)) {
-    return sessions.get(sessionId);
+  const existing = sessions.get(sessionId);
+  if (existing && !forceNew) return existing;
+  if (existing && forceNew) {
+    existing.manualStop = true;
+    try { existing.sock?.end?.(new Error("Session restart requested")); } catch {}
+    sessions.delete(sessionId);
+    await new Promise((resolve) => setTimeout(resolve, 300));
   }
 
   const authDir = path.join(SESSIONS_ROOT, sessionId);
@@ -63,6 +68,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
     lastPairPhone: "",
     lastPairCode: "",
     restarting: false,
+    manualStop: false,
   };
   sessions.set(sessionId, entry);
 
@@ -89,7 +95,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
           entry.pairingInFlight = false;
           const statusCode = lastDisconnect?.error?.output?.statusCode ?? null;
           entry.lastDisconnectCode = statusCode;
-          const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+          const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !entry.manualStop;
           entry.status = shouldReconnect ? `reconnecting_${statusCode || "close"}` : "logged_out";
           console.log(`[${sessionId}] Disconnected (${statusCode || "unknown"}). Reconnect: ${shouldReconnect}`);
           if (shouldReconnect) {
@@ -211,13 +217,31 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 }
 
 http.createServer((req, res) => {
-  if (req.headers["x-bridge-key"] !== TG_BRIDGE_KEY) {
+  if (req.method !== "POST") {
+    res.writeHead(405, { "Content-Type": "application/json", Allow: "POST" });
+    return res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
+  }
+  const suppliedKey = Buffer.from(String(req.headers["x-bridge-key"] || ""));
+  const expectedKey = Buffer.from(TG_BRIDGE_KEY);
+  const authorized = suppliedKey.length === expectedKey.length && timingSafeEqual(suppliedKey, expectedKey);
+  if (!authorized) {
     res.writeHead(401, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ ok: false, error: "Unauthorized" }));
   }
   let body = "";
-  req.on("data", (chunk) => (body += chunk));
+  let bodyTooLarge = false;
+  req.on("data", (chunk) => {
+    if (bodyTooLarge) return;
+    body += chunk;
+    if (Buffer.byteLength(body) > 1024 * 1024) {
+      bodyTooLarge = true;
+      res.writeHead(413, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "Request body exceeds 1 MB limit" }));
+      req.destroy();
+    }
+  });
   req.on("end", async () => {
+    if (bodyTooLarge) return;
     try {
       const payload = body ? JSON.parse(body) : {};
       const sessionId = sanitizeSessionId(payload.sessionId || defaultSessionId);
