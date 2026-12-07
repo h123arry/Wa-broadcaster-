@@ -189,7 +189,7 @@ export class PluginEngine {
       lines.push("", `┏━ ${this.formatCategoryTitle(category)} ━ (${items.length})`);
       for (const item of items) {
         lines.push(`┃  ${p}${item.name}`);
-        if (item.desc) lines.push(`┃     ${String(item.desc).replace(/\\s+/g, " ").trim()}`);
+        if (item.desc) lines.push(`┃     ${String(item.desc).replace(/\s+/g, " ").trim()}`);
       }
       lines.push("┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     }
@@ -208,7 +208,7 @@ export class PluginEngine {
       `Example: ${p}menu utility`,
       "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
     );
-    return lines.join("\\n");
+    return lines.join("\n");
   }
 
   async runAutoDetectors(ctx) {
