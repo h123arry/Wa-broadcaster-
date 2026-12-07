@@ -268,7 +268,7 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 const httpServer = http.createServer((req, res) => {
   // Normalize the request path so query strings and trailing slashes do not
   // accidentally bypass the dashboard and API route matching.
-  const pathname = new URL(pathname || "/", "http://localhost").pathname.replace(/\/+$/, "") || "/";
+  const pathname = new URL(req.url || "/", "http://localhost").pathname.replace(/\/+$/, "") || "/";
   if (req.method === "GET" && (pathname === "/" || pathname === "/dashboard")) {
     fs.readFile(path.join(process.cwd(), "public", "dashboard.html"), "utf8")
       .then((html) => {
