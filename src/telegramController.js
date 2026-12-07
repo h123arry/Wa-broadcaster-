@@ -21,13 +21,15 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   const lastAction = new Map();
   let offset = 0;
   let stopped = false;
+  const stopController = new AbortController();
+  let activePollController = null;
 
-  async function api(method, payload = {}) {
+  async function api(method, payload = {}, options = {}) {
     const response = await fetch(`${API}/bot${token}/${method}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(35000),
+      signal: options.signal || AbortSignal.timeout(35000),
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.ok) throw new Error(data.description || `Telegram API ${response.status}`);
@@ -341,8 +343,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   async function poll() {
     while (!stopped) {
+      const pollController = new AbortController();
+      activePollController = pollController;
       try {
-        const updates = await api("getUpdates", { offset, timeout: 25, allowed_updates: ["message", "callback_query"] });
+        const updates = await api(
+          "getUpdates",
+          { offset, timeout: 25, allowed_updates: ["message", "callback_query"] },
+          { signal: AbortSignal.any([pollController.signal, AbortSignal.timeout(35000)]) }
+        );
         for (const update of updates || []) {
           offset = update.update_id + 1;
           try {
@@ -355,16 +363,20 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
           }
         }
       } catch (error) {
+        if (stopped || stopController.signal.aborted) break;
         const message = String(error?.message || error);
         if (/conflict|terminated by other getUpdates request/i.test(message)) {
           console.warn("[TELEGRAM POLL] Another instance currently owns polling; retrying after a 12-second handover window.");
-          await sleep(12000);
+          await sleep(12000, undefined, { signal: stopController.signal }).catch(() => {});
         } else {
           console.error("[TELEGRAM POLL]", message);
-          await sleep(3000);
+          await sleep(3000, undefined, { signal: stopController.signal }).catch(() => {});
         }
+      } finally {
+        if (activePollController === pollController) activePollController = null;
       }
     }
+    console.log("[TELEGRAM] Polling stopped cleanly.");
   }
 
   api("deleteWebhook", { drop_pending_updates: false })
@@ -374,5 +386,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     })
     .catch((error) => console.error("[TELEGRAM INIT]", error?.message || error));
 
-  return { stop: () => { stopped = true; } };
+  return {
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      stopController.abort(new Error("Telegram controller stopping"));
+      activePollController?.abort(new Error("Telegram long poll cancelled for shutdown"));
+    },
+  };
 }
