@@ -216,7 +216,7 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
   }
 }
 
-http.createServer((req, res) => {
+const httpServer = http.createServer((req, res) => {
   if (req.method !== "POST") {
     res.writeHead(405, { "Content-Type": "application/json", Allow: "POST" });
     return res.end(JSON.stringify({ ok: false, error: "Method not allowed" }));
@@ -417,8 +417,26 @@ http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, error: err?.message || String(err) }));
     }
   });
-}).listen(PORT, "0.0.0.0", () => {
+});
+const server = httpServer;
+server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
 
-startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
+const telegramController = startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
+
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[SHUTDOWN] ${signal} received; closing bot services.`);
+  telegramController?.stop?.();
+  for (const entry of sessions.values()) {
+    entry.manualStop = true;
+    try { entry.sock?.end?.(new Error("Service shutting down")); } catch {}
+  }
+  httpServer.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 10000).unref();
+}
+process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => shutdown("SIGINT"));
