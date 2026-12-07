@@ -4,9 +4,13 @@ import os
 import re
 import aiohttp
 
-BOT_TOKEN = os.getenv("TG_BOT_TOKEN", "9050415150:AAFnV7y-yDCs6VdAk4eLrASGOQdYGly58h4")
-BRIDGE_URL = os.getenv("TG_BRIDGE_URL", "http://127.0.0.1:3199")
-BRIDGE_KEY = os.getenv("TG_BRIDGE_KEY", "voh-local-bridge-key")
+BOT_TOKEN = os.getenv("TG_BOT_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")
+if not BOT_TOKEN:
+    raise RuntimeError("Set TG_BOT_TOKEN or TELEGRAM_BOT_TOKEN in the environment.")
+BRIDGE_URL = os.getenv("TG_BRIDGE_URL", "http://127.0.0.1:3099")
+BRIDGE_KEY = os.getenv("TG_BRIDGE_KEY", "")
+if not BRIDGE_KEY:
+    raise RuntimeError("Set TG_BRIDGE_KEY in the environment before starting the legacy controller.")
 API_BASE = f"https://api.telegram.org/bot{BOT_TOKEN}"
 FILE_BASE = f"https://api.telegram.org/file/bot{BOT_TOKEN}"
 
