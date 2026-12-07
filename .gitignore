@@ -1,0 +1,7 @@
+node_modules/
+logs/
+tg_uploads/
+wa_sessions/
+sessions/
+.env
+*.log

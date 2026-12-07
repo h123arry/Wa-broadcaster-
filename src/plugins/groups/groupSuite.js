@@ -1,0 +1,169 @@
+export default {
+  name: "group-suite",
+  category: "groups",
+  description: "Live WhatsApp group inspection, admins, links & member tools",
+  commands: [
+    {
+      name: "ginfo",
+      aliases: ["groupinfo", "gcinfo"],
+      desc: "Show live group ID, subject, owner, admins & member count",
+      run: async ({ sock, jid, isGroup }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const meta = await sock.groupMetadata(jid);
+        const admins = (meta.participants || []).filter((p) => p.admin);
+        await sock.sendMessage(jid, {
+          text: [
+            `👥 *GROUP INFO*`,
+            `• Name: *${meta.subject}*`,
+            `• Members: *${meta.participants?.length || 0}*`,
+            `• Admins: *${admins.length}*`,
+            `• Restricted (Admins-only msgs): *${meta.restrict ? "Yes" : "No"}*`,
+            `• Announce mode: *${meta.announce ? "Yes" : "No"}*`,
+            `• JID: \`${jid}\``,
+          ].join("\n"),
+        });
+      },
+    },
+    {
+      name: "admins",
+      aliases: ["adminlist"],
+      desc: "List and mention all current group admins",
+      run: async ({ sock, jid, isGroup }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const meta = await sock.groupMetadata(jid);
+        const admins = (meta.participants || []).filter((p) => p.admin).map((p) => p.id);
+        const list = admins.map((u, i) => `${i + 1}. @${u.split("@")[0]}`).join("\n") || "None";
+        await sock.sendMessage(jid, { text: `🛡️ *GROUP ADMINS (${admins.length})*\n${list}`, mentions: admins });
+      },
+    },
+    {
+      name: "tagall",
+      aliases: ["mentionall"],
+      desc: "Mention every member in the current group with optional note",
+      run: async ({ sock, jid, isGroup }, args) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const meta = await sock.groupMetadata(jid);
+        const members = (meta.participants || []).map((p) => p.id);
+        const note = args.trim() || "Attention everyone";
+        const body = `📣 *${note}*\n\n` + members.map((m) => `@${m.split("@")[0]}`).join(" ");
+        await sock.sendMessage(jid, { text: body, mentions: members });
+      },
+    },
+    {
+      name: "hidetag",
+      desc: "Send a clean announcement notifying all members silently",
+      run: async ({ sock, jid, isGroup }, args) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const meta = await sock.groupMetadata(jid);
+        const members = (meta.participants || []).map((p) => p.id);
+        await sock.sendMessage(jid, { text: args.trim() || "📢 Group update", mentions: members });
+      },
+    },
+    {
+      name: "invitelink",
+      aliases: ["gclink"],
+      desc: "Fetch the group invite URL (requires bot admin rights)",
+      run: async ({ sock, jid, isGroup }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const code = await sock.groupInviteCode(jid);
+        await sock.sendMessage(jid, { text: `🔗 *Group Invite Link:*\nhttps://chat.whatsapp.com/${code}` });
+      },
+    },
+    {
+      name: "revokelink",
+      desc: "Revoke and generate a fresh group invite URL",
+      run: async ({ sock, jid, isGroup }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const code = await sock.groupRevokeInvite(jid);
+        await sock.sendMessage(jid, { text: `♻️ *New Group Invite Link:*\nhttps://chat.whatsapp.com/${code}` });
+      },
+    },
+    {
+      name: "mute",
+      aliases: ["lockgc"],
+      desc: "Restrict group chat to admins only",
+      run: async ({ sock, jid, isGroup }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        await sock.groupSettingUpdate(jid, "announcement");
+        await sock.sendMessage(jid, { text: "🔒 Group locked to *admins only*." });
+      },
+    },
+    {
+      name: "unmute",
+      aliases: ["unlockgc"],
+      desc: "Allow all members to send messages in the group",
+      run: async ({ sock, jid, isGroup }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        await sock.groupSettingUpdate(jid, "not_announcement");
+        await sock.sendMessage(jid, { text: "🔓 Group unlocked for *all members*." });
+      },
+    },
+    {
+      name: "setsubject",
+      desc: "Change the group subject/title",
+      run: async ({ sock, jid, isGroup }, args) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        if (!args.trim()) return sock.sendMessage(jid, { text: "⚠️ Usage: `.setsubject New Group Name`" });
+        await sock.groupUpdateSubject(jid, args.trim());
+        await sock.sendMessage(jid, { text: `✅ Group title updated to *${args.trim()}*.` });
+      },
+    },
+    {
+      name: "setdesc",
+      desc: "Update the group description",
+      run: async ({ sock, jid, isGroup }, args) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        if (!args.trim()) return sock.sendMessage(jid, { text: "⚠️ Usage: `.setdesc New description`" });
+        await sock.groupUpdateDescription(jid, args.trim());
+        await sock.sendMessage(jid, { text: "✅ Group description updated." });
+      },
+    },
+    {
+      name: "promote",
+      desc: "Promote quoted/mentioned user to group admin",
+      run: async ({ sock, jid, isGroup, quotedSender, mentions }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const targets = mentions.length ? mentions : quotedSender ? [quotedSender] : [];
+        if (!targets.length) return sock.sendMessage(jid, { text: "⚠️ Reply to or @mention a user to promote." });
+        await sock.groupParticipantsUpdate(jid, targets, "promote");
+        await sock.sendMessage(jid, { text: "⬆️ Promoted to admin.", mentions: targets });
+      },
+    },
+    {
+      name: "demote",
+      desc: "Demote quoted/mentioned admin to regular member",
+      run: async ({ sock, jid, isGroup, quotedSender, mentions }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const targets = mentions.length ? mentions : quotedSender ? [quotedSender] : [];
+        if (!targets.length) return sock.sendMessage(jid, { text: "⚠️ Reply to or @mention an admin to demote." });
+        await sock.groupParticipantsUpdate(jid, targets, "demote");
+        await sock.sendMessage(jid, { text: "⬇️ Demoted from admin.", mentions: targets });
+      },
+    },
+    {
+      name: "kick",
+      desc: "Remove quoted/mentioned member from the group",
+      run: async ({ sock, jid, isGroup, quotedSender, mentions }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const targets = mentions.length ? mentions : quotedSender ? [quotedSender] : [];
+        if (!targets.length) return sock.sendMessage(jid, { text: "⚠️ Reply to or @mention a user to remove." });
+        await sock.groupParticipantsUpdate(jid, targets, "remove");
+        await sock.sendMessage(jid, { text: "🚪 Removed from group.", mentions: targets });
+      },
+    },
+    {
+      name: "membercount",
+      aliases: ["totalmembers"],
+      desc: "Show total members and admin/regular breakdown",
+      run: async ({ sock, jid, isGroup }) => {
+        if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
+        const meta = await sock.groupMetadata(jid);
+        const total = meta.participants?.length || 0;
+        const admins = (meta.participants || []).filter((p) => p.admin).length;
+        await sock.sendMessage(jid, {
+          text: `📊 *${meta.subject}*\n• Total Members: *${total}*\n• Admins: *${admins}*\n• Regular Members: *${Math.max(0, total - admins)}*`,
+        });
+      },
+    },
+  ],
+};

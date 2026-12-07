@@ -1,0 +1,3138 @@
+{
+  "status": "halted_errors",
+  "vcfPath": "/data/data/com.termux/files/home/wa-broadcaster/vcf_uploads/1795948446077_filtered_50plus_174_groups.vcf",
+  "queue": [
+    {
+      "id": 1,
+      "type": "invite",
+      "value": "G75fcrIHzdpK2eVYB12nSI",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:07.629Z",
+      "error": null
+    },
+    {
+      "id": 2,
+      "type": "invite",
+      "value": "BQ79ow66ZbPAPCOskQvXh9",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:10.669Z",
+      "error": null
+    },
+    {
+      "id": 3,
+      "type": "invite",
+      "value": "G0edNqyuJpLA4REqo5Zblm",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:14.029Z",
+      "error": null
+    },
+    {
+      "id": 4,
+      "type": "invite",
+      "value": "GNsmCJkuRZKE4aD24647sW",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 5,
+      "type": "invite",
+      "value": "HFe6MDp3mWKHec0zg4Jmme",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:20.348Z",
+      "error": null
+    },
+    {
+      "id": 6,
+      "type": "invite",
+      "value": "BRqaJ7q3BPg2IXOUT3N1gD",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:22.827Z",
+      "error": null
+    },
+    {
+      "id": 7,
+      "type": "invite",
+      "value": "KxG6knr5rpk4Oe9fCOOD6x",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 8,
+      "type": "invite",
+      "value": "CJfybKxbf6S4MrYlSXp08h",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:29.718Z",
+      "error": null
+    },
+    {
+      "id": 9,
+      "type": "invite",
+      "value": "KfQ3td2q61OAkEYzM4dYTq",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:32.720Z",
+      "error": null
+    },
+    {
+      "id": 10,
+      "type": "invite",
+      "value": "CQlJAdRR83OA5T0llmB2B4",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:36.430Z",
+      "error": null
+    },
+    {
+      "id": 11,
+      "type": "invite",
+      "value": "HIDlFnL1yCL7pwaUq3E47j",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:39.516Z",
+      "error": null
+    },
+    {
+      "id": 12,
+      "type": "invite",
+      "value": "HNZOBVLqpIu0qvqJG3JzJR",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 13,
+      "type": "invite",
+      "value": "H3bNlozBPpTGFAosZQCQzw",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 14,
+      "type": "invite",
+      "value": "GacOo89Pgaf6bRjejcIfn3",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:48.352Z",
+      "error": null
+    },
+    {
+      "id": 15,
+      "type": "invite",
+      "value": "L9C5d14NDp1LvI2c38JrLM",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:34:51.548Z",
+      "error": null
+    },
+    {
+      "id": 16,
+      "type": "invite",
+      "value": "DH0wjE74I60HlKvJo1Jigq",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 17,
+      "type": "invite",
+      "value": "KPg6kLBDEJrCDQAbXIVEfF",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 18,
+      "type": "invite",
+      "value": "GrIl8EnCbqdJtwKlHmhUcu",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 19,
+      "type": "invite",
+      "value": "FFkCykcAjOA2sz2ckH8ane",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 20,
+      "type": "invite",
+      "value": "LQfi8myuQy9FC7E5EkHC2E",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:35:06.957Z",
+      "error": null
+    },
+    {
+      "id": 21,
+      "type": "invite",
+      "value": "DNqn1I7o6su3tUCVHKHk6g",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:35:10.430Z",
+      "error": null
+    },
+    {
+      "id": 22,
+      "type": "invite",
+      "value": "JqoQ5Xhh6ekA28W7rzUopn",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:35:13.799Z",
+      "error": null
+    },
+    {
+      "id": 23,
+      "type": "invite",
+      "value": "Hovx3EA2DPT3alYESaOU2U",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:35:16.707Z",
+      "error": null
+    },
+    {
+      "id": 24,
+      "type": "invite",
+      "value": "GPtSmMU4fJADCYRdvedddW",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:35:19.976Z",
+      "error": null
+    },
+    {
+      "id": 25,
+      "type": "invite",
+      "value": "FV4X0yBkJZt9GqVSMu3Qj5",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 26,
+      "type": "invite",
+      "value": "H5W9rDifsUu17CPVxRCXLQ",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 27,
+      "type": "invite",
+      "value": "H0rGtPVkNHaG3onoEwou4J",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 28,
+      "type": "invite",
+      "value": "DTBHcd6zFvDEXH2Vh9fgLn",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:35:31.468Z",
+      "error": null
+    },
+    {
+      "id": 29,
+      "type": "invite",
+      "value": "DLITvsOCK609amqXojGPr5",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 30,
+      "type": "invite",
+      "value": "C9DtTGmWAM8EiwJFBxtxe4",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 31,
+      "type": "invite",
+      "value": "J0KkmhCzIVXAD4aMwZ6GAZ",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 32,
+      "type": "invite",
+      "value": "H8rWDcgCe47HLtzKtOsz6C",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 33,
+      "type": "invite",
+      "value": "KmdO6EHEFm08eQiSyaaIN2",
+      "status": "failed",
+      "attempts": 2,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 34,
+      "type": "invite",
+      "value": "DEgPtFPXRkZFPTSY4epYjF",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 35,
+      "type": "invite",
+      "value": "BSkxP9kjWhmH6154y6hX2m",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:35:53.161Z",
+      "error": null
+    },
+    {
+      "id": 36,
+      "type": "invite",
+      "value": "HVJpEA2NWMXIIsHZ4k7SeY",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 37,
+      "type": "invite",
+      "value": "BonoalxmXEpGHMRVj6EJcj",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 38,
+      "type": "invite",
+      "value": "IylUvgO5yF75Y3zPJHvXVQ",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 39,
+      "type": "invite",
+      "value": "LLJSid1sEX44Lk9yxJJeHc",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:05.388Z",
+      "error": null
+    },
+    {
+      "id": 40,
+      "type": "invite",
+      "value": "Gpl9PApDUtP5LmqtIO86Jt",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:08.759Z",
+      "error": null
+    },
+    {
+      "id": 41,
+      "type": "invite",
+      "value": "BD3wXdxXS9ECHLjK37zMq6",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 42,
+      "type": "invite",
+      "value": "FvsvsE4GSYL1ocZgisPGVZ",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 43,
+      "type": "invite",
+      "value": "KBsAQeCsXUV0OzvaaQJgNb",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 44,
+      "type": "invite",
+      "value": "G3JBukEGr7HBElKXKvOc4Y",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 45,
+      "type": "invite",
+      "value": "I057FMTD8xOIaet9pR327r",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:23.278Z",
+      "error": null
+    },
+    {
+      "id": 46,
+      "type": "invite",
+      "value": "KS83PR3sMl4C6RWCOOaNno",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 47,
+      "type": "invite",
+      "value": "HxqqjK476s3AjtDtiWTxwa",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 48,
+      "type": "invite",
+      "value": "HEw7fpK9jp7GzrYOi5AlVQ",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:32.655Z",
+      "error": null
+    },
+    {
+      "id": 49,
+      "type": "invite",
+      "value": "BsyAYYkimfk56cDQFwmX9X",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:35.749Z",
+      "error": null
+    },
+    {
+      "id": 50,
+      "type": "invite",
+      "value": "LBQrOcugmvN9Ynbls9AY1R",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 51,
+      "type": "invite",
+      "value": "JEeN2VV4ebD0l8WPTTE43i",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:41.170Z",
+      "error": null
+    },
+    {
+      "id": 52,
+      "type": "invite",
+      "value": "ISlwOBjJsEUCcAb7eNf6CM",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:44.110Z",
+      "error": null
+    },
+    {
+      "id": 53,
+      "type": "invite",
+      "value": "IYgqwga3Nvs9lOePmiqMG3",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:47.150Z",
+      "error": null
+    },
+    {
+      "id": 54,
+      "type": "invite",
+      "value": "HFPuDnqBTP40nSJD953QPd",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 55,
+      "type": "invite",
+      "value": "K6sgM8kgst5DT6YFgJR3Q0",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:36:52.938Z",
+      "error": null
+    },
+    {
+      "id": 56,
+      "type": "invite",
+      "value": "CR853u54NKVJAdDasB8Kwo",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:37:24.942Z",
+      "error": null
+    },
+    {
+      "id": 57,
+      "type": "invite",
+      "value": "BbvOITtNRufFaBlwlpsZAd",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 58,
+      "type": "invite",
+      "value": "Hqo318AM0Lm5aKDLrI9qAN",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:37:30.902Z",
+      "error": null
+    },
+    {
+      "id": 59,
+      "type": "invite",
+      "value": "EHo96JTmrGG45mmxCvrIEl",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:37:33.940Z",
+      "error": null
+    },
+    {
+      "id": 60,
+      "type": "invite",
+      "value": "Hk1sZRbYBE54VNPQP7M5gb",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 61,
+      "type": "invite",
+      "value": "DGuK3sNzRxb6Z3GmEdj5k0",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:37:40.414Z",
+      "error": null
+    },
+    {
+      "id": 62,
+      "type": "invite",
+      "value": "HVcg7hfh82rJYsf0JCuRfg",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:37:44.094Z",
+      "error": null
+    },
+    {
+      "id": 63,
+      "type": "invite",
+      "value": "EM0O7nUXj7YHKUKoc9ZZXk",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:37:47.812Z",
+      "error": null
+    },
+    {
+      "id": 64,
+      "type": "invite",
+      "value": "DQqIuQHJJcw48SGhodSi5s",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 65,
+      "type": "invite",
+      "value": "JATmO6Nvr5Z0bsNn1dvwdG",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:37:54.818Z",
+      "error": null
+    },
+    {
+      "id": 66,
+      "type": "invite",
+      "value": "HLfZ6c6AXWq01LJtnwSdxx",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "conflict"
+    },
+    {
+      "id": 67,
+      "type": "invite",
+      "value": "CqvmoZtfYHw3Yl8L849Nd9",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:01.448Z",
+      "error": null
+    },
+    {
+      "id": 68,
+      "type": "invite",
+      "value": "CHWpZWEmuKnIYdYBM6wO7k",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:04.566Z",
+      "error": null
+    },
+    {
+      "id": 69,
+      "type": "invite",
+      "value": "CKbiSNE5B8c76K6OFqsKVw",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:07.426Z",
+      "error": null
+    },
+    {
+      "id": 70,
+      "type": "invite",
+      "value": "BOBgtbLLbVfIOdvpG7CVjs",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:11.124Z",
+      "error": null
+    },
+    {
+      "id": 71,
+      "type": "invite",
+      "value": "ICOqGSEDUl2L8YDpLDLz1g",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:14.262Z",
+      "error": null
+    },
+    {
+      "id": 72,
+      "type": "invite",
+      "value": "GaNiH5CoUNy0K0LWfN7f9y",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:21.999Z",
+      "error": null
+    },
+    {
+      "id": 73,
+      "type": "invite",
+      "value": "C5ljKVQJ0tO97XYvyBCcYa",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:25.873Z",
+      "error": null
+    },
+    {
+      "id": 74,
+      "type": "invite",
+      "value": "C62iYZLbWDbLCAiMoP6iGo",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:29.835Z",
+      "error": null
+    },
+    {
+      "id": 75,
+      "type": "invite",
+      "value": "Cus27VehcLXLgxcHk1mwKT",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:34.233Z",
+      "error": null
+    },
+    {
+      "id": 76,
+      "type": "invite",
+      "value": "Lfx9Q8qe595HAb9Kvp6MQ7",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:39.690Z",
+      "error": null
+    },
+    {
+      "id": 77,
+      "type": "invite",
+      "value": "Lr6Pw1GSLPTK3gdkKsqp3H",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:42.882Z",
+      "error": null
+    },
+    {
+      "id": 78,
+      "type": "invite",
+      "value": "I3xWHj9g2pl71MX5QX8shE",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:45.954Z",
+      "error": null
+    },
+    {
+      "id": 79,
+      "type": "invite",
+      "value": "DryCiDbPKwZ0dwOIfhxemY",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:49.536Z",
+      "error": null
+    },
+    {
+      "id": 80,
+      "type": "invite",
+      "value": "KlHPgx5aQ9qFILEjFYvVZl",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:52.679Z",
+      "error": null
+    },
+    {
+      "id": 81,
+      "type": "invite",
+      "value": "HrTn4d0SLul3jSmWGDyBit",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:56.249Z",
+      "error": null
+    },
+    {
+      "id": 82,
+      "type": "invite",
+      "value": "LqHTrnDthk2DyZiVlTcRYw",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:38:59.605Z",
+      "error": null
+    },
+    {
+      "id": 83,
+      "type": "invite",
+      "value": "IqCCrQtmsG5FvL41VWDhFi",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:03.518Z",
+      "error": null
+    },
+    {
+      "id": 84,
+      "type": "invite",
+      "value": "FgwE4x3TNuI6nZzgR5KQDp",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:07.103Z",
+      "error": null
+    },
+    {
+      "id": 85,
+      "type": "invite",
+      "value": "BXHWcSYeaApFnWgEA5of9j",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:12.158Z",
+      "error": null
+    },
+    {
+      "id": 86,
+      "type": "invite",
+      "value": "G9c2YCdCIg27YRPtN2BfSL",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:15.753Z",
+      "error": null
+    },
+    {
+      "id": 87,
+      "type": "invite",
+      "value": "Kq51lK8yd3mJNoUCQUwVE5",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:19.358Z",
+      "error": null
+    },
+    {
+      "id": 88,
+      "type": "invite",
+      "value": "BxBINMoC02wGfHbzpG30F3",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:23.024Z",
+      "error": null
+    },
+    {
+      "id": 89,
+      "type": "invite",
+      "value": "IYrz5xzWXIM8zCpguwxyly",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:26.375Z",
+      "error": null
+    },
+    {
+      "id": 90,
+      "type": "invite",
+      "value": "JvmKA4DqHgNA5dBhtwefJ8",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:30.688Z",
+      "error": null
+    },
+    {
+      "id": 91,
+      "type": "invite",
+      "value": "GAsBvZr5olO8ms7GDmpNom",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:34.320Z",
+      "error": null
+    },
+    {
+      "id": 92,
+      "type": "invite",
+      "value": "KfSm8Crkz4QAC1BpGD8chX",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:38.308Z",
+      "error": null
+    },
+    {
+      "id": 93,
+      "type": "invite",
+      "value": "DFgevho36tx3LqPuTfxOd4",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:41.370Z",
+      "error": null
+    },
+    {
+      "id": 94,
+      "type": "invite",
+      "value": "FWasNwGeKd12u4iM67VCPS",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:45.015Z",
+      "error": null
+    },
+    {
+      "id": 95,
+      "type": "invite",
+      "value": "DIUp0bNUfEGA2if85Gah8a",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:48.530Z",
+      "error": null
+    },
+    {
+      "id": 96,
+      "type": "invite",
+      "value": "L37KMLrIYiU0rzXoVEmPbA",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:52.459Z",
+      "error": null
+    },
+    {
+      "id": 97,
+      "type": "invite",
+      "value": "D7PfborU4jdAeDPoyUiJze",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:55.534Z",
+      "error": null
+    },
+    {
+      "id": 98,
+      "type": "invite",
+      "value": "Crj4fb10wO9KBb2v5ZpR9j",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:39:58.708Z",
+      "error": null
+    },
+    {
+      "id": 99,
+      "type": "invite",
+      "value": "IviaTPay6P95nQFu3TCMfZ",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:02.468Z",
+      "error": null
+    },
+    {
+      "id": 100,
+      "type": "invite",
+      "value": "IRhQClf9XjVKdxflBr7xBt",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:05.763Z",
+      "error": null
+    },
+    {
+      "id": 101,
+      "type": "invite",
+      "value": "HPaAyyoJYVw7mwGnJqhMYZ",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:10.221Z",
+      "error": null
+    },
+    {
+      "id": 102,
+      "type": "invite",
+      "value": "LSMGGKkgXrjEL7Slc4WdFK",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:13.603Z",
+      "error": null
+    },
+    {
+      "id": 103,
+      "type": "invite",
+      "value": "Cto2aRMS1dqB8he2dGq1Rw",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:17.310Z",
+      "error": null
+    },
+    {
+      "id": 104,
+      "type": "invite",
+      "value": "ErgupsjLxc6A89Bd2MjUlz",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:25.159Z",
+      "error": null
+    },
+    {
+      "id": 105,
+      "type": "invite",
+      "value": "LjhwQY3pgTBClyFu7qQhqi",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:28.280Z",
+      "error": null
+    },
+    {
+      "id": 106,
+      "type": "invite",
+      "value": "GPJ6hMkjhlrAyEr37OVHnm",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:32.251Z",
+      "error": null
+    },
+    {
+      "id": 107,
+      "type": "invite",
+      "value": "HLtyYlOMa3cJ1yHPl00tfm",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:35.604Z",
+      "error": null
+    },
+    {
+      "id": 108,
+      "type": "invite",
+      "value": "H86oD3cim5510VqlAYJydG",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:38.725Z",
+      "error": null
+    },
+    {
+      "id": 109,
+      "type": "invite",
+      "value": "Juu2JAF1fLk4f7ZBzLo8Ef",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:45.786Z",
+      "error": null
+    },
+    {
+      "id": 110,
+      "type": "invite",
+      "value": "DUlRsR5X2vL4xINj1nLmr4",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:49.148Z",
+      "error": null
+    },
+    {
+      "id": 111,
+      "type": "invite",
+      "value": "CXugIIFhJ7X6ly7Zf7uo0o",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:52.179Z",
+      "error": null
+    },
+    {
+      "id": 112,
+      "type": "invite",
+      "value": "I9OKCODkk3UKDlVUrq06Jd",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:55.623Z",
+      "error": null
+    },
+    {
+      "id": 113,
+      "type": "invite",
+      "value": "LEsGfsLoq8QCHtn25VTA59",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:40:58.724Z",
+      "error": null
+    },
+    {
+      "id": 114,
+      "type": "invite",
+      "value": "FCAJo9wDfI8Kf39Yv1VEov",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:03.148Z",
+      "error": null
+    },
+    {
+      "id": 115,
+      "type": "invite",
+      "value": "HCB62CX6TFhCj3D2lgD5bD",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:06.363Z",
+      "error": null
+    },
+    {
+      "id": 116,
+      "type": "invite",
+      "value": "LFkn801J544G9q9yzgCq8o",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:11.021Z",
+      "error": null
+    },
+    {
+      "id": 117,
+      "type": "invite",
+      "value": "GSpUbyFOBhXHDrVrW2lH8h",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:14.531Z",
+      "error": null
+    },
+    {
+      "id": 118,
+      "type": "invite",
+      "value": "CvM5Z0nlTxd8hYXkmeDoa1",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:18.331Z",
+      "error": null
+    },
+    {
+      "id": 119,
+      "type": "invite",
+      "value": "KNPor3syUzkHiE3IqUwb4a",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:21.529Z",
+      "error": null
+    },
+    {
+      "id": 120,
+      "type": "invite",
+      "value": "HNCnA3NOMUgI23RKmyr5OX",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:24.731Z",
+      "error": null
+    },
+    {
+      "id": 121,
+      "type": "invite",
+      "value": "DEwHN62JZ3vHb6ak6mpQBq",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:28.250Z",
+      "error": null
+    },
+    {
+      "id": 122,
+      "type": "invite",
+      "value": "HJOk0I0zi2RAQWGq8y1G8y",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:31.891Z",
+      "error": null
+    },
+    {
+      "id": 123,
+      "type": "invite",
+      "value": "F75iuTOZTj50shXxI6TTGM",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:35.450Z",
+      "error": null
+    },
+    {
+      "id": 124,
+      "type": "invite",
+      "value": "LxtpNC1yBPv9jPDXwTV1tT",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:38.930Z",
+      "error": null
+    },
+    {
+      "id": 125,
+      "type": "invite",
+      "value": "I6LeoyKAZHHEEynQJtwUpo",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:42.509Z",
+      "error": null
+    },
+    {
+      "id": 126,
+      "type": "invite",
+      "value": "FeOuXWnZOnuDwuQbAiQOUW",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:45.692Z",
+      "error": null
+    },
+    {
+      "id": 127,
+      "type": "invite",
+      "value": "D9rqfN0hlVlDKka3kv8liW",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:49.489Z",
+      "error": null
+    },
+    {
+      "id": 128,
+      "type": "invite",
+      "value": "GR1nrPHgsNWJMGNDDCdLzx",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:52.770Z",
+      "error": null
+    },
+    {
+      "id": 129,
+      "type": "invite",
+      "value": "G17Jg817ydRGSAQsdudzeQ",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:41:56.456Z",
+      "error": null
+    },
+    {
+      "id": 130,
+      "type": "invite",
+      "value": "KMdePS8qwvH65UcS72hEGa",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:00.138Z",
+      "error": null
+    },
+    {
+      "id": 131,
+      "type": "invite",
+      "value": "LPWRQrg77w5KyO7ogykbzR",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:03.777Z",
+      "error": null
+    },
+    {
+      "id": 132,
+      "type": "invite",
+      "value": "G8dfENquUiZBZDQrOfYSEE",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:07.242Z",
+      "error": null
+    },
+    {
+      "id": 133,
+      "type": "invite",
+      "value": "LvKZPejUTOSLHRGGvTnQ6z",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:10.729Z",
+      "error": null
+    },
+    {
+      "id": 134,
+      "type": "invite",
+      "value": "Bje4A7FnBpfDJBHGLeb51Z",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:14.209Z",
+      "error": null
+    },
+    {
+      "id": 135,
+      "type": "invite",
+      "value": "JMNWTrwQNIW3VQFcaO3zlB",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:18.020Z",
+      "error": null
+    },
+    {
+      "id": 136,
+      "type": "invite",
+      "value": "GQKqR7zVAvp3NEYZ19gcvx",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:25.890Z",
+      "error": null
+    },
+    {
+      "id": 137,
+      "type": "invite",
+      "value": "LV1CAJEeBTZ8GJunMNhCuY",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:29.149Z",
+      "error": null
+    },
+    {
+      "id": 138,
+      "type": "invite",
+      "value": "ECi22mSysdL2ba4TGIea02",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:32.559Z",
+      "error": null
+    },
+    {
+      "id": 139,
+      "type": "invite",
+      "value": "C5mM4hApIq33J4vyW4NNIe",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:36.085Z",
+      "error": null
+    },
+    {
+      "id": 140,
+      "type": "invite",
+      "value": "JAoXiIegeQ0B2fKDeYkTnF",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:39.098Z",
+      "error": null
+    },
+    {
+      "id": 141,
+      "type": "invite",
+      "value": "JuxLEXOpkUD4LX2O0m636N",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:42.457Z",
+      "error": null
+    },
+    {
+      "id": 142,
+      "type": "invite",
+      "value": "JqJ1RSV6U5RC0FxXD7RhXQ",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:45.787Z",
+      "error": null
+    },
+    {
+      "id": 143,
+      "type": "invite",
+      "value": "FWUcHtJdSjY9ADUL8NOiKk",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:49.441Z",
+      "error": null
+    },
+    {
+      "id": 144,
+      "type": "invite",
+      "value": "JYwOfAtEzHn3CweOUDI5L5",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:53.433Z",
+      "error": null
+    },
+    {
+      "id": 145,
+      "type": "invite",
+      "value": "JyDnffaZmGK5dStcdXrgbg",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:42:57.608Z",
+      "error": null
+    },
+    {
+      "id": 146,
+      "type": "invite",
+      "value": "EdbRMj98MXq0bjn9yXn3RO",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:03.686Z",
+      "error": null
+    },
+    {
+      "id": 147,
+      "type": "invite",
+      "value": "JlQc5EjMmAp6XvmIofzNJ6",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:08.679Z",
+      "error": null
+    },
+    {
+      "id": 148,
+      "type": "invite",
+      "value": "EwKKWTFgpSnLvPA3fsyqlM",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:12.531Z",
+      "error": null
+    },
+    {
+      "id": 149,
+      "type": "invite",
+      "value": "FrshpkAwVSr43nVQmGvMdz",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:16.292Z",
+      "error": null
+    },
+    {
+      "id": 150,
+      "type": "invite",
+      "value": "HqeQNf143wp5PVPKoSikO9",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:20.971Z",
+      "error": null
+    },
+    {
+      "id": 151,
+      "type": "invite",
+      "value": "Cf3ZUMOT8jPBhJHf3Yv9DF",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:24.290Z",
+      "error": null
+    },
+    {
+      "id": 152,
+      "type": "invite",
+      "value": "D8XWuPxokbBD20DxPOmwlZ",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:27.703Z",
+      "error": null
+    },
+    {
+      "id": 153,
+      "type": "invite",
+      "value": "F2hmTYzDRHNDziS8k0D2QW",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:36.733Z",
+      "error": null
+    },
+    {
+      "id": 154,
+      "type": "invite",
+      "value": "HZhFGsVDZdfGXRi0yS5M7T",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:41.232Z",
+      "error": null
+    },
+    {
+      "id": 155,
+      "type": "invite",
+      "value": "JB9Jk9ofnBfALcB5U0TbP0",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:46.761Z",
+      "error": null
+    },
+    {
+      "id": 156,
+      "type": "invite",
+      "value": "KuByBq7GhgLGGaVKss7WPV",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:50.961Z",
+      "error": null
+    },
+    {
+      "id": 157,
+      "type": "invite",
+      "value": "FYB7nwSz0FT9NkShqhDUcn",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:54.501Z",
+      "error": null
+    },
+    {
+      "id": 158,
+      "type": "invite",
+      "value": "C0qeWboEKAb1HNa0i7t50e",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:43:58.179Z",
+      "error": null
+    },
+    {
+      "id": 159,
+      "type": "invite",
+      "value": "C0odcT6RDw8FFZiXA8RDqy",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:03.803Z",
+      "error": null
+    },
+    {
+      "id": 160,
+      "type": "invite",
+      "value": "IecyWQAizgwJ0mp8uxIHfy",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:07.238Z",
+      "error": null
+    },
+    {
+      "id": 161,
+      "type": "invite",
+      "value": "KcapI1QGyJKHjQj3KGhK0O",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:11.226Z",
+      "error": null
+    },
+    {
+      "id": 162,
+      "type": "invite",
+      "value": "DRS4Wa96Mai5IrasssoJD3",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:15.511Z",
+      "error": null
+    },
+    {
+      "id": 163,
+      "type": "invite",
+      "value": "H72Mby1JPuYKNYTeY9ICsR",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:19.101Z",
+      "error": null
+    },
+    {
+      "id": 164,
+      "type": "invite",
+      "value": "D6f1c30xbP3LNyCZJULBv8",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:22.657Z",
+      "error": null
+    },
+    {
+      "id": 165,
+      "type": "invite",
+      "value": "G3CqsjhfFtv5MLMpKKuWjP",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:26.383Z",
+      "error": null
+    },
+    {
+      "id": 166,
+      "type": "invite",
+      "value": "LyLHtopmCKDESEmAPbw5Of",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:29.841Z",
+      "error": null
+    },
+    {
+      "id": 167,
+      "type": "invite",
+      "value": "BR9QnRGwgx38CyDrqooSjt",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "already-exists"
+    },
+    {
+      "id": 168,
+      "type": "invite",
+      "value": "GpmX1L16Zvv7IXrYZAPKeK",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:35.948Z",
+      "error": null
+    },
+    {
+      "id": 169,
+      "type": "invite",
+      "value": "Kseks6EU2xOHr1HMuTnQVY",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:39.490Z",
+      "error": null
+    },
+    {
+      "id": 170,
+      "type": "invite",
+      "value": "DubUtTTetVZAy2UCdXiD9t",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:42.260Z",
+      "error": null
+    },
+    {
+      "id": 171,
+      "type": "invite",
+      "value": "FjHbBaOM5vOIJLLN9t87QN",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:45.689Z",
+      "error": null
+    },
+    {
+      "id": 172,
+      "type": "invite",
+      "value": "LZbU1fI4vh6Gmhu46yHmh2",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:50.919Z",
+      "error": null
+    },
+    {
+      "id": 173,
+      "type": "invite",
+      "value": "LAfL4R9H1Bn7m6n2hUWoBc",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:54.717Z",
+      "error": null
+    },
+    {
+      "id": 174,
+      "type": "invite",
+      "value": "LdTRoNuenvo1mBLQt9L6Gh",
+      "status": "joined",
+      "attempts": 0,
+      "joinedAt": "2026-11-29T10:44:57.917Z",
+      "error": null
+    },
+    {
+      "id": 175,
+      "type": "jid",
+      "value": "120363408429081780@g.us",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "Invite code required to join group via WhatsApp"
+    },
+    {
+      "id": 176,
+      "type": "jid",
+      "value": "120363406727865076@g.us",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "Invite code required to join group via WhatsApp"
+    },
+    {
+      "id": 177,
+      "type": "jid",
+      "value": "120363405110403244@g.us",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "Invite code required to join group via WhatsApp"
+    },
+    {
+      "id": 178,
+      "type": "jid",
+      "value": "120363401374844997@g.us",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "Invite code required to join group via WhatsApp"
+    },
+    {
+      "id": 179,
+      "type": "jid",
+      "value": "120363421054045216@g.us",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "Invite code required to join group via WhatsApp"
+    },
+    {
+      "id": 180,
+      "type": "jid",
+      "value": "120363427990963409@g.us",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "Invite code required to join group via WhatsApp"
+    },
+    {
+      "id": 181,
+      "type": "jid",
+      "value": "120363407825144884@g.us",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "Invite code required to join group via WhatsApp"
+    },
+    {
+      "id": 182,
+      "type": "jid",
+      "value": "120363335411171524@g.us",
+      "status": "pending",
+      "attempts": 1,
+      "joinedAt": null,
+      "error": "Invite code required to join group via WhatsApp"
+    },
+    {
+      "id": 183,
+      "type": "jid",
+      "value": "120363408153433553@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 184,
+      "type": "jid",
+      "value": "120363408623868156@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 185,
+      "type": "jid",
+      "value": "120363427044437351@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 186,
+      "type": "jid",
+      "value": "120363410000003012@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 187,
+      "type": "jid",
+      "value": "120363429649899247@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 188,
+      "type": "jid",
+      "value": "120363414892688458@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 189,
+      "type": "jid",
+      "value": "120363399485591223@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 190,
+      "type": "jid",
+      "value": "120363432750804781@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 191,
+      "type": "jid",
+      "value": "120363428703581264@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 192,
+      "type": "jid",
+      "value": "120363414599223914@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 193,
+      "type": "jid",
+      "value": "120363427809796472@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 194,
+      "type": "jid",
+      "value": "120363402301120337@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 195,
+      "type": "jid",
+      "value": "120363419048294021@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 196,
+      "type": "jid",
+      "value": "120363403214381685@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 197,
+      "type": "jid",
+      "value": "120363427364283419@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 198,
+      "type": "jid",
+      "value": "120363276832720132@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 199,
+      "type": "jid",
+      "value": "120363430562707921@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 200,
+      "type": "jid",
+      "value": "120363419853008051@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 201,
+      "type": "jid",
+      "value": "120363422106063393@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 202,
+      "type": "jid",
+      "value": "120363408790536260@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 203,
+      "type": "jid",
+      "value": "120363409323719765@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 204,
+      "type": "jid",
+      "value": "120363409162220325@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 205,
+      "type": "jid",
+      "value": "120363427429434142@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 206,
+      "type": "jid",
+      "value": "120363425192755605@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 207,
+      "type": "jid",
+      "value": "120363427238396158@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 208,
+      "type": "jid",
+      "value": "120363420661344229@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 209,
+      "type": "jid",
+      "value": "120363429487639412@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 210,
+      "type": "jid",
+      "value": "120363424555631653@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 211,
+      "type": "jid",
+      "value": "120363424341266151@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 212,
+      "type": "jid",
+      "value": "120363430233953397@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 213,
+      "type": "jid",
+      "value": "120363408632856992@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 214,
+      "type": "jid",
+      "value": "120363423604707412@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 215,
+      "type": "jid",
+      "value": "120363425142249947@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 216,
+      "type": "jid",
+      "value": "120363409599748461@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 217,
+      "type": "jid",
+      "value": "120363407769415005@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 218,
+      "type": "jid",
+      "value": "120363411479036329@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 219,
+      "type": "jid",
+      "value": "120363429109730398@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 220,
+      "type": "jid",
+      "value": "120363429259465908@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 221,
+      "type": "jid",
+      "value": "120363426652436188@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 222,
+      "type": "jid",
+      "value": "120363389618585056@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 223,
+      "type": "jid",
+      "value": "120363430065227235@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 224,
+      "type": "jid",
+      "value": "120363412537767914@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 225,
+      "type": "jid",
+      "value": "120363427391370460@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 226,
+      "type": "jid",
+      "value": "120363408419510310@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 227,
+      "type": "jid",
+      "value": "120363259334042540@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 228,
+      "type": "jid",
+      "value": "120363408601807474@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 229,
+      "type": "jid",
+      "value": "120363411669959285@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 230,
+      "type": "jid",
+      "value": "120363407457222155@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 231,
+      "type": "jid",
+      "value": "120363429865361247@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 232,
+      "type": "jid",
+      "value": "120363429279540586@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 233,
+      "type": "jid",
+      "value": "120363427330903485@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 234,
+      "type": "jid",
+      "value": "120363144689828382@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 235,
+      "type": "jid",
+      "value": "120363425048177338@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 236,
+      "type": "jid",
+      "value": "120363409128037489@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 237,
+      "type": "jid",
+      "value": "120363420433650772@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 238,
+      "type": "jid",
+      "value": "120363407832092855@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 239,
+      "type": "jid",
+      "value": "120363409312670749@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 240,
+      "type": "jid",
+      "value": "120363407567279516@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 241,
+      "type": "jid",
+      "value": "2348027644092-1602152241@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 242,
+      "type": "jid",
+      "value": "120363412199885113@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 243,
+      "type": "jid",
+      "value": "120363412167521875@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 244,
+      "type": "jid",
+      "value": "120363427219515076@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 245,
+      "type": "jid",
+      "value": "120363426589887298@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 246,
+      "type": "jid",
+      "value": "120363420984522920@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 247,
+      "type": "jid",
+      "value": "120363428770957412@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 248,
+      "type": "jid",
+      "value": "120363403571717043@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 249,
+      "type": "jid",
+      "value": "120363423406984613@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 250,
+      "type": "jid",
+      "value": "120363419325005750@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 251,
+      "type": "jid",
+      "value": "120363404348937814@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 252,
+      "type": "jid",
+      "value": "120363428574692038@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 253,
+      "type": "jid",
+      "value": "120363409555421839@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 254,
+      "type": "jid",
+      "value": "120363428166510551@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 255,
+      "type": "jid",
+      "value": "120363401360640172@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 256,
+      "type": "jid",
+      "value": "120363405601428412@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 257,
+      "type": "jid",
+      "value": "120363426035110558@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 258,
+      "type": "jid",
+      "value": "120363410762642199@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 259,
+      "type": "jid",
+      "value": "120363320477754874@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 260,
+      "type": "jid",
+      "value": "120363424735437429@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 261,
+      "type": "jid",
+      "value": "120363023777792727@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 262,
+      "type": "jid",
+      "value": "120363407834515325@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 263,
+      "type": "jid",
+      "value": "120363425151342384@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 264,
+      "type": "jid",
+      "value": "120363371416097056@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 265,
+      "type": "jid",
+      "value": "120363029155346262@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 266,
+      "type": "jid",
+      "value": "120363407792179734@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 267,
+      "type": "jid",
+      "value": "120363407395750830@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 268,
+      "type": "jid",
+      "value": "120363408455373604@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 269,
+      "type": "jid",
+      "value": "120363426136396532@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 270,
+      "type": "jid",
+      "value": "120363430306677001@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 271,
+      "type": "jid",
+      "value": "120363427304941488@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 272,
+      "type": "jid",
+      "value": "120363419387241839@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 273,
+      "type": "jid",
+      "value": "120363420710159645@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 274,
+      "type": "jid",
+      "value": "120363424641840395@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 275,
+      "type": "jid",
+      "value": "120363424012069985@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 276,
+      "type": "jid",
+      "value": "120363427079145170@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 277,
+      "type": "jid",
+      "value": "120363300856377809@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 278,
+      "type": "jid",
+      "value": "120363425455094811@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 279,
+      "type": "jid",
+      "value": "120363424998309072@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 280,
+      "type": "jid",
+      "value": "120363407641150288@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 281,
+      "type": "jid",
+      "value": "120363417122542319@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 282,
+      "type": "jid",
+      "value": "120363408517028089@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 283,
+      "type": "jid",
+      "value": "120363430239880066@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 284,
+      "type": "jid",
+      "value": "120363429409858941@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 285,
+      "type": "jid",
+      "value": "120363300671570194@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 286,
+      "type": "jid",
+      "value": "120363427818909310@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 287,
+      "type": "jid",
+      "value": "120363292360238345@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 288,
+      "type": "jid",
+      "value": "120363406759451893@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 289,
+      "type": "jid",
+      "value": "120363421518303450@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 290,
+      "type": "jid",
+      "value": "120363425495008176@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 291,
+      "type": "jid",
+      "value": "120363398279347764@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 292,
+      "type": "jid",
+      "value": "120363408740887178@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 293,
+      "type": "jid",
+      "value": "120363410569070437@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 294,
+      "type": "jid",
+      "value": "120363424338210112@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 295,
+      "type": "jid",
+      "value": "120363427271797863@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 296,
+      "type": "jid",
+      "value": "120363426495243186@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 297,
+      "type": "jid",
+      "value": "120363409874293030@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 298,
+      "type": "jid",
+      "value": "120363426868117000@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 299,
+      "type": "jid",
+      "value": "2348153597314-1574211456@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 300,
+      "type": "jid",
+      "value": "120363300615547772@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 301,
+      "type": "jid",
+      "value": "120363428725976785@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 302,
+      "type": "jid",
+      "value": "120363403745950219@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 303,
+      "type": "jid",
+      "value": "120363411795339350@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 304,
+      "type": "jid",
+      "value": "120363423808658764@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 305,
+      "type": "jid",
+      "value": "120363428100096883@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 306,
+      "type": "jid",
+      "value": "120363404035329740@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 307,
+      "type": "jid",
+      "value": "120363299643276593@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 308,
+      "type": "jid",
+      "value": "120363427164301110@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 309,
+      "type": "jid",
+      "value": "120363428071315497@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 310,
+      "type": "jid",
+      "value": "120363404717277104@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 311,
+      "type": "jid",
+      "value": "120363407442093299@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 312,
+      "type": "jid",
+      "value": "120363404665904428@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 313,
+      "type": "jid",
+      "value": "120363409307765424@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 314,
+      "type": "jid",
+      "value": "120363426100388520@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 315,
+      "type": "jid",
+      "value": "120363409712847289@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 316,
+      "type": "jid",
+      "value": "120363408431692479@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 317,
+      "type": "jid",
+      "value": "120363408785673108@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 318,
+      "type": "jid",
+      "value": "120363408454532872@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 319,
+      "type": "jid",
+      "value": "120363411117543229@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 320,
+      "type": "jid",
+      "value": "120363427649629695@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 321,
+      "type": "jid",
+      "value": "120363335552506388@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 322,
+      "type": "jid",
+      "value": "120363409746871985@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 323,
+      "type": "jid",
+      "value": "120363408176983637@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 324,
+      "type": "jid",
+      "value": "120363408128313946@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 325,
+      "type": "jid",
+      "value": "120363411042054780@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 326,
+      "type": "jid",
+      "value": "120363430080530427@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 327,
+      "type": "jid",
+      "value": "120363413538165075@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 328,
+      "type": "jid",
+      "value": "120363412091974986@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 329,
+      "type": "jid",
+      "value": "120363041949229395@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 330,
+      "type": "jid",
+      "value": "120363404966263647@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 331,
+      "type": "jid",
+      "value": "120363411134130895@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 332,
+      "type": "jid",
+      "value": "120363410115042542@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 333,
+      "type": "jid",
+      "value": "120363411989666718@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 334,
+      "type": "jid",
+      "value": "120363047316832285@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 335,
+      "type": "jid",
+      "value": "120363401889428835@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 336,
+      "type": "jid",
+      "value": "120363429101826976@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 337,
+      "type": "jid",
+      "value": "120363412295948836@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 338,
+      "type": "jid",
+      "value": "120363409619284464@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 339,
+      "type": "jid",
+      "value": "120363413370000271@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 340,
+      "type": "jid",
+      "value": "120363409076381018@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 341,
+      "type": "jid",
+      "value": "120363423882454326@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 342,
+      "type": "jid",
+      "value": "120363425622684056@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 343,
+      "type": "jid",
+      "value": "120363411262358199@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 344,
+      "type": "jid",
+      "value": "120363402054730278@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 345,
+      "type": "jid",
+      "value": "120363429687163305@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 346,
+      "type": "jid",
+      "value": "120363429634464164@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 347,
+      "type": "jid",
+      "value": "120363429447343382@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    },
+    {
+      "id": 348,
+      "type": "jid",
+      "value": "120363429653955984@g.us",
+      "status": "pending",
+      "attempts": 0,
+      "joinedAt": null,
+      "error": null
+    }
+  ]
+}

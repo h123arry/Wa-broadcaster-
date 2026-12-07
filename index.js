@@ -1,0 +1,398 @@
+import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute } from "./src/promoBridge.js";
+import readline from "node:readline/promises";
+import { stdin as input, stdout as output } from "node:process";
+import fs from "node:fs/promises";
+import path from "node:path";
+import http from "node:http";
+import pino from "pino";
+import makeWASocket, {
+  Browsers,
+  DisconnectReason,
+  useMultiFileAuthState,
+} from "@whiskeysockets/baileys";
+import { PluginEngine } from "./src/pluginEngine.js";
+
+const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
+const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || "voh-local-bridge-key";
+const SESSIONS_ROOT = path.resolve("./wa_sessions");
+
+const engine = new PluginEngine();
+await engine.loadPlugins();
+
+const sessions = new Map();
+let defaultSessionId = "default";
+
+function sanitizeSessionId(raw) {
+  const clean = String(raw || "default").replace(/[^a-zA-Z0-9_-]/g, "_");
+  return clean || "default";
+}
+
+function getSession(sessionId = defaultSessionId) {
+  return sessions.get(sanitizeSessionId(sessionId)) || null;
+}
+
+async function waitForSocketOpen(sock, timeoutMs = 15000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (sock?.ws?.readyState === 1) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return sock?.ws?.readyState === 1;
+}
+
+async function createOrGetSession(rawSessionId = "default", { autoPromptCli = false } = {}) {
+  const sessionId = sanitizeSessionId(rawSessionId);
+  if (sessions.has(sessionId)) {
+    return sessions.get(sessionId);
+  }
+
+  const authDir = path.join(SESSIONS_ROOT, sessionId);
+  await fs.mkdir(authDir, { recursive: true });
+
+  const entry = {
+    id: sessionId,
+    authDir,
+    sock: null,
+    status: "starting",
+    lastDisconnectCode: null,
+    pairingRequested: false,
+    pairingInFlight: false,
+    lastPairPhone: "",
+    lastPairCode: "",
+    restarting: false,
+  };
+  sessions.set(sessionId, entry);
+
+  async function bootSocket() {
+    if (entry.restarting) return;
+    entry.restarting = true;
+    try {
+      const { state, saveCreds } = await useMultiFileAuthState(authDir);
+      const sock = makeWASocket({
+        auth: state,
+        logger: pino({ level: "silent" }),
+        browser: Browsers.ubuntu("Chrome"),
+        syncFullHistory: false,
+        markOnlineOnConnect: false,
+      });
+
+      entry.sock = sock;
+      entry.status = state.creds.registered ? "connecting" : "awaiting_pairing";
+
+      sock.ev.on("creds.update", saveCreds);
+
+      sock.ev.on("connection.update", async ({ connection, lastDisconnect }) => {
+        if (connection === "close") {
+          entry.pairingInFlight = false;
+          const statusCode = lastDisconnect?.error?.output?.statusCode ?? null;
+          entry.lastDisconnectCode = statusCode;
+          const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+          entry.status = shouldReconnect ? `reconnecting_${statusCode || "close"}` : "logged_out";
+          console.log(`[${sessionId}] Disconnected (${statusCode || "unknown"}). Reconnect: ${shouldReconnect}`);
+          if (shouldReconnect) {
+            setTimeout(() => {
+              entry.restarting = false;
+              bootSocket().catch((e) => console.error(`[${sessionId}] Reconnect error:`, e?.message || e));
+            }, 2200);
+          } else {
+            entry.restarting = false;
+          }
+        } else if (connection === "open") {
+          entry.pairingInFlight = false;
+          entry.pairingRequested = false;
+          entry.status = "connected";
+          entry.lastDisconnectCode = null;
+          console.log(`[${sessionId}] WhatsApp connected:`, sock.user?.id || "active");
+        }
+      });
+
+      sock.ev.on("messages.upsert", async ({ messages }) => {
+        const msg = messages?.[0];
+        if (!msg?.message || msg.key?.fromMe) return;
+        const jid = msg.key.remoteJid;
+        const text =
+          msg.message.conversation ||
+          msg.message.extendedTextMessage?.text ||
+          "";
+        if (!text) return;
+
+        const prefix = engine.config.prefix || "!";
+        if (text.startsWith(prefix)) {
+          const withoutPrefix = text.slice(prefix.length).trim();
+          const [cmdName, ...rest] = withoutPrefix.split(/\s+/);
+          const args = rest.join(" ");
+          if (cmdName === "reload") {
+            const res = await engine.loadPlugins();
+            await sock.sendMessage(jid, { text: `Reloaded: ${res.plugins} plugins, ${res.commands} commands.` });
+            return;
+          }
+          if (cmdName === "menu") {
+            await sock.sendMessage(jid, { text: engine.buildMenu(args) });
+            return;
+          }
+          await engine.handleCommand(cmdName?.toLowerCase(), args, { sock, jid, msg }).catch(() => {});
+        }
+      });
+
+      if (autoPromptCli && !sock.authState.creds.registered && !entry.pairingRequested && !entry.pairingInFlight) {
+        entry.pairingRequested = true;
+        entry.pairingInFlight = true;
+        setTimeout(async () => {
+          let rl;
+          try {
+            rl = readline.createInterface({ input, output });
+            const ans = await rl.question(`[${sessionId}] Enter WhatsApp phone number (country code + digits, no +): `);
+            rl.close();
+            rl = null;
+            const phone = String(ans || "").replace(/\D/g, "");
+            if (!phone || phone.length < 8) {
+              entry.pairingRequested = false;
+              entry.pairingInFlight = false;
+              console.log("Invalid phone number.");
+              return;
+            }
+            entry.lastPairPhone = phone;
+            await waitForSocketOpen(sock, 15000);
+            const code = await sock.requestPairingCode(phone);
+            entry.lastPairCode = code;
+            entry.pairingInFlight = false;
+            console.log(`\nPAIRING CODE FOR +${phone}: ${code}\n`);
+          } catch (err) {
+            if (rl) rl.close();
+            entry.pairingInFlight = false;
+            entry.pairingRequested = false;
+            console.error("[PAIR ERROR]", err?.message || err);
+          }
+        }, 1800);
+      }
+    } finally {
+      entry.restarting = false;
+    }
+  }
+
+  await bootSocket();
+  return entry;
+}
+
+async function requestPairingForSession(rawSessionId, rawPhone) {
+  const sessionId = sanitizeSessionId(rawSessionId || defaultSessionId);
+  const phone = String(rawPhone || "").replace(/\D/g, "");
+  if (!phone || phone.length < 8) {
+    throw new Error("Invalid phone number. Include country code and digits only (no +).");
+  }
+
+  const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+  if (entry.pairingInFlight) {
+    throw new Error("A pairing request is already in progress for this session.");
+  }
+
+  entry.pairingInFlight = true;
+  entry.pairingRequested = true;
+  entry.lastPairPhone = phone;
+
+  try {
+    const isOpen = await waitForSocketOpen(entry.sock, 15000);
+    if (!isOpen || !entry.sock?.requestPairingCode) {
+      throw new Error("WhatsApp socket did not open in time for pairing.");
+    }
+    await new Promise((r) => setTimeout(r, 800));
+    const code = await entry.sock.requestPairingCode(phone);
+    entry.lastPairCode = code;
+    entry.pairingInFlight = false;
+    return { sessionId, phone, code };
+  } catch (err) {
+    entry.pairingInFlight = false;
+    entry.pairingRequested = false;
+    throw err;
+  }
+}
+
+http.createServer((req, res) => {
+  if (req.headers["x-bridge-key"] !== TG_BRIDGE_KEY) {
+    res.writeHead(401, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ ok: false, error: "Unauthorized" }));
+  }
+  let body = "";
+  req.on("data", (chunk) => (body += chunk));
+  req.on("end", async () => {
+    try {
+      const payload = body ? JSON.parse(body) : {};
+      const sessionId = sanitizeSessionId(payload.sessionId || defaultSessionId);
+
+      if (req.url === "/sessions") {
+        const list = [];
+        for (const [id, s] of sessions.entries()) {
+          list.push({
+            id,
+            status: s.status,
+            connected: Boolean(s.sock?.user),
+            userId: s.sock?.user?.id || null,
+            lastPairPhone: s.lastPairPhone || null,
+            lastPairCode: s.lastPairCode || null,
+            lastDisconnectCode: s.lastDisconnectCode,
+          });
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, defaultSessionId, sessions: list }));
+      }
+
+      if (req.url === "/pair") {
+        const result = await requestPairingForSession(sessionId, payload.phone);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, ...result }));
+      }
+
+      if (req.url === "/logout") {
+        const entry = getSession(sessionId);
+        if (!entry) throw new Error(`Session '${sessionId}' not found`);
+        try {
+          await entry.sock?.logout?.();
+        } catch {}
+        await fs.rm(entry.authDir, { recursive: true, force: true });
+        sessions.delete(sessionId);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, sessionId, wiped: true }));
+      }
+
+      if (req.url === "/status") {
+        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        const sock = entry.sock;
+        const groups = sock?.user ? await sock.groupFetchAllParticipating().catch(() => ({})) : {};
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({
+          ok: true,
+          sessionId,
+          status: entry.status,
+          connected: Boolean(sock?.user),
+          user: sock?.user || null,
+          groupCount: Object.keys(groups || {}).length,
+          commands: engine.commands?.size || 0,
+          lastDisconnectCode: entry.lastDisconnectCode,
+        }));
+      }
+
+      if (req.url === "/groups") {
+        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        const sock = entry.sock;
+        const groups = sock?.user ? await sock.groupFetchAllParticipating().catch(() => ({})) : {};
+        const list = Object.values(groups || {}).map((g) => ({
+          id: g.id,
+          subject: g.subject,
+          size: g.participants?.length || 0,
+        }));
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, sessionId, groups: list }));
+      }
+
+      if (req.url === "/send") {
+        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const { jid, text, delayMs = 1500 } = payload;
+        if (!jid || !text) throw new Error("Missing jid or text");
+        if (delayMs > 0) await new Promise((r) => setTimeout(r, Number(delayMs)));
+        await entry.sock.sendMessage(jid, { text: String(text) });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, sessionId }));
+      }
+
+      if (req.url === "/broadcast") {
+        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const targets = Array.isArray(payload.targets) ? payload.targets : [];
+        const text = String(payload.text || "");
+        const delayMs = Math.max(1200, Number(payload.delayMs || 2500));
+        if (!targets.length || !text) throw new Error("Missing targets or text");
+
+        let sent = 0;
+        const errors = [];
+        for (const jid of targets) {
+          try {
+            await entry.sock.sendMessage(String(jid).trim(), { text });
+            sent++;
+          } catch (e) {
+            errors.push({ jid, error: e?.message || String(e) });
+          }
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, sessionId, total: targets.length, sent, errors }));
+      }
+
+      if (req.url === "/join-links") {
+        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const links = Array.isArray(payload.links) ? payload.links : [];
+        const results = [];
+        for (const raw of links) {
+          const match = String(raw).match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/);
+          if (!match) continue;
+          try {
+            const gid = await entry.sock.groupAcceptInvite(match[1]);
+            results.push({ code: match[1], status: "joined", gid });
+          } catch (e) {
+            results.push({ code: match[1], status: "error", error: e?.message || String(e) });
+          }
+          await new Promise((r) => setTimeout(r, 2500));
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, sessionId, results }));
+      }
+
+      if (req.url === "/run-cmd") {
+        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const jid = String(payload.jid || "");
+        const rawCmd = String(payload.command || "").trim();
+        if (!jid || !rawCmd) throw new Error("Missing jid or command");
+        const prefix = engine.config.prefix || "!";
+        const clean = rawCmd.startsWith(prefix) ? rawCmd.slice(prefix.length).trim() : rawCmd;
+        const [cmdName, ...rest] = clean.split(/\s+/);
+        const args = rest.join(" ");
+        const fakeMsg = { key: { remoteJid: jid, fromMe: false, id: `tg_${Date.now()}` }, message: { conversation: `${prefix}${clean}` } };
+        const handled = await engine.handleCommand(cmdName?.toLowerCase(), args, { sock: entry.sock, jid, msg: fakeMsg });
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, sessionId, handled: Boolean(handled) }));
+      }
+
+      const directPairRes = await handleDirectPairRoute(req.url, payload, { sessionId, createOrGetSession });
+      if (directPairRes) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify(directPairRes));
+      }
+
+      const extRes = await handleExtendedBridgeRoute(req.url, payload, { sessionId, createOrGetSession });
+      if (extRes) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify(extRes));
+      }
+
+      const blastJoinRes = await handleBlastAndJoinRoute(req.url, payload, { sessionId, createOrGetSession });
+      if (blastJoinRes) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify(blastJoinRes));
+      }
+
+      const promoRes = await handlePromoRoute(req.url, payload, { sessionId, createOrGetSession });
+      if (promoRes) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify(promoRes));
+      }
+
+      if (req.url === "/reload") {
+        const summary = await engine.loadPlugins();
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ ok: true, summary }));
+      }
+
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "Not found" }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: err?.message || String(err) }));
+    }
+  });
+}).listen(TG_BRIDGE_PORT, "127.0.0.1", () => {
+  console.log(`[TG BRIDGE] http://127.0.0.1:${TG_BRIDGE_PORT}`);
+});
+
+createOrGetSession(defaultSessionId, { autoPromptCli: true });
