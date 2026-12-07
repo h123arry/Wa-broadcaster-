@@ -5,3 +5,8 @@ wa_sessions/
 sessions/
 .env
 *.log
+
+# Local runtime and secrets
+.env.*
+!.env.example
+plugin_config.json
