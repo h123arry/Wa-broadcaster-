@@ -15,6 +15,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { randomUUID } from "node:crypto";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
+const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
 const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
 const SESSIONS_ROOT = path.resolve("./wa_sessions");
 
@@ -392,8 +393,8 @@ http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: false, error: err?.message || String(err) }));
     }
   });
-}).listen(TG_BRIDGE_PORT, "127.0.0.1", () => {
-  console.log(`[TG BRIDGE] http://127.0.0.1:${TG_BRIDGE_PORT}`);
+}).listen(PORT, "0.0.0.0", () => {
+  console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
 
 startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine });
