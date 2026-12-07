@@ -17,7 +17,11 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
 const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
-const SESSIONS_ROOT = path.resolve("./wa_sessions");
+const PAIRING_CODE = String(process.env.WHATSAPP_PAIRING_CODE || "VOIDSPAM").trim().toUpperCase();
+if (!/^[A-Z0-9]{8}$/.test(PAIRING_CODE)) {
+  throw new Error("WHATSAPP_PAIRING_CODE must be exactly 8 letters or numbers.");
+}
+const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || "./wa_sessions");
 
 const engine = new PluginEngine();
 await engine.loadPlugins();
@@ -34,13 +38,15 @@ function getSession(sessionId = defaultSessionId) {
   return sessions.get(sanitizeSessionId(sessionId)) || null;
 }
 
-async function waitForSocketOpen(sock, timeoutMs = 15000) {
+async function waitForSocketOpen(sock, timeoutMs = 45000) {
+  const isOpen = () => sock?.ws?.isOpen === true || sock?.ws?.readyState === 1;
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    if (sock?.ws?.readyState === 1) return true;
-    await new Promise((r) => setTimeout(r, 250));
+    if (isOpen()) return true;
+    if (!sock || sock.ws?.isClosed === true || sock.ws?.readyState === 3) return false;
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  return sock?.ws?.readyState === 1;
+  return isOpen();
 }
 
 async function createOrGetSession(rawSessionId = "default", { autoPromptCli = false, forceNew = false } = {}) {
@@ -81,6 +87,9 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
         auth: state,
         logger: pino({ level: "silent" }),
         browser: Browsers.ubuntu("Chrome"),
+        connectTimeoutMs: 60000,
+        defaultQueryTimeoutMs: 60000,
+        keepAliveIntervalMs: 15000,
         syncFullHistory: false,
         markOnlineOnConnect: false,
       });
@@ -161,8 +170,9 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
               return;
             }
             entry.lastPairPhone = phone;
-            await waitForSocketOpen(sock, 15000);
-            const code = await sock.requestPairingCode(phone);
+            const socketReady = await waitForSocketOpen(sock, 45000);
+            if (!socketReady) throw new Error("WhatsApp connection did not become ready. Check the server network and try /pair again.");
+            const code = await sock.requestPairingCode(phone, PAIRING_CODE);
             entry.lastPairCode = code;
             entry.pairingInFlight = false;
             console.log(`\nPAIRING CODE FOR +${phone}: ${code}\n`);
@@ -200,12 +210,11 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
   entry.lastPairPhone = phone;
 
   try {
-    const isOpen = await waitForSocketOpen(entry.sock, 15000);
+    const isOpen = await waitForSocketOpen(entry.sock, 45000);
     if (!isOpen || !entry.sock?.requestPairingCode) {
-      throw new Error("WhatsApp socket did not open in time for pairing.");
+      throw new Error("WhatsApp connection did not become ready within 45 seconds. The pairing request was not sent.");
     }
-    await new Promise((r) => setTimeout(r, 800));
-    const code = await entry.sock.requestPairingCode(phone);
+    const code = await entry.sock.requestPairingCode(phone, PAIRING_CODE);
     entry.lastPairCode = code;
     entry.pairingInFlight = false;
     return { sessionId, phone, code };
