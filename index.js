@@ -52,8 +52,9 @@ async function waitForSocketOpen(sock, timeoutMs = 45000) {
 async function createOrGetSession(rawSessionId = "default", { autoPromptCli = false, forceNew = false } = {}) {
   const sessionId = sanitizeSessionId(rawSessionId);
   const existing = sessions.get(sessionId);
-  if (existing && !forceNew) return existing;
-  if (existing && forceNew) {
+  const resetLoggedOutSession = existing?.status === "logged_out";
+  if (existing && !forceNew && !resetLoggedOutSession) return existing;
+  if (existing) {
     existing.manualStop = true;
     try { existing.sock?.end?.(new Error("Session restart requested")); } catch {}
     sessions.delete(sessionId);
@@ -61,6 +62,12 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
   }
 
   const authDir = path.join(SESSIONS_ROOT, sessionId);
+  // A 401/logged-out session has invalid WhatsApp credentials. Remove only
+  // that session's stale auth files before allowing a fresh pairing attempt.
+  if (resetLoggedOutSession) {
+    await fs.rm(authDir, { recursive: true, force: true });
+    console.warn(`[${sessionId}] Removed stale logged-out WhatsApp credentials before fresh pairing.`);
+  }
   await fs.mkdir(authDir, { recursive: true });
 
   const entry = {
@@ -106,7 +113,18 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
           entry.lastDisconnectCode = statusCode;
           const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !entry.manualStop;
           entry.status = shouldReconnect ? `reconnecting_${statusCode || "close"}` : "logged_out";
-          console.log(`[${sessionId}] Disconnected (${statusCode || "unknown"}). Reconnect: ${shouldReconnect}`);
+          const disconnectError = lastDisconnect?.error;
+          console.error(`[${sessionId}] WhatsApp disconnected`, JSON.stringify({
+            statusCode,
+            errorName: disconnectError?.name || null,
+            errorMessage: disconnectError?.message || null,
+            errorData: disconnectError?.data || null,
+            errorOutput: disconnectError?.output ? {
+              statusCode: disconnectError.output.statusCode || null,
+              payload: disconnectError.output.payload || null,
+            } : null,
+            reconnect: shouldReconnect,
+          }));
           if (shouldReconnect) {
             setTimeout(() => {
               entry.restarting = false;
@@ -221,7 +239,23 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
   } catch (err) {
     entry.pairingInFlight = false;
     entry.pairingRequested = false;
-    throw err;
+    const details = {
+      name: err?.name || "Error",
+      message: err?.message || String(err),
+      statusCode: err?.output?.statusCode ?? err?.statusCode ?? null,
+      data: err?.data ?? null,
+      payload: err?.output?.payload ?? null,
+      cause: err?.cause?.message ?? null,
+    };
+    console.error(`[${sessionId}] Pairing request failed:`, JSON.stringify(details));
+    const hint = details.statusCode === 401
+      ? "WhatsApp rejected the current session (401). Run /pair again; the bot will clear that logged-out session and start a fresh link."
+      : details.statusCode
+        ? `WhatsApp returned error ${details.statusCode}. Please retry /pair once; if it repeats, send this error code to support.`
+        : "The pairing request failed before a code was returned. Please retry /pair once.";
+    const publicError = new Error(`${hint} Details: ${details.message}`);
+    publicError.cause = err;
+    throw publicError;
   }
 }
 
