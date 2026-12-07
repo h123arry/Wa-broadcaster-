@@ -74,11 +74,18 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
     attachPromoWelcome(entry.sock, sessionId);
 
-    const targets = Array.isArray(payload.targets) ? payload.targets.map((t) => String(t).trim()).filter(Boolean) : [];
+    const current = campaigns.get(sessionId);
+    if (current && ["running", "paused"].includes(current.status)) {
+      throw new Error("A campaign is already active for this session. Stop or finish it before starting another.");
+    }
+    const rawTargets = Array.isArray(payload.targets) ? payload.targets : [];
+    const targets = [...new Set(rawTargets.map((t) => String(t).trim()).filter(Boolean))];
     const template = String(payload.text || "").trim();
-    const minDelay = Math.max(1500, Number(payload.minDelayMs || 3000));
-    const maxDelay = Math.max(minDelay, Number(payload.maxDelayMs || 6000));
+    const minDelay = Math.max(3000, Number(payload.minDelayMs || 4000));
+    const maxDelay = Math.max(minDelay, Number(payload.maxDelayMs || 8000));
     if (!targets.length || !template) throw new Error("Missing targets or text");
+    if (targets.length > 200) throw new Error("A campaign is limited to 200 explicitly supplied targets.");
+    if (template.length > 4000) throw new Error("Campaign text must be 4,000 characters or fewer.");
 
     const state = {
       sessionId,
@@ -93,6 +100,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       maxDelay,
       errors: [],
       startedAt: new Date().toISOString(),
+      completedAt: null,
     };
     campaigns.set(sessionId, state);
 
@@ -119,6 +127,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         }
       }
       if (state.status === "running") state.status = "completed";
+      if (["completed", "stopped"].includes(state.status)) state.completedAt = new Date().toISOString();
     })();
 
     return { ok: true, sessionId, status: "running", total: targets.length };
@@ -135,6 +144,11 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       failed: st.failed,
       total: st.total,
       remaining: Math.max(0, st.total - st.index),
+      processed: st.sent + st.failed,
+      progressPercent: st.total ? Math.round(((st.sent + st.failed) / st.total) * 100) : 0,
+      successRate: st.sent + st.failed ? Math.round((st.sent / (st.sent + st.failed)) * 100) : 0,
+      startedAt: st.startedAt,
+      completedAt: st.completedAt,
       recentErrors: st.errors.slice(-5),
     };
   }
