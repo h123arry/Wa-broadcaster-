@@ -355,8 +355,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
           }
         }
       } catch (error) {
-        console.error("[TELEGRAM POLL]", error?.message || error);
-        await sleep(3000);
+        const message = String(error?.message || error);
+        if (/conflict|terminated by other getUpdates request/i.test(message)) {
+          console.warn("[TELEGRAM POLL] Another instance currently owns polling; retrying after a 12-second handover window.");
+          await sleep(12000);
+        } else {
+          console.error("[TELEGRAM POLL]", message);
+          await sleep(3000);
+        }
       }
     }
   }
