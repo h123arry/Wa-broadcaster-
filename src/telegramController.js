@@ -75,7 +75,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function handlePair(chatId, userId) {
     const sid = sessionIdFor(userId);
     const current = getSession(sid);
-    if (current?.sock?.user) {
+    if (current?.status === "connected" && current?.sock?.user && (current.sock.ws?.isOpen === true || current.sock.ws?.readyState === 1)) {
       await say(chatId, "This Telegram account already has a connected WhatsApp session. Use Connection status or Disconnect session.");
       return;
     }
@@ -254,13 +254,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function handleStatus(chatId, userId) {
     const entry = getSession(sessionIdFor(userId));
     if (!entry) return say(chatId, "No WhatsApp session yet. Choose Pair WhatsApp to get started.");
-    const connected = Boolean(entry.sock?.user);
+    const connected = entry.status === "connected" && Boolean(entry.sock?.user) && (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1);
     await say(chatId, `WhatsApp: ${connected ? "CONNECTED" : String(entry.status || "NOT CONNECTED")}\nSession: ${entry.id}\nAccount: ${entry.sock?.user?.id || "Not linked"}\nPrefix: !`, { reply_markup: menuKeyboard() });
   }
 
   async function handleGroups(chatId, userId) {
     const entry = getSession(sessionIdFor(userId));
-    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first to view your groups.");
+    if (entry?.status !== "connected" || !entry?.sock?.user || !(entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1)) return say(chatId, "WhatsApp is not connected. Use /pair to create a fresh link.");
     try {
       const groups = await entry.sock.groupFetchAllParticipating();
       const list = Object.values(groups || {});
