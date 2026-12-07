@@ -223,7 +223,7 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
   }
 
   const current = getSession(sessionId);
-  if (current?.sock?.user) throw new Error("This WhatsApp account is already connected. Use /status instead.");
+  if (current?.status === "connected" && current?.sock?.user && (current.sock.ws?.isOpen === true || current.sock.ws?.readyState === 1)) throw new Error("This WhatsApp account is already connected. Use /status instead.");
   const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
   if (entry.pairingInFlight) {
     throw new Error("A pairing request is already in progress for this session.");
