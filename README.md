@@ -30,6 +30,7 @@ No website is required for pairing.
 - `TELEGRAM_OWNER_IDS`: optional comma-separated Telegram numeric IDs reserved for future global-owner controls.
 - `TG_BRIDGE_PORT`: optional local bridge port (default 3099).
 - `TG_BRIDGE_KEY`: optional secret for local bridge requests. If omitted, a random per-process key is generated.
+- `DASHBOARD_PASSWORD`: required password for the browser control centre at `/`. The browser receives a secure, HTTP-only session cookie after sign-in; never commit this value.
 
 ## Telegram controls
 
