@@ -643,40 +643,10 @@ export async function handleExtendedBridgeRoute(reqUrl, payload, ctx) {
 // === DIRECT SOCKET PAIRING HANDLER (BYPASSES STALE WAIT TIMEOUT) ===
 export async function handleDirectPairRoute(reqUrl, payload, ctx) {
   if (reqUrl !== "/pair/direct") return null;
-  const { sessionId, createOrGetSession } = ctx;
-  const rawPhone = String(payload.phone || "").replace(/\D/g, "");
-  if (!rawPhone || rawPhone.length < 8) {
-    return { ok: false, error: "Invalid phone number. Include country code and digits only." };
+  const { sessionId, requestPairingForSession } = ctx;
+  if (typeof requestPairingForSession !== "function") {
+    throw new Error("Shared pairing service is unavailable.");
   }
-
-  const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-  let sock = entry?.sock;
-
-  // Give the socket a brief window to initialize its auth/ws object
-  for (let i = 0; i < 12; i++) {
-    if (sock && typeof sock.requestPairingCode === "function") break;
-    await sleep(500);
-    const refreshed = await createOrGetSession(sessionId, { autoPromptCli: false });
-    if (refreshed?.sock) sock = refreshed.sock;
-  }
-
-  if (!sock || typeof sock.requestPairingCode !== "function") {
-    return { ok: false, error: "Socket instance unavailable for pairing." };
-  }
-
-  const customCodeRaw = String(payload.customCode || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
-  const customCode = customCodeRaw.length === 8 ? customCodeRaw : null;
-
-  let code;
-  if (customCode) {
-    try {
-      code = await sock.requestPairingCode(rawPhone, customCode);
-    } catch {
-      code = await sock.requestPairingCode(rawPhone);
-    }
-  } else {
-    code = await sock.requestPairingCode(rawPhone);
-  }
-
-  return { ok: true, sessionId, phone: rawPhone, code };
+  const result = await requestPairingForSession(sessionId, payload.phone);
+  return { ok: true, ...result };
 }
