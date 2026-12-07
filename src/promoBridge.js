@@ -85,7 +85,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const maxDelay = Math.max(minDelay, Number(payload.maxDelayMs || 8000));
     if (!targets.length || !template) throw new Error("Missing targets or text");
     if (targets.length > 200) throw new Error("A campaign is limited to 200 explicitly supplied targets.");
-    if (targets.some((target) => !/^[0-9-]{5,40}@(s\\.whatsapp\\.net|g\\.us)$/.test(target))) {
+    if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) {
       throw new Error("Campaign recipients must be explicit WhatsApp phone or group JIDs.");
     }
     if (template.length > 4000) throw new Error("Campaign text must be 4,000 characters or fewer.");
