@@ -17,10 +17,6 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
 const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
-const PAIRING_CODE = String(process.env.WHATSAPP_PAIRING_CODE || "VOIDSPAM").trim().toUpperCase();
-if (!/^[A-Z0-9]{8}$/.test(PAIRING_CODE)) {
-  throw new Error("WHATSAPP_PAIRING_CODE must be exactly 8 letters or numbers.");
-}
 const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || "./wa_sessions");
 
 const engine = new PluginEngine();
@@ -190,7 +186,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
             entry.lastPairPhone = phone;
             const socketReady = await waitForSocketOpen(sock, 45000);
             if (!socketReady) throw new Error("WhatsApp connection did not become ready. Check the server network and try /pair again.");
-            const code = await sock.requestPairingCode(phone, PAIRING_CODE);
+            const code = await sock.requestPairingCode(phone);
             entry.lastPairCode = code;
             entry.pairingInFlight = false;
             console.log(`\nPAIRING CODE FOR +${phone}: ${code}\n`);
@@ -232,7 +228,7 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     if (!isOpen || !entry.sock?.requestPairingCode) {
       throw new Error("WhatsApp connection did not become ready within 45 seconds. The pairing request was not sent.");
     }
-    const code = await entry.sock.requestPairingCode(phone, PAIRING_CODE);
+    const code = await entry.sock.requestPairingCode(phone);
     entry.lastPairCode = code;
     entry.pairingInFlight = false;
     return { sessionId, phone, code };
