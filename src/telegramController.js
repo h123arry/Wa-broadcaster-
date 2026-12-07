@@ -4,7 +4,7 @@ const API = "https://api.telegram.org";
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
 
-export function startTelegramController({ requestPairingForSession, createOrGetSession, getSession, engine }) {
+export function startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine }) {
   const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
   if (!token) {
     console.warn("[TELEGRAM] TELEGRAM_BOT_TOKEN is not set; Telegram controller is disabled.");
