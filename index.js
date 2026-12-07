@@ -266,7 +266,10 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 }
 
 const httpServer = http.createServer((req, res) => {
-  if (req.method === "GET" && (req.url === "/" || req.url === "/dashboard")) {
+  // Normalize the request path so query strings and trailing slashes do not
+  // accidentally bypass the dashboard and API route matching.
+  const pathname = new URL(pathname || "/", "http://localhost").pathname.replace(/\/+$/, "") || "/";
+  if (req.method === "GET" && (pathname === "/" || pathname === "/dashboard")) {
     fs.readFile(path.join(process.cwd(), "public", "dashboard.html"), "utf8")
       .then((html) => {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
@@ -289,7 +292,7 @@ const httpServer = http.createServer((req, res) => {
   const suppliedKey = Buffer.from(String(req.headers["x-bridge-key"] || ""));
   const expectedKey = Buffer.from(TG_BRIDGE_KEY);
   const bridgeAuthorized = suppliedKey.length === expectedKey.length && timingSafeEqual(suppliedKey, expectedKey);
-  if (req.url !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized) {
+  if (pathname !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized) {
     res.writeHead(401, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ ok: false, error: "Sign in to the dashboard first." }));
   }
@@ -310,7 +313,7 @@ const httpServer = http.createServer((req, res) => {
     try {
       const payload = body ? JSON.parse(body) : {};
 
-      if (req.url === "/dashboard/login") {
+      if (pathname === "/dashboard/login") {
         const configuredPassword = String(process.env.DASHBOARD_PASSWORD || "");
         if (!configuredPassword) {
           res.writeHead(503, { "Content-Type": "application/json" });
@@ -335,7 +338,7 @@ const httpServer = http.createServer((req, res) => {
 
       const sessionId = sanitizeSessionId(payload.sessionId || defaultSessionId);
 
-      if (req.url === "/sessions") {
+      if (pathname === "/sessions") {
         const list = [];
         for (const [id, s] of sessions.entries()) {
           list.push({
@@ -351,13 +354,13 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, defaultSessionId, sessions: list }));
       }
 
-      if (req.url === "/pair") {
+      if (pathname === "/pair") {
         const result = await requestPairingForSession(sessionId, payload.phone);
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: true, ...result }));
       }
 
-      if (req.url === "/logout") {
+      if (pathname === "/logout") {
         const entry = getSession(sessionId);
         if (!entry) throw new Error(`Session '${sessionId}' not found`);
         try {
@@ -369,7 +372,7 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, wiped: true }));
       }
 
-      if (req.url === "/status") {
+      if (pathname === "/status") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         const sock = entry.sock;
         const groups = sock?.user ? await sock.groupFetchAllParticipating().catch(() => ({})) : {};
@@ -386,7 +389,7 @@ const httpServer = http.createServer((req, res) => {
         }));
       }
 
-      if (req.url === "/groups") {
+      if (pathname === "/groups") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         const sock = entry.sock;
         const groups = sock?.user ? await sock.groupFetchAllParticipating().catch(() => ({})) : {};
@@ -399,7 +402,7 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, groups: list }));
       }
 
-      if (req.url === "/send") {
+      if (pathname === "/send") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
         const { jid, text, delayMs = 1500 } = payload;
@@ -410,7 +413,7 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId }));
       }
 
-      if (req.url === "/broadcast") {
+      if (pathname === "/broadcast") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
         const targets = Array.isArray(payload.targets) ? payload.targets : [];
@@ -433,7 +436,7 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, total: targets.length, sent, errors }));
       }
 
-      if (req.url === "/join-links") {
+      if (pathname === "/join-links") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
         const links = Array.isArray(payload.links) ? payload.links : [];
@@ -453,7 +456,7 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, results }));
       }
 
-      if (req.url === "/run-cmd") {
+      if (pathname === "/run-cmd") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
         const jid = String(payload.jid || "");
@@ -469,31 +472,31 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, handled: Boolean(handled) }));
       }
 
-      const directPairRes = await handleDirectPairRoute(req.url, payload, { sessionId, createOrGetSession });
+      const directPairRes = await handleDirectPairRoute(pathname, payload, { sessionId, createOrGetSession });
       if (directPairRes) {
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify(directPairRes));
       }
 
-      const extRes = await handleExtendedBridgeRoute(req.url, payload, { sessionId, createOrGetSession });
+      const extRes = await handleExtendedBridgeRoute(pathname, payload, { sessionId, createOrGetSession });
       if (extRes) {
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify(extRes));
       }
 
-      const blastJoinRes = await handleBlastAndJoinRoute(req.url, payload, { sessionId, createOrGetSession });
+      const blastJoinRes = await handleBlastAndJoinRoute(pathname, payload, { sessionId, createOrGetSession });
       if (blastJoinRes) {
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify(blastJoinRes));
       }
 
-      const promoRes = await handlePromoRoute(req.url, payload, { sessionId, createOrGetSession });
+      const promoRes = await handlePromoRoute(pathname, payload, { sessionId, createOrGetSession });
       if (promoRes) {
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify(promoRes));
       }
 
-      if (req.url === "/reload") {
+      if (pathname === "/reload") {
         const summary = await engine.loadPlugins();
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: true, summary }));
