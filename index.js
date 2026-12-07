@@ -224,7 +224,7 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 
   const current = getSession(sessionId);
   if (current?.sock?.user) throw new Error("This WhatsApp account is already connected. Use /status instead.");
-  const entry = await createOrGetSession(sessionId, { autoPromptCli: false, forceNew: true });
+  const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
   if (entry.pairingInFlight) {
     throw new Error("A pairing request is already in progress for this session.");
   }
@@ -262,6 +262,31 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     const publicError = new Error(`${hint} Details: ${details.message}`);
     publicError.cause = err;
     throw publicError;
+  }
+}
+
+async function restoreSavedTelegramSessions() {
+  await fs.mkdir(SESSIONS_ROOT, { recursive: true });
+  let entries = [];
+  try {
+    entries = await fs.readdir(SESSIONS_ROOT, { withFileTypes: true });
+  } catch (error) {
+    console.error("[SESSIONS] Could not read session storage:", error?.message || error);
+    return;
+  }
+
+  for (const item of entries) {
+    if (!item.isDirectory() || !/^tg_\\d+$/.test(item.name)) continue;
+    const authDir = path.join(SESSIONS_ROOT, item.name);
+    try {
+      await fs.access(path.join(authDir, "creds.json"));
+      console.log(`[SESSIONS] Restoring saved WhatsApp session ${item.name}`);
+      await createOrGetSession(item.name, { autoPromptCli: false });
+    } catch (error) {
+      if (error?.code !== "ENOENT") {
+        console.error(`[SESSIONS] Restore failed for ${item.name}:`, error?.message || error);
+      }
+    }
   }
 }
 
@@ -511,6 +536,8 @@ const httpServer = http.createServer((req, res) => {
   });
 });
 const server = httpServer;
+await restoreSavedTelegramSessions();
+
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
