@@ -36,15 +36,16 @@ function getSession(sessionId = defaultSessionId) {
   return sessions.get(sanitizeSessionId(sessionId)) || null;
 }
 
-async function waitForSocketOpen(sock, timeoutMs = 45000) {
-  const isOpen = () => sock?.ws?.isOpen === true || sock?.ws?.readyState === 1;
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    if (isOpen()) return true;
-    if (!sock || sock.ws?.isClosed === true || sock.ws?.readyState === 3) return false;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-  return isOpen();
+async function waitForPairingReady(entry, timeoutMs = 45000) {
+  if (entry?.pairingReady) return true;
+  if (!entry?.pairingReadyPromise) return false;
+  let timeout;
+  const ready = await Promise.race([
+    entry.pairingReadyPromise.then(() => true),
+    new Promise((resolve) => { timeout = setTimeout(() => resolve(false), timeoutMs); }),
+  ]);
+  clearTimeout(timeout);
+  return Boolean(ready && entry.pairingReady);
 }
 
 async function createOrGetSession(rawSessionId = "default", { autoPromptCli = false, forceNew = false } = {}) {
@@ -81,6 +82,10 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
     restarting: false,
     manualStop: false,
     wasConnected: false,
+    pairingReady: false,
+    pairingReadyPromise: null,
+    resolvePairingReady: null,
+    pairingCodeIssuedAt: 0,
   };
   sessions.set(sessionId, entry);
 
@@ -88,6 +93,8 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
     if (entry.restarting) return;
     entry.restarting = true;
     try {
+      entry.pairingReady = false;
+      entry.pairingReadyPromise = new Promise((resolve) => { entry.resolvePairingReady = resolve; });
       const { state, saveCreds } = await useMultiFileAuthState(authDir);
       const sock = makeWASocket({
         auth: state,
@@ -105,9 +112,16 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
 
       sock.ev.on("creds.update", saveCreds);
 
-      sock.ev.on("connection.update", async ({ connection, lastDisconnect }) => {
+      sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
+        if (qr) {
+          entry.pairingReady = true;
+          entry.resolvePairingReady?.();
+          entry.resolvePairingReady = null;
+          console.log(`[${sessionId}] WhatsApp pairing handshake is ready.`);
+        }
         if (connection === "close") {
           entry.pairingInFlight = false;
+          entry.pairingCodeIssuedAt = 0;
           const statusCode = lastDisconnect?.error?.output?.statusCode ?? null;
           entry.lastDisconnectCode = statusCode;
           const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !entry.manualStop;
@@ -141,6 +155,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
           entry.status = "connected";
           entry.wasConnected = true;
           entry.lastDisconnectCode = null;
+          entry.pairingCodeIssuedAt = 0;
           telegramController?.notifyConnection?.(sessionId, "connected", { user: sock.user || null });
           console.log(`[${sessionId}] WhatsApp connected:`, sock.user?.id || "active");
         }
@@ -192,8 +207,8 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
               return;
             }
             entry.lastPairPhone = phone;
-            const socketReady = await waitForSocketOpen(sock, 45000);
-            if (!socketReady) throw new Error("WhatsApp connection did not become ready. Check the server network and try /pair again.");
+            const pairingReady = await waitForPairingReady(entry, 45000);
+            if (!pairingReady || entry.sock !== sock) throw new Error("WhatsApp pairing handshake did not become ready. Please try again.");
             const code = await sock.requestPairingCode(phone);
             entry.lastPairCode = code;
             entry.pairingInFlight = false;
@@ -228,18 +243,22 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
   if (entry.pairingInFlight) {
     throw new Error("A pairing request is already in progress for this session.");
   }
+  if (entry.pairingCodeIssuedAt && Date.now() - entry.pairingCodeIssuedAt < 180000) {
+    throw new Error("A pairing code was already issued for this session. Use that code first; requesting another code can invalidate the active pairing.");
+  }
 
   entry.pairingInFlight = true;
   entry.pairingRequested = true;
   entry.lastPairPhone = phone;
 
   try {
-    const isOpen = await waitForSocketOpen(entry.sock, 45000);
-    if (!isOpen || !entry.sock?.requestPairingCode) {
-      throw new Error("WhatsApp connection did not become ready within 45 seconds. The pairing request was not sent.");
+    const pairingReady = await waitForPairingReady(entry, 45000);
+    if (!pairingReady || !entry.sock?.requestPairingCode) {
+      throw new Error("WhatsApp did not emit its pairing-ready event within 45 seconds. No pairing code was requested.");
     }
     const code = await entry.sock.requestPairingCode(phone);
     entry.lastPairCode = code;
+    entry.pairingCodeIssuedAt = Date.now();
     entry.pairingInFlight = false;
     return { sessionId, phone, code };
   } catch (err) {
@@ -497,7 +516,7 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, handled: Boolean(handled) }));
       }
 
-      const directPairRes = await handleDirectPairRoute(pathname, payload, { sessionId, createOrGetSession });
+      const directPairRes = await handleDirectPairRoute(pathname, payload, { sessionId, createOrGetSession, requestPairingForSession });
       if (directPairRes) {
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify(directPairRes));
