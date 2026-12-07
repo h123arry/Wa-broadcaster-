@@ -276,7 +276,7 @@ async function restoreSavedTelegramSessions() {
   }
 
   for (const item of entries) {
-    if (!item.isDirectory() || !/^tg_\\d+$/.test(item.name)) continue;
+    if (!item.isDirectory() || !/^tg_\d+$/.test(item.name)) continue;
     const authDir = path.join(SESSIONS_ROOT, item.name);
     try {
       await fs.access(path.join(authDir, "creds.json"));
