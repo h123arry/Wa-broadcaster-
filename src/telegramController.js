@@ -239,6 +239,18 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     await say(chatId, "Use the menu below to control your WhatsApp session.", { reply_markup: menuKeyboard() });
   }
 
+  async function notifyConnection(sessionId, status, details = {}) {
+    const match = String(sessionId).match(/^tg_(\d+)$/);
+    if (!match) return;
+    const chatId = Number(match[1]);
+    if (status === "connected") {
+      const account = String(details.user?.id || "WhatsApp account").split(":")[0].split("@")[0];
+      await say(chatId, `✅ WhatsApp is now CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour WhatsApp connection is ready. Use /status anytime to check it.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
+    } else {
+      await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. If it says logged out, use /pair to create a fresh link.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
+    }
+  }
+
   async function handleStatus(chatId, userId) {
     const entry = getSession(sessionIdFor(userId));
     if (!entry) return say(chatId, "No WhatsApp session yet. Choose Pair WhatsApp to get started.");
@@ -387,6 +399,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     .catch((error) => console.error("[TELEGRAM INIT]", error?.message || error));
 
   return {
+    notifyConnection,
     stop: () => {
       if (stopped) return;
       stopped = true;
