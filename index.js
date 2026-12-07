@@ -421,4 +421,4 @@ http.createServer((req, res) => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
 
-startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine });
+startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });

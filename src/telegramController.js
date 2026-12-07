@@ -4,7 +4,7 @@ const API = "https://api.telegram.org";
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
 
-export function startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine }) {
+export function startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine, campaignRoute }) {
   const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
   if (!token) {
     console.warn("[TELEGRAM] TELEGRAM_BOT_TOKEN is not set; Telegram controller is disabled.");
@@ -56,7 +56,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       inline_keyboard: [
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "📡 Connection status", callback_data: "status" }],
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
-        [{ text: "⚡ WhatsApp commands", callback_data: "commands" }, { text: "❔ Help", callback_data: "help" }],
+        [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
+        [{ text: "❔ Help", callback_data: "help" }],
         [{ text: "🔒 Disconnect session", callback_data: "logout" }],
       ],
     };
@@ -78,6 +79,42 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     pending.set(String(userId), { type: "pair", sessionId: sid, expires: Date.now() + 5 * 60_000 });
     await say(chatId, "Send your WhatsApp number with country code, digits only. Example: 2348012345678\n\nYour pairing code will be sent only in this private Telegram chat. Never share it.");
+  }
+
+  async function handleCampaign(chatId, userId) {
+    const sid = sessionIdFor(userId);
+    const entry = getSession(sid);
+    if (!entry?.sock?.user) {
+      await say(chatId, "Pair WhatsApp first. Campaigns can only use the exact recipients you provide.");
+      return;
+    }
+    pending.set(String(userId), { type: "campaign", sessionId: sid, expires: Date.now() + 5 * 60_000 });
+    await say(chatId,
+      "Send an explicit recipient list followed by | and your message. Separate recipients with commas. Use WhatsApp JIDs (for example 2348012345678@s.whatsapp.net or a group JID ending @g.us).\n\nExample:\n2348012345678@s.whatsapp.net,120363000000000000@g.us | Hello everyone\n\nNo ALL_GROUPS or automatic contact scraping. Maximum 200 unique recipients. You must confirm before sending."
+    );
+  }
+
+  async function runCampaignRoute(route, chatId, userId, payload = {}) {
+    if (typeof campaignRoute !== "function") {
+      await say(chatId, "Campaign controls are temporarily unavailable.");
+      return;
+    }
+    try {
+      const result = await campaignRoute(route, payload, {
+        sessionId: sessionIdFor(userId),
+        createOrGetSession,
+      });
+      if (route === "/campaign/status") {
+        await say(chatId,
+          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%`,
+          { reply_markup: menuKeyboard() }
+        );
+      } else {
+        await say(chatId, `Campaign: ${result.status || (result.ok ? "started" : "unknown")}\n${result.total ? `Recipients: ${result.total}` : ""}`, { reply_markup: menuKeyboard() });
+      }
+    } catch (error) {
+      await say(chatId, `Campaign action failed: ${String(error.message || error).slice(0, 500)}`);
+    }
   }
 
   async function handleJoin(chatId, userId) {
@@ -115,7 +152,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
@@ -155,10 +192,48 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
 
+    if (task?.type === "campaign" && task.expires >= now && !text.startsWith("/")) {
+      const splitAt = text.indexOf("|");
+      if (splitAt < 0) {
+        await say(chatId, "Use: recipient1,recipient2 | your message");
+        return;
+      }
+      const rawTargets = text.slice(0, splitAt).split(",").map((v) => v.trim()).filter(Boolean);
+      const campaignText = text.slice(splitAt + 1).trim();
+      const targets = [...new Set(rawTargets.map((target) => {
+        if (/^[1-9][0-9]{7,14}$/.test(target)) return `${target}@s.whatsapp.net`;
+        return target;
+      }))];
+      if (!campaignText || campaignText.length > 4000) {
+        await say(chatId, "Your message must contain 1–4,000 characters.");
+        return;
+      }
+      if (!targets.length || targets.length > 200 || targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) {
+        await say(chatId, "Recipients must be valid WhatsApp JIDs or phone numbers. Maximum 200 unique recipients. Automatic ALL_GROUPS targeting is disabled.");
+        return;
+      }
+      pending.set(userKey, {
+        type: "confirm_campaign",
+        sessionId: task.sessionId,
+        targets,
+        text: campaignText,
+        expires: Date.now() + 5 * 60_000,
+      });
+      await say(chatId, `Ready to send your message to ${targets.length} explicitly listed recipient(s). Review your target list carefully.`, {
+        reply_markup: { inline_keyboard: [[{ text: "✅ Confirm campaign", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] },
+      });
+      return;
+    }
+
     if (text === "/pair") return handlePair(chatId, user.id);
     if (text === "/status") return handleStatus(chatId, user.id);
     if (text === "/groups") return handleGroups(chatId, user.id);
     if (text === "/join") return handleJoin(chatId, user.id);
+    if (text === "/campaign") return handleCampaign(chatId, user.id);
+    if (text === "/cstatus") return runCampaignRoute("/campaign/status", chatId, user.id);
+    if (text === "/cpause") return runCampaignRoute("/campaign/pause", chatId, user.id);
+    if (text === "/cresume") return runCampaignRoute("/campaign/resume", chatId, user.id);
+    if (text === "/cstop") return runCampaignRoute("/campaign/stop", chatId, user.id);
     await say(chatId, "Use the menu below to control your WhatsApp session.", { reply_markup: menuKeyboard() });
   }
 
@@ -194,6 +269,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "status") return handleStatus(chatId, userId);
     if (data === "groups") return handleGroups(chatId, userId);
     if (data === "join") return handleJoin(chatId, userId);
+    if (data === "campaign") return handleCampaign(chatId, userId);
     if (data === "help") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/help" });
     if (data === "commands") {
       const count = engine.uniqueCommands().length;
@@ -202,6 +278,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "cancel") {
       pending.delete(String(userId));
       return say(chatId, "Cancelled.", { reply_markup: menuKeyboard() });
+    }
+    if (data === "confirm_campaign") {
+      const task = pending.get(String(userId));
+      if (!task || task.type !== "confirm_campaign" || task.expires < Date.now()) return say(chatId, "This campaign confirmation expired. Start again with /campaign.");
+      pending.delete(String(userId));
+      const entry = getSession(task.sessionId);
+      if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
+      return runCampaignRoute("/campaign/start", chatId, userId, {
+        targets: task.targets,
+        text: task.text,
+        minDelayMs: 4000,
+        maxDelayMs: 8000,
+      });
     }
     if (data === "confirm_join") {
       const task = pending.get(String(userId));
