@@ -396,4 +396,4 @@ http.createServer((req, res) => {
   console.log(`[TG BRIDGE] http://127.0.0.1:${TG_BRIDGE_PORT}`);
 });
 
-startTelegramController({ requestPairingForSession, createOrGetSession, getSession, engine });
+startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine });
