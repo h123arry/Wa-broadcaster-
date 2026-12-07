@@ -2,7 +2,7 @@ name: Backend checks
 
 on:
   push:
-    branches: [main, feature/reliability-security-analytics, feature/telegram-campaign-controls]
+    branches: [main, feature/reliability-security-analytics, feature/telegram-campaign-controls, fix/telegram-polling-shutdown]
   pull_request:
     branches: [main]
 
