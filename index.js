@@ -22,6 +22,7 @@ const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || "./wa_sessions
 const engine = new PluginEngine();
 await engine.loadPlugins();
 
+let telegramController = null;
 const sessions = new Map();
 let defaultSessionId = "default";
 
@@ -60,7 +61,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
   const authDir = path.join(SESSIONS_ROOT, sessionId);
   // A 401/logged-out session has invalid WhatsApp credentials. Remove only
   // that session's stale auth files before allowing a fresh pairing attempt.
-  if (resetLoggedOutSession) {
+  if (resetLoggedOutSession || forceNew) {
     await fs.rm(authDir, { recursive: true, force: true });
     console.warn(`[${sessionId}] Removed stale logged-out WhatsApp credentials before fresh pairing.`);
   }
@@ -78,6 +79,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
     lastPairCode: "",
     restarting: false,
     manualStop: false,
+    wasConnected: false,
   };
   sessions.set(sessionId, entry);
 
@@ -108,7 +110,10 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
           const statusCode = lastDisconnect?.error?.output?.statusCode ?? null;
           entry.lastDisconnectCode = statusCode;
           const shouldReconnect = statusCode !== DisconnectReason.loggedOut && !entry.manualStop;
+          const wasConnected = entry.wasConnected;
+          entry.wasConnected = false;
           entry.status = shouldReconnect ? `reconnecting_${statusCode || "close"}` : "logged_out";
+          if (wasConnected) telegramController?.notifyConnection?.(sessionId, "disconnected", { statusCode });
           const disconnectError = lastDisconnect?.error;
           console.error(`[${sessionId}] WhatsApp disconnected`, JSON.stringify({
             statusCode,
@@ -133,7 +138,9 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
           entry.pairingInFlight = false;
           entry.pairingRequested = false;
           entry.status = "connected";
+          entry.wasConnected = true;
           entry.lastDisconnectCode = null;
+          telegramController?.notifyConnection?.(sessionId, "connected", { user: sock.user || null });
           console.log(`[${sessionId}] WhatsApp connected:`, sock.user?.id || "active");
         }
       });
@@ -214,7 +221,9 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     throw new Error("Invalid phone number. Include country code and digits only (no +).");
   }
 
-  const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+  const current = getSession(sessionId);
+  if (current?.sock?.user) throw new Error("This WhatsApp account is already connected. Use /status instead.");
+  const entry = await createOrGetSession(sessionId, { autoPromptCli: false, forceNew: true });
   if (entry.pairingInFlight) {
     throw new Error("A pairing request is already in progress for this session.");
   }
@@ -462,7 +471,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
 
-const telegramController = startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
+telegramController = startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
 
 let shuttingDown = false;
 function shutdown(signal) {
