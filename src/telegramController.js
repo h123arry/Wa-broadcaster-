@@ -208,7 +208,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         await say(chatId, "Your message must contain 1–4,000 characters.");
         return;
       }
-      if (!targets.length || targets.length > 200 || targets.some((target) => !/^[0-9]{5,20}@(s\.whatsapp\.net|g\.us)$/.test(target))) {
+      if (!targets.length || targets.length > 200 || targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) {
         await say(chatId, "Recipients must be valid WhatsApp JIDs or phone numbers. Maximum 200 unique recipients. Automatic ALL_GROUPS targeting is disabled.");
         return;
       }
