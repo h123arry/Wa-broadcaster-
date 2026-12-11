@@ -22,7 +22,8 @@ export class PluginEngine {
 
   async loadConfig() {
     try {
-      const raw = JSON.parse(await fs.readFile(CONFIG_PATH, "utf8"));
+      const parsed = JSON.parse(await fs.readFile(CONFIG_PATH, "utf8"));
+      const raw = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
       this.config = {
         ...this.config,
         ...raw,
@@ -95,7 +96,12 @@ export class PluginEngine {
 
       const cmdList = Array.isArray(plugin.commands) ? plugin.commands : [];
       for (const cmd of cmdList) {
-        const names = [cmd.name, ...(cmd.aliases || [])]
+        if (!cmd || typeof cmd !== "object") {
+          this.loadErrors.push({ file: rel, error: "Command entry must be an object." });
+          continue;
+        }
+        const aliases = Array.isArray(cmd.aliases) ? cmd.aliases : [];
+        const names = [cmd.name, ...aliases]
           .map((n) => String(n || "").trim().toLowerCase())
           .filter(Boolean);
         if (!names.length) continue;
