@@ -10,6 +10,8 @@ export class PluginEngine {
     this.commands = new Map();      // commandName -> entry
     this.detectors = [];          // { id, category, label, test, run }
     this.modules = [];            // loaded plugin modules
+    this.loadErrors = [];          // isolated plugin load failures
+    this.conflicts = [];           // duplicate command names/aliases
     this.config = {
       prefix: "!",
       autoDetectEnabled: true,
@@ -20,8 +22,16 @@ export class PluginEngine {
 
   async loadConfig() {
     try {
-      const raw = JSON.parse(await fs.readFile(CONFIG_PATH, "utf8"));
-      this.config = { ...this.config, ...raw };
+      const parsed = JSON.parse(await fs.readFile(CONFIG_PATH, "utf8"));
+      const raw = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+      this.config = {
+        ...this.config,
+        ...raw,
+        prefix: typeof raw.prefix === "string" && raw.prefix.trim() ? raw.prefix.trim().slice(0, 4) : this.config.prefix,
+        disabledPlugins: Array.isArray(raw.disabledPlugins) ? raw.disabledPlugins.filter((v) => typeof v === "string") : this.config.disabledPlugins,
+        disabledCommands: Array.isArray(raw.disabledCommands) ? raw.disabledCommands.filter((v) => typeof v === "string") : this.config.disabledCommands,
+        autoDetectEnabled: typeof raw.autoDetectEnabled === "boolean" ? raw.autoDetectEnabled : this.config.autoDetectEnabled,
+      };
     } catch {
       // First run uses defaults
     }
@@ -29,7 +39,9 @@ export class PluginEngine {
   }
 
   async saveConfig() {
-    await fs.writeFile(CONFIG_PATH, JSON.stringify(this.config, null, 2));
+    const tempPath = `${CONFIG_PATH}.tmp`;
+    await fs.writeFile(tempPath, JSON.stringify(this.config, null, 2), { mode: 0o600 });
+    await fs.rename(tempPath, CONFIG_PATH);
   }
 
   async collectJsFiles(dir) {
@@ -56,15 +68,27 @@ export class PluginEngine {
     this.commands.clear();
     this.detectors = [];
     this.modules = [];
+    this.loadErrors = [];
+    this.conflicts = [];
 
     const files = await this.collectJsFiles(this.pluginsDir);
     for (const file of files) {
       const rel = path.relative(this.pluginsDir, file);
       const folderCat = rel.includes(path.sep) ? rel.split(path.sep)[0] : "general";
       const modUrl = `${pathToFileURL(file).href}?v=${Date.now()}`;
-      const mod = await import(modUrl);
+      let mod;
+      try {
+        mod = await import(modUrl);
+      } catch (error) {
+        this.loadErrors.push({ file: rel, error: error?.message || String(error) });
+        console.error(`[PLUGIN LOAD] ${rel}:`, error?.message || error);
+        continue;
+      }
       const plugin = mod.default || mod;
-      if (!plugin) continue;
+      if (!plugin || typeof plugin !== "object") {
+        this.loadErrors.push({ file: rel, error: "Plugin must export an object or default object." });
+        continue;
+      }
 
       const category = String(plugin.category || folderCat).toLowerCase();
       const pluginId = String(plugin.name || path.basename(file, ".js"));
@@ -72,13 +96,22 @@ export class PluginEngine {
 
       const cmdList = Array.isArray(plugin.commands) ? plugin.commands : [];
       for (const cmd of cmdList) {
-        const names = [cmd.name, ...(cmd.aliases || [])]
+        if (!cmd || typeof cmd !== "object") {
+          this.loadErrors.push({ file: rel, error: "Command entry must be an object." });
+          continue;
+        }
+        const aliases = Array.isArray(cmd.aliases) ? cmd.aliases : [];
+        const names = [cmd.name, ...aliases]
           .map((n) => String(n || "").trim().toLowerCase())
           .filter(Boolean);
         if (!names.length) continue;
 
+        if (typeof cmd.run !== "function") {
+          this.loadErrors.push({ file: rel, error: `Command "${names[0]}" has no run function.` });
+          continue;
+        }
         const primary = names[0];
-        if (this.config.disabledCommands.includes(primary)) continue;
+        if (names.some((name) => this.config.disabledCommands.includes(name))) continue;
 
         const entry = {
           name: primary,
@@ -92,6 +125,11 @@ export class PluginEngine {
         };
 
         for (const aliasOrName of names) {
+          const existing = this.commands.get(aliasOrName);
+          if (existing) {
+            this.conflicts.push({ command: aliasOrName, kept: existing.pluginId, skipped: pluginId, file: rel });
+            continue;
+          }
           this.commands.set(aliasOrName, entry);
         }
       }
@@ -125,6 +163,8 @@ export class PluginEngine {
       plugins: this.modules.length,
       commands: this.uniqueCommands().length,
       detectors: this.detectors.length,
+      errors: this.loadErrors.length,
+      conflicts: this.conflicts.length,
     };
   }
 
