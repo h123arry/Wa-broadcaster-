@@ -1,10 +1,11 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { createTelegramApi } from "./telegramApi.js";
 import { addVaultLinks, listVaultLinks } from "./linkVault.js";
 import { styleInlineKeyboard } from "./telegramPresentation.js";
 
-const API = "https://api.telegram.org";
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
 
@@ -30,15 +31,26 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   let replySequence = 0;
   const lastAction = new Map();
   const updateQueues = new Map();
+  let reminderWriteQueue = Promise.resolve();
   const reminderFile = path.resolve(process.env.BOT_DATA_DIR || "./data", "telegram-reminders.json");
   let reminders = [];
   let reminderTimer = null;
+  let stateCleanupTimer = null;
   async function saveReminders() {
-    await fs.mkdir(path.dirname(reminderFile), { recursive: true, mode: 0o700 });
-    const temp = reminderFile + "." + process.pid + ".tmp";
-    await fs.writeFile(temp, JSON.stringify({ version: 1, reminders }, null, 2), { mode: 0o600 });
-    await fs.rename(temp, reminderFile);
-    await fs.chmod(reminderFile, 0o600).catch(() => {});
+    const snapshot = JSON.stringify({ version: 1, reminders }, null, 2);
+    const operation = reminderWriteQueue.then(async () => {
+      await fs.mkdir(path.dirname(reminderFile), { recursive: true, mode: 0o700 });
+      const temp = reminderFile + "." + process.pid + "." + randomUUID() + ".tmp";
+      try {
+        await fs.writeFile(temp, snapshot, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        await fs.rename(temp, reminderFile);
+        await fs.chmod(reminderFile, 0o600).catch(() => {});
+      } finally {
+        await fs.rm(temp, { force: true }).catch(() => {});
+      }
+    });
+    reminderWriteQueue = operation.catch(() => {});
+    return operation;
   }
   async function loadReminders() {
     try {
@@ -81,6 +93,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const body = raw.slice(split + 1).trim();
     if (!Number.isFinite(minutes) || minutes < 1 || minutes > 525600 || !body || body.length > 500) return say(chatId, "Choose 1 minute to 365 days and provide reminder text up to 500 characters.");
     const row = { id: "rem_" + Date.now().toString(36), userId: String(userId), dueAt: Date.now() + minutes * 60000, text: body, status: "pending", createdAt: new Date().toISOString() };
+    reminders = reminders.filter((item) => item.status === "pending" || Date.now() - Number(new Date(item.sentAt || item.createdAt).getTime()) < 30 * 24 * 60 * 60 * 1000);
+    if (reminders.filter((item) => item.userId === String(userId) && item.status === "pending").length >= 100) return say(chatId, "You have reached the 100 pending reminder limit. Cancel or wait for an existing reminder before adding another.");
     reminders.push(row);
     await saveReminders();
     return say(chatId, "Reminder saved.\nID: " + row.id + "\nDue: " + new Date(row.dueAt).toLocaleString());
@@ -91,17 +105,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   const stopController = new AbortController();
   let activePollController = null;
 
-  async function api(method, payload = {}, options = {}) {
-    const response = await fetch(`${API}/bot${token}/${method}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: options.signal || AbortSignal.timeout(35000),
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok || !data.ok) throw new Error(data.description || `Telegram API ${response.status}`);
-    return data.result;
-  }
+  const api = createTelegramApi({ token });
 
   function sessionIdFor(userId) {
     const owner = String(userId).replace(/[^0-9]/g, "");
@@ -149,7 +153,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!fileId) return null;
     const file = await api("getFile", { file_id: fileId });
     if (!file?.file_path) throw new Error("Telegram did not return a media file path.");
-    const response = await fetch(`${API}/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(30000) });
+    if (Number(file.file_size) > 15 * 1024 * 1024) throw new Error("Media is larger than the 15 MB controller limit.");
+    const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(30000) });
+    const declaredLength = Number(response.headers.get("content-length") || 0);
+    if (declaredLength > 15 * 1024 * 1024) throw new Error("Media is larger than the 15 MB controller limit.");
     if (!response.ok) throw new Error("Could not download the Telegram attachment.");
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length > 15 * 1024 * 1024) throw new Error("Media is larger than the 15 MB controller limit.");
@@ -438,6 +445,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const previous = lastAction.get(userKey) || 0;
     if (!text.startsWith("/") && now - previous < 700) return;
     lastAction.set(userKey, now);
+    if (lastAction.size > 1000) {
+      for (const [key, timestamp] of lastAction) if (now - timestamp > 60 * 60 * 1000) lastAction.delete(key);
+    }
 
     if (text === "/commands" || text.startsWith("/commands ")) return listWhatsAppCommands(chatId, text.split(/\s+/).slice(1).join(" "));
     if (text === "/replies") return runWhatsAppCommand(chatId, user.id, "quickreply list");
@@ -875,11 +885,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
           if (i < task.links.length - 1 && !job.cancelled) await sleep(JOIN_DELAY_MS);
         }
         job.status = job.cancelled ? "cancelled" : "completed";
+        job.finishedAt = Date.now();
         const processed = job.joined + job.failed;
         const seconds = ((Date.now() - job.startedAt) / 1000).toFixed(1);
         await say(chatId, "JOIN JOB " + job.status.toUpperCase() + "\nJob: " + job.id + "\nProcessed: " + processed + "/" + job.total + "\nJoined: " + job.joined + "\nFailed: " + job.failed + "\nSuccess rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%\nTime: " + seconds + "s", { reply_markup: menuKeyboard() });
       })().catch((error) => {
         job.status = "failed";
+        job.finishedAt = Date.now();
         console.error("[TELEGRAM JOIN JOB]", error?.message || error);
         say(chatId, "Join job failed: " + String(error?.message || error).slice(0, 300));
       });
@@ -974,6 +986,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (stopped) return;
     await loadReminders();
     reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
+    stateCleanupTimer = setInterval(() => {
+      const now = Date.now();
+      for (const [key, task] of pending) if (!task || Number(task.expires) <= now) pending.delete(key);
+      for (const [key, timestamp] of lastAction) if (now - timestamp > 60 * 60 * 1000) lastAction.delete(key);
+      for (const [key, job] of joinJobs) if (job.finishedAt && now - job.finishedAt > 60 * 60 * 1000) joinJobs.delete(key);
+    }, 60_000);
+    stateCleanupTimer.unref?.();
     reminderTimer.unref?.();
     await registerTelegramMenu().catch((error) => {
       console.error("[TELEGRAM MENU] Could not register Telegram commands:", error?.message || error);
@@ -994,6 +1013,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (stopped) return;
       stopped = true;
       if (reminderTimer) clearInterval(reminderTimer);
+      if (stateCleanupTimer) clearInterval(stateCleanupTimer);
       stopController.abort(new Error("Telegram controller stopping"));
       activePollController?.abort(new Error("Telegram long poll cancelled for shutdown"));
     },
