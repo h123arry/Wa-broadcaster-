@@ -222,7 +222,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       pending.delete(userKey);
       const result = await addVaultLinks(user.id, text.split(/\s+/).filter(Boolean));
       return say(chatId, "Vault updated. Added: " + result.added + ". Duplicates skipped: " + result.duplicates + ". Rejected: " + result.rejected.length + ". Total saved: " + result.total + ".\nUse /vault to browse.", { reply_markup: menuKeyboard() });
-    }\n\n    if (text === "/start" || text === "/menu") {
+    }
+
+    if (text === "/start" || text === "/menu") {
       await showMenu(chatId);
       return;
     }
@@ -403,7 +405,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       job.status = job.cancelled ? "cancelled" : "completed";
       const processed = job.joined + job.failed;
       const seconds = ((Date.now() - job.startedAt) / 1000).toFixed(1);
-      return say(chatId, "JOIN JOB " + job.status.toUpperCase() + "\nJob: " + job.id + "\nProcessed: " + processed + "/" + job.total + "\nJoined: " + job.joined + "\nFailed: " + job.failed + "\nSuccess rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%\nTime: " + seconds + "s", { reply_markup: menuKeyboard() });    }
+      return say(chatId, "JOIN JOB " + job.status.toUpperCase() + "\nJob: " + job.id + "\nProcessed: " + processed + "/" + job.total + "\nJoined: " + job.joined + "\nFailed: " + job.failed + "\nSuccess rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%\nTime: " + seconds + "s", { reply_markup: menuKeyboard() });
+    }
     if (data === "logout") {
       const sid = sessionIdFor(userId);
       const entry = getSession(sid);
