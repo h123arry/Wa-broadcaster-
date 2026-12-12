@@ -71,3 +71,24 @@ The private Telegram bot can control the currently selected WhatsApp section:
 - `/cscheduled`, `/ccancel <schedule-id>`, `/cretry`, `/cstatus`, `/cpause`, `/cresume`, `/cstop`: scheduled jobs and campaign controls.
 
 Campaigns never select every group or scrape contacts automatically. Only send promotional content to recipients who have opted in. Scheduled campaigns are persisted in `data/scheduled-campaigns.json`; persistent storage on the hosting service is required for schedules to survive a service replacement or ephemeral filesystem reset.
+
+
+## Expansion modules
+
+The bot now includes the first integrated expansion layer across the seven agreed areas:
+
+- **Advanced Control Centre:** `!health`, `!sessions`, `!features`, and owner-only `!feature <plugin-id> on|off`.
+- **Campaign Intelligence:** `!campaignpreview`, `!campaignvalidate`, and `!campaignguide`. The existing Telegram campaign flow remains the send/schedule interface.
+- **AI Automation:** `!ask <question>` with optional OpenAI-compatible provider settings; `!aiclear` clears the sender's saved context. Without provider settings, the rest of the bot remains fully usable.
+- **Group Intelligence:** `!groupguard` plus non-destructive suspicious-link and rapid-message-burst alerts. No automatic member removal is enabled.
+- **Automation Studio:** `!workflow list`, `!workflow add <keyword> | <reply>`, and `!workflow delete <id>`. Workflows are scoped to the WhatsApp session where they were created.
+- **Media Studio:** `!mediahealth` checks FFmpeg availability and `!mediahelp` lists the existing media tools.
+- **Security & Intelligence:** `!security`, `!ownercheck`, and owner-only `!audit`. Feature toggles and workflow changes are written to a private runtime audit log.
+
+### Optional environment settings
+
+- `BOT_OWNER_JIDS`: comma-separated WhatsApp JIDs allowed to manage feature toggles, workflows, and audit history.
+- `AI_API_URL`, `AI_API_KEY`, `AI_MODEL`: optional OpenAI-compatible chat-completions endpoint and credentials.
+- `BOT_DATA_DIR`: private runtime directory for workflow state, AI context and audit history (default `./data`).
+
+Runtime expansion data is written with restrictive file permissions and atomic replacement. Do not commit `data/`, `wa_sessions/`, `auth_session/`, API keys, pairing codes, or Telegram tokens. An ignore rule does not remove credentials or personal data already present in Git history; those require separate credential rotation and history cleanup.
