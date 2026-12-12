@@ -165,6 +165,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
         const msg = messages?.[0];
         if (!msg?.message || msg.key?.fromMe) return;
         const jid = msg.key.remoteJid;
+        telegramController?.notifyIncomingMessage?.(sessionId, msg);
         const text =
           msg.message.conversation ||
           msg.message.extendedTextMessage?.text ||
