@@ -43,16 +43,21 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     try {
       const saved = JSON.parse(await fs.readFile(reminderFile, "utf8"));
       reminders = Array.isArray(saved.reminders) ? saved.reminders : [];
+      for (const row of reminders) if (row.status === "sending") row.status = "pending";
     } catch (error) {
       if (error?.code !== "ENOENT") console.error("[TELEGRAM REMINDERS]", error?.message || error);
     }
   }
+  let reminderDeliveryBusy = false;
   async function deliverDueReminders() {
+    if (reminderDeliveryBusy) return;
+    reminderDeliveryBusy = true;
+    try {
     for (const item of reminders.filter((row) => row.status === "pending" && row.dueAt <= Date.now())) {
       item.status = "sending";
       await saveReminders().catch(() => {});
       try {
-        await say(Number(item.userId), "⏰ REMINDER\\n\\n" + item.text + "\\n\\nID: " + item.id);
+        await say(Number(item.userId), "⏰ REMINDER\n\n" + item.text + "\n\nID: " + item.id);
         item.status = "sent";
         item.sentAt = new Date().toISOString();
       } catch (error) {
@@ -61,12 +66,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       }
       await saveReminders().catch((error) => console.error("[TELEGRAM REMINDERS]", error?.message || error));
     }
+    } finally { reminderDeliveryBusy = false; }
   }
   async function handleReminder(chatId, userId, input) {
     const raw = String(input || "").trim();
     if (!raw || raw === "list") {
       const rows = reminders.filter((row) => row.userId === String(userId) && row.status === "pending").slice(0, 30);
-      return say(chatId, "YOUR REMINDERS\\n\\n" + (rows.map((row) => row.id + " · " + new Date(row.dueAt).toLocaleString() + "\\n" + row.text).join("\\n\\n") || "No pending reminders."));
+      return say(chatId, "YOUR REMINDERS\n\n" + (rows.map((row) => row.id + " · " + new Date(row.dueAt).toLocaleString() + "\n" + row.text).join("\n\n") || "No pending reminders."));
     }
     const split = raw.indexOf("|");
     if (split < 0) return say(chatId, "Use /remind <minutes> | reminder text. Example: /remind 30 | Check the group update");
@@ -76,7 +82,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const row = { id: "rem_" + Date.now().toString(36), userId: String(userId), dueAt: Date.now() + minutes * 60000, text: body, status: "pending", createdAt: new Date().toISOString() };
     reminders.push(row);
     await saveReminders();
-    return say(chatId, "Reminder saved.\\nID: " + row.id + "\\nDue: " + new Date(row.dueAt).toLocaleString());
+    return say(chatId, "Reminder saved.\nID: " + row.id + "\nDue: " + new Date(row.dueAt).toLocaleString());
   }
 
   let offset = 0;
