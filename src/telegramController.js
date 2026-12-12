@@ -175,7 +175,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       });
       if (route === "/campaign/status") {
         await say(chatId,
-          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%`,
+          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\\n") || "None"}`,
           { reply_markup: menuKeyboard() }
         );
       } else {
