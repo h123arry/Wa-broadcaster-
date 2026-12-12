@@ -42,7 +42,7 @@ The Telegram private-chat controller registers a native Bot API command menu (th
 - Connection status
 - List groups on the paired account
 - Submit up to 200 invited WhatsApp group links for a confirmed, paced join queue
-- Browse the active WhatsApp command count
+- Browse the active WhatsApp command count and open the seven-area expansion tools shortcut
 - Disconnect the current user's own WhatsApp session
 
 Each Telegram user is assigned a separate WhatsApp session. The bot accepts control messages only in private Telegram chats. Pairing codes are sensitive: never forward or share them.
