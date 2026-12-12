@@ -54,3 +54,20 @@ Each Telegram user is assigned a separate WhatsApp session. The bot accepts cont
 - Do not use the bot for unsolicited bulk messaging, scraping, or spam. Respect group rules and WhatsApp limits.
 - Before deployment, review repository history for accidentally committed WhatsApp session files. Removing a file from the latest commit does not erase it from Git history; revoke the linked WhatsApp device and rotate the session first.
 - Configure the Telegram token as a deployment secret, not in source code.
+
+
+## Telegram WhatsApp control centre
+
+The private Telegram bot can control the currently selected WhatsApp section:
+
+- `/sessions`, `/section <name>`, `/pair`, `/status`, `/groups`
+- `/statuspost`: publish text or a photo/video as the normal WhatsApp Status. Attach media in Telegram after starting the command.
+- `/groupstatus`: select a group you belong to, then publish a text/photo/video Group Status V2. It does not fall back to a normal group chat message.
+- `/message`: send one confirmed private message to a manually entered phone number.
+- `/inbox on` and `/inbox off`: opt in/out of forwarding incoming one-to-one WhatsApp messages to Telegram. Group messages are not forwarded. Replies use the same WhatsApp section that received the message.
+- `/campaign` or `/gcast`: send to an explicit, confirmed list of recipients (maximum 200).
+- `/delay <min-seconds> <max-seconds>`: set a campaign delay (4–120 seconds).
+- `/schedule <minutes>`: schedule an explicitly addressed campaign (1 minute to 30 days).
+- `/cscheduled`, `/ccancel <schedule-id>`, `/cretry`, `/cstatus`, `/cpause`, `/cresume`, `/cstop`: scheduled jobs and campaign controls.
+
+Campaigns never select every group or scrape contacts automatically. Only send promotional content to recipients who have opted in. Scheduled campaigns are persisted in `data/scheduled-campaigns.json`; persistent storage on the hosting service is required for schedules to survive a service replacement or ephemeral filesystem reset.
