@@ -55,8 +55,9 @@ test("commands without handlers are reported and not registered", async (t) => {
 test("disabling an alias disables the entire command entry", async (t) => {
   const dir = await fixture(t);
   await fs.writeFile(path.join(dir, "hello.js"), `export default { commands: [{ name: "hello", aliases: ["hi"], run: async () => {} }] };`);
-  const engine = new PluginEngine(dir);
-  engine.config.disabledCommands = ["hi"];
+  const configPath = path.join(dir, "plugin_config.json");
+  await fs.writeFile(configPath, JSON.stringify({ disabledCommands: ["hi"] }));
+  const engine = new PluginEngine(dir, configPath);
   const result = await engine.loadPlugins();
   assert.equal(result.commands, 0);
 });
