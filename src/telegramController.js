@@ -31,11 +31,11 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   let replySequence = 0;
   const lastAction = new Map();
   const updateQueues = new Map();
-  const lastActionAt = new Map();
   let reminderWriteQueue = Promise.resolve();
   const reminderFile = path.resolve(process.env.BOT_DATA_DIR || "./data", "telegram-reminders.json");
   let reminders = [];
   let reminderTimer = null;
+  let stateCleanupTimer = null;
   async function saveReminders() {
     const snapshot = JSON.stringify({ version: 1, reminders }, null, 2);
     const operation = reminderWriteQueue.then(async () => {
@@ -986,7 +986,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (stopped) return;
     await loadReminders();
     reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
-    const stateCleanupTimer = setInterval(() => {
+    stateCleanupTimer = setInterval(() => {
       const now = Date.now();
       for (const [key, task] of pending) if (!task || Number(task.expires) <= now) pending.delete(key);
       for (const [key, timestamp] of lastAction) if (now - timestamp > 60 * 60 * 1000) lastAction.delete(key);
