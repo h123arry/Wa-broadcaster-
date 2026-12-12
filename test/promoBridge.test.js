@@ -1,0 +1,94 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "wa-promo-"));
+process.env.WA_SCHEDULE_FILE = path.join(tempRoot, "scheduled.json");
+const promo = await import("../src/promoBridge.js?test=" + Date.now());
+
+function makeContext() {
+  const calls = { sent: [], relayed: [] };
+  const groupJid = "120363000000000000-1234567890@g.us";
+  const sock = {
+    user: { id: "2348012345678@s.whatsapp.net" },
+    waUploadToServer: async () => ({}),
+    sendMessage: async (...args) => {
+      calls.sent.push(args);
+      return { key: { id: "message-1" } };
+    },
+    relayMessage: async (...args) => {
+      calls.relayed.push(args);
+      return { messageId: args[2]?.messageId };
+    },
+    groupFetchAllParticipating: async () => ({
+      [groupJid]: { id: groupJid, subject: "Allowed test group", participants: [] },
+    }),
+  };
+  return {
+    calls,
+    groupJid,
+    ctx: { sessionId: "tg_10001", createOrGetSession: async () => ({ sock }) },
+  };
+}
+
+test("publishes a normal WhatsApp status through status@broadcast", async () => {
+  const { calls, ctx } = makeContext();
+  const result = await promo.handlePromoRoute("/status/publish", { text: "Launch update" }, ctx);
+  assert.equal(result.published, true);
+  assert.equal(calls.sent[0][0], "status@broadcast");
+  assert.equal(calls.sent[0][1].text, "Launch update");
+  assert.equal(calls.sent[0][2].broadcast, true);
+});
+
+test("publishes group status as Group Status V2, never as a normal chat message", async () => {
+  const { calls, ctx, groupJid } = makeContext();
+  const result = await promo.handlePromoRoute("/group/status", { groupJid, text: "Group story" }, ctx);
+  assert.equal(result.published, true);
+  assert.equal(calls.sent.length, 0);
+  assert.equal(calls.relayed.length, 1);
+  assert.ok(calls.relayed[0][1].groupStatusMessageV2);
+});
+
+test("rejects group status targets outside the linked account's groups", async () => {
+  const { ctx } = makeContext();
+  await assert.rejects(
+    promo.handlePromoRoute("/group/status", {
+      groupJid: "120363000000000000-9999999999@g.us",
+      text: "Not a member",
+    }, ctx),
+    /not part of this WhatsApp session/
+  );
+});
+
+test("direct messaging rejects group JIDs", async () => {
+  const { ctx } = makeContext();
+  await assert.rejects(
+    promo.handlePromoRoute("/message/send", {
+      jid: "120363000000000000-1234567890@g.us",
+      text: "Hello",
+    }, ctx),
+    /individual WhatsApp number/
+  );
+});
+
+test("scheduled campaign can be cancelled and is removed from persistent queue", async () => {
+  const { ctx } = makeContext();
+  const created = await promo.handlePromoRoute("/campaign/schedule", {
+    targets: ["2348012345678@s.whatsapp.net"],
+    text: "Opt-in update",
+    scheduleInMs: 60_000,
+  }, ctx);
+  assert.equal(created.status, "scheduled");
+  const cancelled = await promo.handlePromoRoute("/campaign/cancel-schedule", {
+    scheduleId: created.scheduleId,
+  }, ctx);
+  assert.equal(cancelled.status, "cancelled");
+  const stored = JSON.parse(await fs.readFile(process.env.WA_SCHEDULE_FILE, "utf8"));
+  assert.equal(stored.length, 0);
+});
+
+test.after(async () => {
+  await fs.rm(tempRoot, { recursive: true, force: true });
+});
