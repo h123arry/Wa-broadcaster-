@@ -126,6 +126,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "start", description: "Open the control centre" },
       { command: "dashboard", description: "Live sessions and system overview" },
       { command: "commands", description: "Browse active WhatsApp commands" },
+      { command: "groupsearch", description: "Search groups joined by your WhatsApp account" },
+      { command: "groupinfo", description: "Inspect a group you belong to" },
+      { command: "groupadmins", description: "List admins of one of your groups" },
       { command: "wa", description: "Run a WhatsApp command from Telegram" },
       { command: "sessions", description: "List your linked WhatsApp sessions" },
       { command: "section", description: "Switch the active WhatsApp section" },
@@ -355,6 +358,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     lastAction.set(userKey, now);
 
     if (text === "/commands" || text.startsWith("/commands ")) return listWhatsAppCommands(chatId, text.split(/\s+/).slice(1).join(" "));
+    if (text.startsWith("/groupsearch ")) return runWhatsAppCommand(chatId, user.id, "groupsearch " + text.slice(13).trim());
+    if (text.startsWith("/groupinfo ")) return runWhatsAppCommand(chatId, user.id, "ginfo " + text.slice(11).trim());
+    if (text.startsWith("/groupadmins ")) return runWhatsAppCommand(chatId, user.id, "admins " + text.slice(13).trim());
     if (text.startsWith("/wa ")) return runWhatsAppCommand(chatId, user.id, text.slice(4));
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
