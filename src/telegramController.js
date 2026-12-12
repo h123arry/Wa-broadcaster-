@@ -23,6 +23,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   const activeSections = new Map();
   const campaignSettings = new Map();
   const inboxEnabled = new Set();
+  const replyTargets = new Map();
+  let replySequence = 0;
   const lastAction = new Map();
   let offset = 0;
   let stopped = false;
@@ -135,6 +137,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "schedule", description: "Schedule a confirmed campaign" },
       { command: "cscheduled", description: "List your scheduled campaigns" },
       { command: "cretry", description: "Retry failed campaign recipients" },
+      { command: "ccancel", description: "Cancel a scheduled campaign" },
       { command: "statuspost", description: "Publish a WhatsApp status update" },
       { command: "groupstatus", description: "Publish a status to a selected group" },
       { command: "message", description: "Send a private WhatsApp message" },
@@ -308,6 +311,11 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (text === "/cscheduled") return runCampaignRoute("/campaign/scheduled", chatId, user.id);
     if (text === "/cretry") return runCampaignRoute("/campaign/retry", chatId, user.id);
+    if (text.startsWith("/ccancel")) {
+      const scheduleId = text.split(/\s+/)[1];
+      if (!scheduleId) return say(chatId, "Use /ccancel <schedule_id>. Find IDs with /cscheduled.");
+      return runCampaignRoute("/campaign/cancel-schedule", chatId, user.id, { scheduleId });
+    }
     if (text === "/jobs") return runCampaignRoute("/campaign/status", chatId, user.id);
     if (text.startsWith("/delay")) {
       const parts = text.split(/\s+/);
@@ -386,7 +394,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/schedule <minutes> - schedule a confirmed campaign\n/cscheduled - list scheduled campaigns\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/schedule <minutes> - schedule a confirmed campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
@@ -494,8 +502,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const body = raw.conversation || raw.extendedTextMessage?.text || raw.imageMessage?.caption || raw.videoMessage?.caption ||
       (raw.imageMessage ? "[Photo]" : raw.videoMessage ? "[Video]" : raw.audioMessage ? "[Audio]" : raw.documentMessage ? "[Document]" : "[Message]");
     const sender = jid.split("@")[0];
-    await say(Number(match[1]), "WHATSAPP INBOX\nFrom: +" + sender + "\n\n" + String(body).slice(0, 2500), {
-      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + jid }]] },
+    const token = String(++replySequence);
+    replyTargets.set(token, { userId: match[1], sessionId, jid });
+    await say(Number(match[1]), "WHATSAPP INBOX\nFrom: +" + sender + "\nSection: " + sectionLabel(sessionId, match[1]) + "\n\n" + String(body).slice(0, 2500), {
+      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + token }]] },
     }).catch((error) => console.error("[TELEGRAM INBOX]", error?.message || error));
   }
 
@@ -532,12 +542,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
     if (data === "message") return handleDirectMessage(chatId, userId);
     if (data.startsWith("reply:")) {
-      const jid = data.slice(6);
-      if (!/^\d{7,16}@s\.whatsapp\.net$/.test(jid)) return say(chatId, "Invalid reply target.");
-      const sid = sessionIdFor(userId);
-      if (!getSession(sid)?.sock?.user) return say(chatId, "Your selected WhatsApp section is offline.");
-      pending.set(String(userId), { type: "dm_content", sessionId: sid, jid, expires: Date.now() + 5 * 60_000 });
-      return say(chatId, "Replying to " + jid + ". Send your message text.");
+      const token = data.slice(6);
+      const target = replyTargets.get(token);
+      if (!target || target.userId !== String(userId)) return say(chatId, "This reply action expired. Use /message to start a new message.");
+      replyTargets.delete(token);
+      if (!getSession(target.sessionId)?.sock?.user) return say(chatId, "The WhatsApp section that received this message is offline.");
+      pending.set(String(userId), { type: "dm_content", sessionId: target.sessionId, jid: target.jid, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Replying to " + target.jid + " from section " + sectionLabel(target.sessionId, userId) + ". Send your message text.");
     }
     if (data === "status") return handleStatus(chatId, userId);
     if (data === "groups") return handleGroups(chatId, userId);
