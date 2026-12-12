@@ -37,7 +37,7 @@ test("group info command reports live metadata without requiring admin privilege
 
 test("group info is politely rejected in private chats", async () => {
   let sent;
-  await plugin.commands.find((command) => command.name === "groupinfo").run({
+  await plugin.commands.find((command) => command.name === "groupstats").run({
     isGroup: false,
     jid: "user@s.whatsapp.net",
     sock: { async sendMessage(_jid, payload) { sent = payload.text; } },
