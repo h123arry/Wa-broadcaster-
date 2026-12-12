@@ -45,6 +45,20 @@ export default {
       },
     },
     {
+      name: "autopilot",
+      desc: "Opt in/out of private-chat AI auto-replies: !autopilot on|off",
+      run: async ({ sock, jid, sessionId }, args) => {
+        const action = String(args || "").trim().toLowerCase();
+        if (!["on", "off"].includes(action)) return sock.sendMessage(jid, { text: "Usage: !autopilot on|off. This only affects private chats." });
+        if (action === "on" && (!process.env.AI_API_URL || !process.env.AI_API_KEY)) return sock.sendMessage(jid, { text: "Configure AI_API_URL and AI_API_KEY before enabling autopilot." });
+        const state = await readExpansionState();
+        state.aiAutoReply ||= {};
+        state.aiAutoReply[sessionId || "default"] = action === "on";
+        await writeExpansionState(state);
+        await sock.sendMessage(jid, { text: action === "on" ? "🧠 Private-chat AI auto-replies are ON for this WhatsApp session. Use !autopilot off to stop." : "🛑 AI auto-replies are OFF for this WhatsApp session." });
+      },
+    },
+    {
       name: "aiclear",
       desc: "Clear your saved AI conversation context",
       run: async ({ sock, jid, sender }) => {
@@ -52,6 +66,32 @@ export default {
         if (state.aiHistory) delete state.aiHistory[sender];
         await writeExpansionState(state);
         await sock.sendMessage(jid, { text: "🧹 Your saved AI conversation context has been cleared." });
+      },
+    },
+  ],
+  detectors: [
+    {
+      id: "private-ai-autopilot",
+      label: "Opt-in private AI auto-replies",
+      test: async ({ fromMe, isGroup, text, sessionId }) => {
+        if (fromMe || isGroup || !text || !process.env.AI_API_URL || !process.env.AI_API_KEY) return false;
+        const state = await readExpansionState();
+        return Boolean(state.aiAutoReply?.[sessionId || "default"]);
+      },
+      run: async (ctx) => {
+        const state = await readExpansionState();
+        state.aiHistory ||= {};
+        const key = `auto:${ctx.sessionId}:${ctx.sender}`;
+        const history = (state.aiHistory[key] || []).slice(-6);
+        try {
+          const answer = await askModel(ctx.text, history);
+          if (!answer) return;
+          state.aiHistory[key] = [...history, { role: "user", content: ctx.text }, { role: "assistant", content: answer }].slice(-8);
+          await writeExpansionState(state);
+          await ctx.sock.sendMessage(ctx.jid, { text: answer }, { quoted: ctx.msg });
+        } catch (error) {
+          console.error("[AI AUTOPILOT]", error?.message || error);
+        }
       },
     },
   ],
