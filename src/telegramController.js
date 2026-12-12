@@ -126,6 +126,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "start", description: "Open the control centre" },
       { command: "dashboard", description: "Live sessions and system overview" },
       { command: "commands", description: "Browse active WhatsApp commands" },
+      { command: "replies", description: "Browse your saved message replies" },
+      { command: "replyadd", description: "Save a reusable message template" },
+      { command: "replyuse", description: "Use a saved message template" },
+      { command: "replydelete", description: "Delete a saved message template" },
+      { command: "contacts", description: "Browse your saved contacts" },
+      { command: "contactadd", description: "Save a contact" },
+      { command: "contactsearch", description: "Search your contact book" },
+      { command: "contactdelete", description: "Delete a saved contact" },
       { command: "groupsearch", description: "Search groups joined by your WhatsApp account" },
       { command: "groupinfo", description: "Inspect a group you belong to" },
       { command: "groupadmins", description: "List admins of one of your groups" },
@@ -358,6 +366,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     lastAction.set(userKey, now);
 
     if (text === "/commands" || text.startsWith("/commands ")) return listWhatsAppCommands(chatId, text.split(/\s+/).slice(1).join(" "));
+    if (text === "/replies") return runWhatsAppCommand(chatId, user.id, "quickreply list");
+    if (text.startsWith("/replyadd ")) return runWhatsAppCommand(chatId, user.id, "quickreply add " + text.slice(10));
+    if (text.startsWith("/replyuse ")) return runWhatsAppCommand(chatId, user.id, "quickreply use " + text.slice(10));
+    if (text.startsWith("/replydelete ")) return runWhatsAppCommand(chatId, user.id, "quickreply delete " + text.slice(13));
+    if (text === "/contacts") return runWhatsAppCommand(chatId, user.id, "contacts list");
+    if (text.startsWith("/contactadd ")) return runWhatsAppCommand(chatId, user.id, "contacts add " + text.slice(12));
+    if (text.startsWith("/contactsearch ")) return runWhatsAppCommand(chatId, user.id, "contacts search " + text.slice(15));
+    if (text.startsWith("/contactdelete ")) return runWhatsAppCommand(chatId, user.id, "contacts delete " + text.slice(15));
     if (text.startsWith("/groupsearch ")) return runWhatsAppCommand(chatId, user.id, "groupsearch " + text.slice(13).trim());
     if (text.startsWith("/groupinfo ")) return runWhatsAppCommand(chatId, user.id, "ginfo " + text.slice(11).trim());
     if (text.startsWith("/groupadmins ")) return runWhatsAppCommand(chatId, user.id, "admins " + text.slice(13).trim());
@@ -429,6 +445,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     const vaultTask = pending.get(userKey);
     if (vaultTask && vaultTask.expires >= now && !text.startsWith("/")) {
+      if (vaultTask.type === "contact_name") {
+        const name = text.trim().slice(0, 60);
+        if (!name) return say(chatId, "Send a name for this contact.");
+        pending.delete(userKey);
+        return runWhatsAppCommand(chatId, user.id, "contacts add " + vaultTask.phone + " | " + name);
+      }
+
       if (vaultTask.type === "status_content") {
         if (!text && !media) return say(chatId, "Send status text or attach a photo/video.");
         pending.set(userKey, { type: "confirm_status", sessionId: vaultTask.sessionId, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
@@ -579,7 +602,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const token = String(++replySequence);
     replyTargets.set(token, { userId: match[1], sessionId, jid });
     await say(Number(match[1]), "WHATSAPP INBOX\nFrom: +" + sender + "\nSection: " + sectionLabel(sessionId, match[1]) + "\n\n" + String(body).slice(0, 2500), {
-      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + token }]] },
+      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + token }, { text: "📇 Save contact", callback_data: "savecontact:" + token }]] },
     }).catch((error) => console.error("[TELEGRAM INBOX]", error?.message || error));
   }
 
@@ -617,6 +640,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "statuspost") return handleStatusPost(chatId, userId);
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
     if (data === "message") return handleDirectMessage(chatId, userId);
+    if (data.startsWith("savecontact:")) {
+      const token = data.slice(12);
+      const target = replyTargets.get(token);
+      if (!target || target.userId !== String(userId)) return say(chatId, "This inbox action expired.");
+      const phone = target.jid.split("@")[0];
+      pending.set(String(userId), { type: "contact_name", sessionId: target.sessionId, phone, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "What name should I save for +" + phone + "? Send the contact name here.");
+    }
     if (data.startsWith("reply:")) {
       const token = data.slice(6);
       const target = replyTargets.get(token);
