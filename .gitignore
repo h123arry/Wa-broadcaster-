@@ -10,3 +10,16 @@ sessions/
 .env.*
 !.env.example
 plugin_config.json
+
+# WhatsApp credentials, user data, and generated runtime state
+auth_session/
+wa_sessions/
+sessions/
+data/
+contacts.json
+broadcast_state.json
+group_join_state.json
+vcf_uploads/
+vcf_filtered/
+__pycache__/
+*.pyc
