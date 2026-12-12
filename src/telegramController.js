@@ -706,7 +706,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
   api("deleteWebhook", { drop_pending_updates: false })
-    .then(() => {
+    .then(async () => {
+      await registerTelegramMenu().catch((error) => {
+        console.error("[TELEGRAM MENU] Could not register Telegram commands:", error?.message || error);
+      });
       console.log("[TELEGRAM] Control centre polling started.");
       poll().catch((error) => console.error("[TELEGRAM]", error?.message || error));
     })
