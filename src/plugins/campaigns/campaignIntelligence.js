@@ -53,6 +53,7 @@ export default {
           `• Success rate: *${report.successRate}%*`,
           `• Started: ${report.startedAt || "not started"}`,
           ...Object.entries(report.errorSummary || {}).map(([k,v]) => `• ${k}: ${v}`),
+          ...(report.recentErrors?.length ? ["", "RECENT DELIVERY FAILURES", ...report.recentErrors.map((item) => `• ${item.jid || "Unknown recipient"} · ${item.reason || item.error || "Delivery failed"}`)] : []),
         ].join("\n") });
       },
     },
