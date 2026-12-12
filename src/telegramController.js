@@ -183,6 +183,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function registerTelegramMenu() {
     const commands = [
       { command: "start", description: "Open the control centre" },
+      { command: "ping", description: "Check controller response speed" },
       { command: "dashboard", description: "Live sessions and system overview" },
       { command: "commands", description: "Browse active WhatsApp commands" },
       { command: "replies", description: "Browse your saved message replies" },
@@ -422,7 +423,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
     if (!text && !media) return;
 
-    const now = Date.now();
+    const receivedAt = Date.now();
+    const now = receivedAt;
+    if (text === "/ping") {
+      const elapsed = Date.now() - receivedAt;
+      return say(chatId, "Pong! 🏓\nController: responding\nCommand handling: " + elapsed + " ms");
+    }
     const previous = lastAction.get(userKey) || 0;
     if (!text.startsWith("/") && now - previous < 700) return;
     lastAction.set(userKey, now);
@@ -942,18 +948,34 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     console.log("[TELEGRAM] Polling stopped cleanly.");
   }
 
-  api("deleteWebhook", { drop_pending_updates: false })
-    .then(async () => {
-      await loadReminders();
-      reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
-      reminderTimer.unref?.();
-      await registerTelegramMenu().catch((error) => {
-        console.error("[TELEGRAM MENU] Could not register Telegram commands:", error?.message || error);
-      });
-      console.log("[TELEGRAM] Control centre polling started.");
-      poll().catch((error) => console.error("[TELEGRAM]", error?.message || error));
-    })
-    .catch((error) => console.error("[TELEGRAM INIT]", error?.message || error));
+  async function initializeTelegram() {
+    let attempt = 0;
+    while (!stopped) {
+      try {
+        await api("deleteWebhook", { drop_pending_updates: false });
+        break;
+      } catch (error) {
+        attempt++;
+        const delay = Math.min(30000, 1000 * (2 ** Math.min(attempt - 1, 5)));
+        console.error("[TELEGRAM INIT] Telegram API unavailable; retrying in " + delay + "ms:", error?.message || error);
+        await sleep(delay, undefined, { signal: stopController.signal }).catch(() => {});
+      }
+    }
+    if (stopped) return;
+    await loadReminders();
+    reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
+    reminderTimer.unref?.();
+    await registerTelegramMenu().catch((error) => {
+      console.error("[TELEGRAM MENU] Could not register Telegram commands:", error?.message || error);
+    });
+    if (stopped) return;
+    console.log("[TELEGRAM] Control centre polling started.");
+    poll().catch((error) => console.error("[TELEGRAM]", error?.message || error));
+  }
+
+  initializeTelegram().catch((error) => {
+    if (!stopped) console.error("[TELEGRAM INIT]", error?.message || error);
+  });
 
   return {
     notifyConnection,
