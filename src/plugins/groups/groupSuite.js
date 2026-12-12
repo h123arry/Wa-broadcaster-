@@ -43,7 +43,7 @@ export default {
         let target = jid;
         if (!isGroup) {
           target = String(args || "").trim();
-          if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(target)) return sock.sendMessage(jid, { text: "Use !ginfo <group JID> in a private chat, or run it inside the group." });
+          if (!/^\d{5,40}-\d{5,40}@g\\.us$/.test(target)) return sock.sendMessage(jid, { text: "Use !ginfo <group JID> in a private chat, or run it inside the group." });
           const joined = await sock.groupFetchAllParticipating();
           if (!joined?.[target]) return sock.sendMessage(jid, { text: "That group is not part of this WhatsApp account." });
         }
@@ -70,7 +70,7 @@ export default {
         let target = jid;
         if (!isGroup) {
           target = String(args || "").trim();
-          if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(target)) return sock.sendMessage(jid, { text: "Use !admins <group JID> in a private chat, or run it inside the group." });
+          if (!/^\d{5,40}-\d{5,40}@g\\.us$/.test(target)) return sock.sendMessage(jid, { text: "Use !admins <group JID> in a private chat, or run it inside the group." });
           const joined = await sock.groupFetchAllParticipating();
           if (!joined?.[target]) return sock.sendMessage(jid, { text: "That group is not part of this WhatsApp account." });
         }
@@ -89,8 +89,8 @@ export default {
         if (query.length < 2) return sock.sendMessage(jid, { text: "Usage: !groupsearch <at least 2 letters>" });
         const groups = Object.values(await sock.groupFetchAllParticipating().catch(() => ({})));
         const matches = groups.filter((group) => String(group.subject || "").toLowerCase().includes(query)).slice(0, 25);
-        const lines = matches.map((group, index) => `${index + 1}. ${group.subject || "Unnamed group"} · ${group.participants?.length || 0} members\\n${group.id}`);
-        return sock.sendMessage(jid, { text: `🔎 GROUP SEARCH · ${matches.length} result(s)\\n\\n` + (lines.join("\\n\\n") || "No matching groups found.") });
+        const lines = matches.map((group, index) => `${index + 1}. ${group.subject || "Unnamed group"} · ${group.participants?.length || 0} members\n${group.id}`);
+        return sock.sendMessage(jid, { text: `🔎 GROUP SEARCH · ${matches.length} result(s)\n\n` + (lines.join("\n\n") || "No matching groups found.") });
       },
     },
     {
