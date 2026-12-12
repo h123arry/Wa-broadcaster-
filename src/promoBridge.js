@@ -9,7 +9,7 @@ const SCHEDULE_FILE = path.resolve(process.env.WA_SCHEDULE_FILE || "./data/sched
 
 async function persistScheduledCampaigns() {
   const rows = [...scheduledCampaigns.values()]
-    .filter((item) => ["scheduled", "starting"].includes(item.status))
+    .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
     .map(({ timer, ...item }) => item);
   await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
   const temp = SCHEDULE_FILE + ".tmp";
@@ -40,13 +40,18 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
   try {
     rows = JSON.parse(await fs.readFile(SCHEDULE_FILE, "utf8"));
   } catch (error) {
-    if (error?.code !== "ENOENT") console.error("[SCHEDULE RESTORE]", error?.message || error);
+    if (error?.code !== "ENOENT") {
+      console.error("[SCHEDULE RESTORE]", error?.message || error);
+      return;
+    }
   }
   for (const row of Array.isArray(rows) ? rows : []) {
-    if (!row?.scheduleId || !row?.sessionId || row.status !== "scheduled" || !row.payload?.targets?.length) continue;
+    if (!row?.scheduleId || !row?.sessionId || !row.payload?.targets?.length) continue;
     const item = { ...row, timer: null };
+    if (item.status === "scheduled") armScheduledCampaign(item, createOrGetSession);
+    else if (item.status === "starting") item.status = "needs_review";
+    else continue;
     scheduledCampaigns.set(item.scheduleId, item);
-    armScheduledCampaign(item, createOrGetSession);
   }
   await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
 }
@@ -204,6 +209,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       maxDelay,
       errors: [],
       errorSummary: { rate_limited: 0, permission: 0, invalid_recipient: 0, connection: 0, other: 0 },
+      rateLimitStreak: 0,
       startedAt: new Date().toISOString(),
       completedAt: null,
     };
@@ -227,6 +233,13 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           const category = classifyDeliveryError(err);
           state.errorSummary[category]++;
           state.errors.push({ jid, category, error: err?.message || String(err) });
+          if (category === "rate_limited") {
+            state.rateLimitStreak++;
+            await sleep(Math.min(60000, 15000 * state.rateLimitStreak));
+            if (state.rateLimitStreak >= 3) { state.status = "rate_limited"; break; }
+          } else {
+            state.rateLimitStreak = 0;
+          }
         }
         if (state.index < state.targets.length && state.status === "running") {
           const wait = Math.floor(Math.random() * (state.maxDelay - state.minDelay + 1)) + state.minDelay;
@@ -234,7 +247,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         }
       }
       if (state.status === "running") state.status = "completed";
-      if (["completed", "stopped"].includes(state.status)) state.completedAt = new Date().toISOString();
+      if (["completed", "stopped", "rate_limited"].includes(state.status)) state.completedAt = new Date().toISOString();
     })();
 
     return { ok: true, sessionId, status: "running", total: targets.length };
@@ -508,6 +521,7 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
 
     const mode = String(payload.mode || "gcast").toLowerCase(); // "gcast" or "gstatus"
+    if (!["gcast", "gstatus"].includes(mode)) throw new Error("Mode must be gcast or gstatus.");
     const text = String(payload.text || "");
     const imageUrl = String(payload.imageUrl || "").trim();
     const media = String(payload.mediaBase64 || "");
