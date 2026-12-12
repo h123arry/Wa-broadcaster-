@@ -5,6 +5,51 @@ import path from "node:path";
 const campaigns = new Map();
 const scheduledCampaigns = new Map();
 const welcomeConfigs = new Map();
+const SCHEDULE_FILE = path.resolve(process.env.WA_SCHEDULE_FILE || "./data/scheduled-campaigns.json");
+
+async function persistScheduledCampaigns() {
+  const rows = [...scheduledCampaigns.values()]
+    .filter((item) => ["scheduled", "starting"].includes(item.status))
+    .map(({ timer, ...item }) => item);
+  await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
+  const temp = SCHEDULE_FILE + ".tmp";
+  await fs.writeFile(temp, JSON.stringify(rows, null, 2), { encoding: "utf8", mode: 0o600 });
+  await fs.rename(temp, SCHEDULE_FILE);
+}
+
+function armScheduledCampaign(item, createOrGetSession) {
+  const delay = Math.max(0, Date.parse(item.scheduledFor) - Date.now());
+  item.timer = setTimeout(async () => {
+    item.status = "starting";
+    await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+    try {
+      await handlePromoRoute("/campaign/start", item.payload, { sessionId: item.sessionId, createOrGetSession });
+      item.status = "started";
+    } catch (error) {
+      item.status = "failed";
+      item.error = String(error?.message || error).slice(0, 300);
+    }
+    item.completedAt = new Date().toISOString();
+    await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+  }, delay);
+  item.timer.unref?.();
+}
+
+export async function restoreScheduledCampaigns(createOrGetSession) {
+  let rows = [];
+  try {
+    rows = JSON.parse(await fs.readFile(SCHEDULE_FILE, "utf8"));
+  } catch (error) {
+    if (error?.code !== "ENOENT") console.error("[SCHEDULE RESTORE]", error?.message || error);
+  }
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row?.scheduleId || !row?.sessionId || row.status !== "scheduled" || !row.payload?.targets?.length) continue;
+    const item = { ...row, timer: null };
+    scheduledCampaigns.set(item.scheduleId, item);
+    armScheduledCampaign(item, createOrGetSession);
+  }
+  await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+}
 
 function applySpintax(text) {
   let out = String(text || "");
@@ -89,21 +134,15 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     if (!targets.length || targets.length > 200 || !template) throw new Error("Schedule requires a message and 1–200 explicit recipients.");
     if (!Number.isFinite(delayMs) || delayMs < 60000 || delayMs > 30 * 24 * 60 * 60 * 1000) throw new Error("Schedule time must be between 1 minute and 30 days from now.");
     if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
-    const scheduleId = `scheduled_${sessionId}_${Date.now()}`;
-    const scheduled = { scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets, scheduledFor: new Date(Date.now() + delayMs).toISOString(), createdAt: new Date().toISOString(), timer: null };
-    scheduled.timer = setTimeout(async () => {
-      scheduled.status = "starting";
-      try {
-        await handlePromoRoute("/campaign/start", { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs }, { sessionId, createOrGetSession });
-        scheduled.status = "started";
-      } catch (error) {
-        scheduled.status = "failed";
-        scheduled.error = String(error?.message || error).slice(0, 300);
-      }
-      scheduled.completedAt = new Date().toISOString();
-    }, delayMs);
-    scheduled.timer.unref?.();
+    const scheduleId = "scheduled_" + sessionId + "_" + Date.now();
+    const scheduled = {
+      scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets,
+      scheduledFor: new Date(Date.now() + delayMs).toISOString(), createdAt: new Date().toISOString(),
+      payload: { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs }, timer: null,
+    };
     scheduledCampaigns.set(scheduleId, scheduled);
+    armScheduledCampaign(scheduled, createOrGetSession);
+    await persistScheduledCampaigns();
     return { ok: true, scheduleId, status: scheduled.status, total: targets.length, scheduledFor: scheduled.scheduledFor };
   }
 
@@ -118,6 +157,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     if (scheduled.status !== "scheduled") throw new Error("This scheduled campaign has already started or finished.");
     clearTimeout(scheduled.timer);
     scheduled.status = "cancelled";
+    await persistScheduledCampaigns();
     return { ok: true, scheduleId, status: scheduled.status };
   }
 
