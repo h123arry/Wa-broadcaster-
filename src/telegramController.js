@@ -617,12 +617,16 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const entry = getSession(sessionIdFor(userId));
     if (entry?.status !== "connected" || !entry?.sock?.user || !(entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1)) return say(chatId, "WhatsApp is not connected. Use /pair to create a fresh link.");
     try {
-      const groups = await entry.sock.groupFetchAllParticipating();
-      const list = Object.values(groups || {});
-      const lines = list.slice(0, 60).map((g, i) => `${i + 1}. ${g.subject || "Unnamed group"} · ${g.participants?.length || 0} members`);
-      await say(chatId, `Your WhatsApp groups: ${list.length}\n\n${lines.join("\n") || "No groups found."}${list.length > 60 ? "\n\nShowing the first 60 groups." : ""}`, { reply_markup: menuKeyboard() });
+      const groups = Object.values(await entry.sock.groupFetchAllParticipating() || {});
+      const rows = groups.slice(0, 45).map((group) => [
+        { text: (group.subject || "Unnamed group").slice(0, 32) + " · " + (group.participants?.length || 0), callback_data: "ginfo:" + group.id },
+        { text: "Admins", callback_data: "gadmins:" + group.id },
+      ]);
+      return say(chatId, "YOUR WHATSAPP GROUPS · " + groups.length + "\\nChoose a group to inspect it or view its admins. Showing up to 45 groups.", {
+        reply_markup: { inline_keyboard: rows.length ? rows : [[{ text: "No groups found", callback_data: "noop" }]] },
+      });
     } catch (error) {
-      await say(chatId, `Couldn't load groups: ${error.message}`);
+      return say(chatId, "Couldn't load groups: " + error.message);
     }
   }
 
@@ -648,6 +652,17 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       pending.set(String(userId), { type: "contact_name", sessionId: target.sessionId, phone, expires: Date.now() + 5 * 60_000 });
       return say(chatId, "What name should I save for +" + phone + "? Send the contact name here.");
     }
+    if (data.startsWith("ginfo:")) {
+      const groupJid = data.slice(6);
+      if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(groupJid)) return say(chatId, "Invalid group selection.");
+      return runWhatsAppCommand(chatId, userId, "ginfo " + groupJid);
+    }
+    if (data.startsWith("gadmins:")) {
+      const groupJid = data.slice(8);
+      if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(groupJid)) return say(chatId, "Invalid group selection.");
+      return runWhatsAppCommand(chatId, userId, "admins " + groupJid);
+    }
+    if (data === "noop") return;
     if (data.startsWith("reply:")) {
       const token = data.slice(6);
       const target = replyTargets.get(token);
