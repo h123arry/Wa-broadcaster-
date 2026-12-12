@@ -33,8 +33,8 @@ export default {
       },
     },
     {
-      name: "groupinfo",
-      aliases: ["groupinsights", "ginfo"],
+      name: "groupstats",
+      aliases: ["groupinsights"],
       desc: "Show live group details, member count and admin count",
       run: async ({ sock, jid, isGroup }) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "Use this inside a group." });
