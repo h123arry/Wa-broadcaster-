@@ -12,6 +12,7 @@ import makeWASocket, {
 } from "@whiskeysockets/baileys";
 import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
+import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
@@ -24,6 +25,7 @@ await engine.loadPlugins();
 
 let telegramController = null;
 const sessions = new Map();
+registerWhatsAppSessions(sessions);
 const dashboardSessions = new Map();
 let defaultSessionId = "default";
 
