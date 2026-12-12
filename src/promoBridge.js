@@ -1,6 +1,7 @@
 import { generateWAMessageFromContent, prepareWAMessageMedia } from "@whiskeysockets/baileys";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 const campaigns = new Map();
 const scheduledCampaigns = new Map();
@@ -173,7 +174,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     if (!targets.length || targets.length > 200 || !template) throw new Error("Schedule requires a message and 1–200 explicit recipients.");
     if (!Number.isFinite(delayMs) || delayMs < 60000 || delayMs > 30 * 24 * 60 * 60 * 1000) throw new Error("Schedule time must be between 1 minute and 30 days from now.");
     if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
-    const scheduleId = "scheduled_" + sessionId + "_" + Date.now();
+    const scheduleId = "scheduled_" + sessionId + "_" + randomUUID();
     const scheduled = {
       scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets,
       scheduledFor: new Date(Date.now() + delayMs).toISOString(), createdAt: new Date().toISOString(),
