@@ -565,7 +565,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const ids = new Set(["advanced-control-centre", "campaign-intelligence", "ai-assistant", "group-intelligence", "automation-studio", "media-studio", "security-intelligence"]);
       const rows = engine.uniqueCommands().filter((command) => ids.has(command.pluginId));
       const body = rows.map((command) => `• !${command.name} — ${command.desc}`).join("\n");
-      return say(chatId, `🧠 *SEVEN-AREA EXPANSION*\\n\\n${body}\\n\\nRun these commands in the WhatsApp chat. Owner-only controls require BOT_OWNER_JIDS.`, { reply_markup: menuKeyboard() });
+      return say(chatId, `🧠 *SEVEN-AREA EXPANSION*\n\n${body}\n\nRun these commands in the WhatsApp chat. Owner-only controls require BOT_OWNER_JIDS.`, { reply_markup: menuKeyboard() });
     }
     if (data === "commands") {
       const count = engine.uniqueCommands().length;
