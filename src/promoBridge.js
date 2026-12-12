@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 const campaigns = new Map();
+const scheduledCampaigns = new Map();
 const welcomeConfigs = new Map();
 
 function applySpintax(text) {
@@ -76,6 +77,56 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       });
 
     return { ok: true, sessionId, count: groups.length, groups };
+  }
+
+  if (reqUrl === "/campaign/schedule") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((v) => String(v).trim()).filter(Boolean))];
+    const template = String(payload.text || "").trim();
+    const delayMs = Number(payload.scheduleInMs);
+    if (!targets.length || targets.length > 200 || !template) throw new Error("Schedule requires a message and 1–200 explicit recipients.");
+    if (!Number.isFinite(delayMs) || delayMs < 60000 || delayMs > 30 * 24 * 60 * 60 * 1000) throw new Error("Schedule time must be between 1 minute and 30 days from now.");
+    if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
+    const scheduleId = `scheduled_${sessionId}_${Date.now()}`;
+    const scheduled = { scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets, scheduledFor: new Date(Date.now() + delayMs).toISOString(), createdAt: new Date().toISOString(), timer: null };
+    scheduled.timer = setTimeout(async () => {
+      scheduled.status = "starting";
+      try {
+        await handlePromoRoute("/campaign/start", { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs }, { sessionId, createOrGetSession });
+        scheduled.status = "started";
+      } catch (error) {
+        scheduled.status = "failed";
+        scheduled.error = String(error?.message || error).slice(0, 300);
+      }
+      scheduled.completedAt = new Date().toISOString();
+    }, delayMs);
+    scheduled.timer.unref?.();
+    scheduledCampaigns.set(scheduleId, scheduled);
+    return { ok: true, scheduleId, status: scheduled.status, total: targets.length, scheduledFor: scheduled.scheduledFor };
+  }
+
+  if (reqUrl === "/campaign/scheduled") {
+    return { ok: true, schedules: [...scheduledCampaigns.values()].filter((item) => item.sessionId === sessionId).map(({ timer, ...item }) => item) };
+  }
+
+  if (reqUrl === "/campaign/cancel-schedule") {
+    const scheduleId = String(payload.scheduleId || "");
+    const scheduled = scheduledCampaigns.get(scheduleId);
+    if (!scheduled || scheduled.sessionId !== sessionId) throw new Error("Scheduled campaign not found for this session.");
+    if (scheduled.status !== "scheduled") throw new Error("This scheduled campaign has already started or finished.");
+    clearTimeout(scheduled.timer);
+    scheduled.status = "cancelled";
+    return { ok: true, scheduleId, status: scheduled.status };
+  }
+
+  if (reqUrl === "/campaign/retry") {
+    const previous = campaigns.get(sessionId);
+    if (!previous?.errors?.length) throw new Error("There are no failed recipients to retry.");
+    if (["running", "paused"].includes(previous.status)) throw new Error("Pause or finish the current campaign before retrying failures.");
+    const targets = [...new Set(previous.errors.map((item) => item.jid).filter(Boolean))];
+    if (!targets.length) throw new Error("No retryable recipient IDs were recorded.");
+    return handlePromoRoute("/campaign/start", { targets, text: previous.template, minDelayMs: previous.minDelay, maxDelayMs: previous.maxDelay }, { sessionId, createOrGetSession });
   }
 
   if (reqUrl === "/campaign/start") {
@@ -166,6 +217,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       completedAt: st.completedAt,
       errorSummary: st.errorSummary || {},
       recentErrors: st.errors.slice(-10),
+      retryAvailable: st.errors.length > 0 && !["running", "paused"].includes(st.status),
     };
   }
 
