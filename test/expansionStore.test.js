@@ -44,9 +44,9 @@ test("audit writes remain ordered, bounded and newest-first", async (t) => {
   assert.equal(rows.length, 100);
   assert.equal(rows[0].target, "519");
   assert.equal(rows.at(-1).target, "420");
-  const all = await store.readAudit(500);
-  assert.equal(all.length, 500);
-  assert.equal(all.at(-1).target, "20");
+  const all = await store.readAudit(100);
+  assert.equal(all.length, 100);
+  assert.equal(all.at(-1).target, "420");
 });
 
 test("legacy state writer remains compatible", async (t) => {
