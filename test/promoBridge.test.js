@@ -89,6 +89,21 @@ test("scheduled campaign can be cancelled and is removed from persistent queue",
   assert.equal(stored.length, 0);
 });
 
+test("concurrent scheduled campaign writes preserve every queued job", async () => {
+  const { ctx } = makeContext();
+  const jobs = await Promise.all(Array.from({ length: 8 }, (_, index) =>
+    promo.handlePromoRoute("/campaign/schedule", {
+      targets: [`23480123456${index}@s.whatsapp.net`],
+      text: `Opt-in update ${index}`,
+      scheduleInMs: 60_000,
+    }, ctx)
+  ));
+  assert.equal(jobs.length, 8);
+  const stored = JSON.parse(await fs.readFile(process.env.WA_SCHEDULE_FILE, "utf8"));
+  assert.equal(stored.length, 8);
+  assert.equal(new Set(stored.map((item) => item.scheduleId)).size, 8);
+});
+
 test.after(async () => {
   await fs.rm(tempRoot, { recursive: true, force: true });
 });
