@@ -98,11 +98,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   function menuKeyboard() {
     return {
       inline_keyboard: [
+        [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "📡 Connection status", callback_data: "status" }],
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
         [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
-        [{ text: "⚡ WhatsApp commands", callback_data: "commands" }],
+        [{ text: "🔗 Link vault", callback_data: "vault" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
         [{ text: "❔ Help", callback_data: "help" }],
         [{ text: "🔒 Disconnect session", callback_data: "logout" }],
       ],
@@ -170,6 +171,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       "╭━━ WA BROADCASTER ━━╮\n" +
       "       LIVE DASHBOARD\n" +
       "╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+      `Selected section: ${sectionLabel(sessionIdFor(userId), userId)}\n` +
       `Your session: ${ownOnline ? "🟢 ONLINE" : "🔴 OFFLINE"}\n` +
       `Connected sessions: ${online}\nOffline sessions: ${offline}\n` +
       `Your groups: ${groupCount}\n` +
@@ -537,6 +539,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
 
+    if (data === "dashboard") return handleDashboard(chatId, userId);
+    if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
+    if (data === "vault") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/vault" });
     if (data === "pair") return handlePair(chatId, userId);
     if (data === "statuspost") return handleStatusPost(chatId, userId);
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
