@@ -1,4 +1,6 @@
-import { readExpansionState, writeExpansionState } from "../../expansionStore.js";
+import { readExpansionState, writeExpansionState, isConfiguredOwner } from "../../expansionStore.js";
+
+const lastAiRequest = new Map();
 
 const MAX_TEXT = 3500;
 
@@ -29,6 +31,10 @@ export default {
       desc: "Ask the connected AI provider a question (requires optional AI_API_URL and AI_API_KEY)",
       run: async ({ sock, jid, sender, sessionId }, args) => {
         const prompt = String(args || "").trim();
+        if (prompt.length > 2000) return sock.sendMessage(jid, { text: "Keep AI prompts under 2,000 characters." });
+        const now = Date.now();
+        if (now - (lastAiRequest.get(sender) || 0) < 5000) return sock.sendMessage(jid, { text: "Please wait five seconds between AI requests." });
+        lastAiRequest.set(sender, now);
         if (!prompt) return sock.sendMessage(jid, { text: "Usage: !ask your question" });
         try {
           const state = await readExpansionState();
@@ -48,8 +54,9 @@ export default {
     {
       name: "autopilot",
       desc: "Opt in/out of private-chat AI auto-replies: !autopilot on|off",
-      run: async ({ sock, jid, sessionId }, args) => {
+      run: async ({ sock, jid, sender, sessionId }, args) => {
         const action = String(args || "").trim().toLowerCase();
+        if (!isConfiguredOwner(sender)) return sock.sendMessage(jid, { text: "⛔ Only the configured bot owner can enable private-chat AI autopilot." });
         if (!["on", "off"].includes(action)) return sock.sendMessage(jid, { text: "Usage: !autopilot on|off. This only affects private chats." });
         if (action === "on" && (!process.env.AI_API_URL || !process.env.AI_API_KEY)) return sock.sendMessage(jid, { text: "Configure AI_API_URL and AI_API_KEY before enabling autopilot." });
         const state = await readExpansionState();
