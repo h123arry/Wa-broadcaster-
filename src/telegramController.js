@@ -420,6 +420,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     const chatId = chat.id;
+    if (!isOwner(user.id)) {
+      await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
+      return;
+    }
     const userKey = String(user.id);
     const text = String(message.text || message.caption || "").trim();
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
@@ -717,6 +721,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const data = query.data;
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
+    if (!isOwner(userId)) {
+      await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
+      return;
+    }
 
     if (data === "dashboard") return handleDashboard(chatId, userId);
     if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
