@@ -20,6 +20,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   );
   const pending = new Map();
   const joinJobs = new Map();
+  const activeSections = new Map();
   const lastAction = new Map();
   let offset = 0;
   let stopped = false;
@@ -39,7 +40,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
   function sessionIdFor(userId) {
-    return `tg_${String(userId).replace(/[^0-9]/g, "")}`;
+    const owner = String(userId).replace(/[^0-9]/g, "");
+    const section = activeSections.get(owner) || "main";
+    return section === "main" ? `tg_${owner}` : `tg_${owner}_${section}`;
+  }
+
+  function ownedSessions(userId) {
+    const prefix = `tg_${String(userId).replace(/[^0-9]/g, "")}`;
+    return [...sessions.values()].filter((entry) => entry.id === prefix || entry.id.startsWith(prefix + "_"));
+  }
+
+  function sectionLabel(sessionId, userId) {
+    const prefix = `tg_${String(userId).replace(/[^0-9]/g, "")}`;
+    return sessionId === prefix ? "main" : sessionId.slice(prefix.length + 1);
   }
 
   function isOwner(userId) {
@@ -80,6 +93,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const commands = [
       { command: "start", description: "Open the control centre" },
       { command: "dashboard", description: "Live sessions and system overview" },
+      { command: "sessions", description: "List your linked WhatsApp sessions" },
+      { command: "section", description: "Switch the active WhatsApp section" },
       { command: "pair", description: "Pair your WhatsApp account" },
       { command: "status", description: "Check your WhatsApp connection" },
       { command: "groups", description: "Count and list your groups" },
@@ -202,6 +217,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     lastAction.set(userKey, now);
 
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
+    if (text === "/sessions") {
+      const own = ownedSessions(user.id);
+      const active = sessionIdFor(user.id);
+      const lines = own.map((entry) => `${entry.id === active ? "▶" : "•"} ${sectionLabel(entry.id, user.id)} · ${entry.status}`);
+      return say(chatId, "YOUR WHATSAPP SESSIONS\\n\\n" + (lines.join("\\n") || "No sessions created yet.") + "\\n\\nUse /section <name> to switch sections, then /pair to link that section.", { reply_markup: menuKeyboard() });
+    }
+    if (text.startsWith("/section")) {
+      const requested = text.split(/\\s+/)[1]?.toLowerCase();
+      if (!requested || !/^[a-z0-9_-]{2,20}$/.test(requested)) return say(chatId, "Choose a section name (2–20 letters, numbers, _ or -). Example: /section promo");
+      activeSections.set(userKey, requested);
+      const sid = sessionIdFor(user.id);
+      return say(chatId, `Active section changed to "${requested}".\\nSession: ${sid}\\nUse /pair to link a WhatsApp account to this section, or /status to inspect it.`, { reply_markup: menuKeyboard() });
+    }
     if (text === "/vault") {
       const links = await listVaultLinks(user.id);
       const lines = links.slice(0, 40).map((item, i) => (i + 1) + ". " + item.url + " · " + item.status);
