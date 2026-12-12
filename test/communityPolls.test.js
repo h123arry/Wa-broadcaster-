@@ -17,7 +17,7 @@ test("multi-choice polls allow selecting every option", () => {
 });
 
 test("polls reject missing or excessive options", () => {
-  assert.throws(() => parsePollInput("Question | Only one"), /between 2 and 12/);
+  assert.throws(() => parsePollInput("Question | Only one"), /Use:/);
   assert.throws(() => parsePollInput("Question | " + Array.from({length:13},(_,i)=>"Option "+i).join(" | ")), /between 2 and 12/);
 });
 
