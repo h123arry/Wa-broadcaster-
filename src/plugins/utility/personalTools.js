@@ -35,13 +35,13 @@ export default {
       aliases: ["savedreply", "template"],
       desc: "Save/list/use/delete reusable replies: !quickreply add name | message",
       run: async ({ sock, jid, sender, sessionId }, args) => {
-        const [action = "list", ...parts] = String(args || "").trim().split(/\\s+/);
+        const [action = "list", ...parts] = String(args || "").trim().split(/\s+/);
         const key = ownerKey(sender, sessionId);
         const store = await readStore();
         const rows = store.replies.filter((row) => row.owner === key);
         if (action === "list") {
           return sock.sendMessage(jid, { text: rows.length
-            ? "📝 YOUR SAVED REPLIES\\n" + rows.map((row, i) => `${i + 1}. ${row.name}\\n   ${row.text}`).join("\\n")
+            ? "📝 YOUR SAVED REPLIES\n" + rows.map((row, i) => `${i + 1}. ${row.name}\n   ${row.text}`).join("\n")
             : "No saved replies yet. Add one with !quickreply add name | message" });
         }
         if (action === "add") {
@@ -77,7 +77,7 @@ export default {
       aliases: ["contactbook", "mycontacts"],
       desc: "Manage your private contacts: add/list/search/delete",
       run: async ({ sock, jid, sender, sessionId }, args) => {
-        const [action = "list", ...parts] = String(args || "").trim().split(/\\s+/);
+        const [action = "list", ...parts] = String(args || "").trim().split(/\s+/);
         const key = ownerKey(sender, sessionId);
         const store = await readStore();
         const rows = store.contacts.filter((row) => row.owner === key);
@@ -85,15 +85,15 @@ export default {
           const query = clean(parts.join(" "), 80).toLowerCase();
           const matches = (action === "search" ? rows.filter((row) => (row.name + " " + row.phone).toLowerCase().includes(query)) : rows).slice(0, 60);
           return sock.sendMessage(jid, { text: matches.length
-            ? "📇 YOUR CONTACTS\\n" + matches.map((row, i) => `${i + 1}. ${row.name} · +${row.phone}${row.note ? "\\n   " + row.note : ""}`).join("\\n")
+            ? "📇 YOUR CONTACTS\n" + matches.map((row, i) => `${i + 1}. ${row.name} · +${row.phone}${row.note ? "\n   " + row.note : ""}`).join("\n")
             : "No matching contacts. Add one with !contacts add 2348012345678 | Name | Note" });
         }
         if (action === "add") {
           const [phoneRaw, nameRaw, ...noteParts] = parts.join(" ").split("|");
-          const phone = clean(phoneRaw, 20).replace(/\\D/g, "");
+          const phone = clean(phoneRaw, 20).replace(/\D/g, "");
           const name = clean(nameRaw, 60);
           const note = clean(noteParts.join("|"), 160);
-          if (!/^[1-9]\\d{7,14}$/.test(phone) || !name) return sock.sendMessage(jid, { text: "Usage: !contacts add 2348012345678 | Name | optional note" });
+          if (!/^[1-9]\d{7,14}$/.test(phone) || !name) return sock.sendMessage(jid, { text: "Usage: !contacts add 2348012345678 | Name | optional note" });
           const existing = store.contacts.find((row) => row.owner === key && row.phone === phone);
           if (existing) { existing.name = name; existing.note = note; }
           else store.contacts.push({ id: "ct_" + Date.now().toString(36), owner: key, phone, name, note, createdAt: new Date().toISOString() });
@@ -101,7 +101,7 @@ export default {
           return sock.sendMessage(jid, { text: `Contact ${name} saved.` });
         }
         if (action === "delete") {
-          const phone = clean(parts.join(" "), 20).replace(/\\D/g, "");
+          const phone = clean(parts.join(" "), 20).replace(/\D/g, "");
           const before = store.contacts.length;
           store.contacts = store.contacts.filter((row) => !(row.owner === key && row.phone === phone));
           if (before === store.contacts.length) return sock.sendMessage(jid, { text: "Contact not found." });
