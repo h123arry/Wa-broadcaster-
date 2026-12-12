@@ -387,26 +387,31 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       pending.delete(String(userId));
       const entry = getSession(task.sessionId);
       if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
-      await say(chatId, "Join queue started for " + task.links.length + " invited group(s). Use /canceljoin to stop it.");
       const job = { id: "join_" + userId + "_" + Date.now(), status: "running", cancelled: false, total: task.links.length, joined: 0, failed: 0, startedAt: Date.now() };
       joinJobs.set(String(userId), job);
-      for (let i = 0; i < task.links.length; i++) {
-        if (job.cancelled) break;
-        const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
-        if (!match) { job.failed++; continue; }
-        try {
-          await entry.sock.groupAcceptInvite(match[1]);
-          job.joined++;
-        } catch {
-          job.failed++;
+      void (async () => {
+        for (let i = 0; i < task.links.length; i++) {
+          if (job.cancelled) break;
+          const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
+          if (!match) { job.failed++; continue; }
+          try {
+            await entry.sock.groupAcceptInvite(match[1]);
+            job.joined++;
+          } catch {
+            job.failed++;
+          }
+          if (i < task.links.length - 1 && !job.cancelled) await sleep(JOIN_DELAY_MS);
         }
-        if (i < task.links.length - 1 && !job.cancelled) await sleep(JOIN_DELAY_MS);
-      }
-      job.status = job.cancelled ? "cancelled" : "completed";
-      const processed = job.joined + job.failed;
-      const seconds = ((Date.now() - job.startedAt) / 1000).toFixed(1);
-      return say(chatId, "JOIN JOB " + job.status.toUpperCase() + "\nJob: " + job.id + "\nProcessed: " + processed + "/" + job.total + "\nJoined: " + job.joined + "\nFailed: " + job.failed + "\nSuccess rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%\nTime: " + seconds + "s", { reply_markup: menuKeyboard() });
-    }
+        job.status = job.cancelled ? "cancelled" : "completed";
+        const processed = job.joined + job.failed;
+        const seconds = ((Date.now() - job.startedAt) / 1000).toFixed(1);
+        await say(chatId, "JOIN JOB " + job.status.toUpperCase() + "\nJob: " + job.id + "\nProcessed: " + processed + "/" + job.total + "\nJoined: " + job.joined + "\nFailed: " + job.failed + "\nSuccess rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%\nTime: " + seconds + "s", { reply_markup: menuKeyboard() });
+      })().catch((error) => {
+        job.status = "failed";
+        console.error("[TELEGRAM JOIN JOB]", error?.message || error);
+        say(chatId, "Join job failed: " + String(error?.message || error).slice(0, 300));
+      });
+      return say(chatId, "Join job " + job.id + " started for " + job.total + " invited groups. Use /canceljoin to stop it.");    }
     if (data === "logout") {
       const sid = sessionIdFor(userId);
       const entry = getSession(sid);
