@@ -1,3 +1,4 @@
+import { generateWAMessageFromContent, prepareWAMessageMedia } from "@whiskeysockets/baileys";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -307,7 +308,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const content = media
       ? { [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"), caption: text }
       : { text };
-    const result = await entry.sock.sendMessage("status@broadcast", content);
+    const result = await entry.sock.sendMessage("status@broadcast", content, { broadcast: true });
     return { ok: true, sessionId, published: true, messageId: result?.key?.id || null, type: media ? mediaType : "text" };
   }
 
@@ -322,10 +323,35 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const media = String(payload.mediaBase64 || "");
     const mediaType = String(payload.mediaType || "image");
     if (!text && !media) throw new Error("Group status needs text or an image/video.");
-    const status = media
-      ? { [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"), caption: text }
-      : { text };
-    const result = await entry.sock.sendMessage(groupJid, { groupStatusMessage: status });
+    const statusSourceType = media ? (mediaType === "video" ? "VIDEO" : "IMAGE") : "TEXT";
+    const contextInfo = {
+      isGroupStatus: true,
+      statusSourceType,
+      statusAttributions: [{ type: 10 }],
+    };
+    let groupMessage;
+    if (media) {
+      const mediaInput = mediaType === "video"
+        ? { video: Buffer.from(media, "base64"), caption: text, mimetype: "video/mp4" }
+        : { image: Buffer.from(media, "base64"), caption: text, mimetype: "image/jpeg" };
+      const prepared = await prepareWAMessageMedia(mediaInput, { upload: entry.sock.waUploadToServer });
+      const mediaKey = mediaType === "video" ? "videoMessage" : "imageMessage";
+      if (!prepared?.[mediaKey]) throw new Error("WhatsApp could not prepare this media for a group status.");
+      prepared[mediaKey].contextInfo = contextInfo;
+      groupMessage = { groupStatusMessageV2: { message: prepared } };
+    } else {
+      groupMessage = {
+        groupStatusMessageV2: {
+          message: {
+            extendedTextMessage: { text, contextInfo },
+          },
+        },
+      };
+    }
+    const authorJid = String(entry.sock.user?.id || "").split(":")[0];
+    const generated = generateWAMessageFromContent(groupJid, groupMessage, { userJid: authorJid });
+    await entry.sock.relayMessage(groupJid, generated.message, { messageId: generated.key.id });
+    const result = generated;
     return { ok: true, sessionId, groupJid, published: true, messageId: result?.key?.id || null };
   }
 
@@ -355,12 +381,25 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
 const liveJobs = new Map();
 
 async function deliverGroupStatus(sock, groupJid, { text, media, mediaType, caption }) {
-  const status = media
-    ? { [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"), caption: caption || text || "" }
-    : { text: text || "" };
-  // Never fall back to a normal group message: that would silently change the
-  // requested action and could spam the chat instead of publishing a status.
-  return sock.sendMessage(groupJid, { groupStatusMessage: status });
+  const statusSourceType = media ? (mediaType === "video" ? "VIDEO" : "IMAGE") : "TEXT";
+  const contextInfo = { isGroupStatus: true, statusSourceType, statusAttributions: [{ type: 10 }] };
+  let prepared;
+  if (media) {
+    const mediaInput = mediaType === "video"
+      ? { video: Buffer.from(media, "base64"), caption: caption || text || "", mimetype: "video/mp4" }
+      : { image: Buffer.from(media, "base64"), caption: caption || text || "", mimetype: "image/jpeg" };
+    prepared = await prepareWAMessageMedia(mediaInput, { upload: sock.waUploadToServer });
+    const key = mediaType === "video" ? "videoMessage" : "imageMessage";
+    if (!prepared?.[key]) throw new Error("WhatsApp could not prepare group-status media.");
+    prepared[key].contextInfo = contextInfo;
+  } else {
+    prepared = { extendedTextMessage: { text: text || "", contextInfo } };
+  }
+  // Group Status V2 is relayed as a story payload. Never downgrade to a normal
+  // group message if this protocol operation fails.
+  const authorJid = String(sock.user?.id || "").split(":")[0];
+  const generated = generateWAMessageFromContent(groupJid, { groupStatusMessageV2: { message: prepared } }, { userJid: authorJid });
+  return sock.relayMessage(groupJid, generated.message, { messageId: generated.key.id });
 }
 
 export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, createOrGetSession }) {
