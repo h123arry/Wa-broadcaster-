@@ -26,6 +26,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   const replyTargets = new Map();
   let replySequence = 0;
   const lastAction = new Map();
+  const updateQueues = new Map();
   let offset = 0;
   let stopped = false;
   const stopController = new AbortController();
@@ -536,7 +537,6 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const userId = query.from?.id;
     const chatId = query.message?.chat?.id;
     const data = query.data;
-    await api("answerCallbackQuery", { callback_query_id: query.id });
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
 
@@ -686,14 +686,27 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         );
         for (const update of updates || []) {
           offset = update.update_id + 1;
-          try {
-            if (update.message) await processText(update.message);
-            if (update.callback_query) await handleCallback(update.callback_query);
-          } catch (error) {
-            const chatId = update.message?.chat?.id || update.callback_query?.message?.chat?.id;
-            if (chatId) await say(chatId, `Action failed: ${error.message}`).catch(() => {});
-            console.error("[TELEGRAM]", error?.message || error);
+          if (update.callback_query) {
+            // Acknowledge button taps immediately; Telegram expires callback queries quickly.
+            api("answerCallbackQuery", { callback_query_id: update.callback_query.id })
+              .catch((error) => console.warn("[TELEGRAM CALLBACK ACK]", error?.message || error));
           }
+          const chatId = update.message?.chat?.id || update.callback_query?.message?.chat?.id;
+          const queueKey = String(chatId ?? `update_${update.update_id}`);
+          const previous = updateQueues.get(queueKey) || Promise.resolve();
+          const task = previous.catch(() => {}).then(async () => {
+            try {
+              if (update.message) await processText(update.message);
+              if (update.callback_query) await handleCallback(update.callback_query);
+            } catch (error) {
+              if (chatId) await say(chatId, `Action failed: ${error.message}`).catch(() => {});
+              console.error("[TELEGRAM]", error?.message || error);
+            }
+          });
+          updateQueues.set(queueKey, task);
+          task.finally(() => {
+            if (updateQueues.get(queueKey) === task) updateQueues.delete(queueKey);
+          });
         }
       } catch (error) {
         if (stopped || stopController.signal.aborted) break;
