@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test",
     "start": "node index.js",
-    "check": "node --check index.js && node --check src/promoBridge.js && node --check src/telegramController.js && node --check src/linkVault.js && node --check src/pluginEngine.js"
+    "check": "node --check index.js && node --check src/promoBridge.js && node --check src/telegramController.js && node --check src/linkVault.js && node --check src/pluginEngine.js && node --check src/runtimeHealth.js"
   },
   "keywords": [],
   "author": "",
