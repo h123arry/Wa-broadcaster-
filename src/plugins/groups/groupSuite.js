@@ -43,7 +43,7 @@ export default {
         let target = jid;
         if (!isGroup) {
           target = String(args || "").trim();
-          if (!/^\d{5,40}-\d{5,40}@g\\.us$/.test(target)) return sock.sendMessage(jid, { text: "Use !ginfo <group JID> in a private chat, or run it inside the group." });
+          if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(target)) return sock.sendMessage(jid, { text: "Use !ginfo <group JID> in a private chat, or run it inside the group." });
           const joined = await sock.groupFetchAllParticipating();
           if (!joined?.[target]) return sock.sendMessage(jid, { text: "That group is not part of this WhatsApp account." });
         }
@@ -57,7 +57,7 @@ export default {
             `• Admins: *${admins.length}*`,
             `• Restricted (Admins-only msgs): *${meta.restrict ? "Yes" : "No"}*`,
             `• Announce mode: *${meta.announce ? "Yes" : "No"}*`,
-            `• JID: \`${jid}\``,
+            `• JID: \`${target}\``,
           ].join("\n"),
         });
       },
@@ -70,7 +70,7 @@ export default {
         let target = jid;
         if (!isGroup) {
           target = String(args || "").trim();
-          if (!/^\d{5,40}-\d{5,40}@g\\.us$/.test(target)) return sock.sendMessage(jid, { text: "Use !admins <group JID> in a private chat, or run it inside the group." });
+          if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(target)) return sock.sendMessage(jid, { text: "Use !admins <group JID> in a private chat, or run it inside the group." });
           const joined = await sock.groupFetchAllParticipating();
           if (!joined?.[target]) return sock.sendMessage(jid, { text: "That group is not part of this WhatsApp account." });
         }
