@@ -243,32 +243,72 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     throw new Error(`Unknown group action: ${action}`);
   }
 
+
+  if (reqUrl === "/status/publish") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const text = String(payload.text || "").trim();
+    const media = String(payload.mediaBase64 || "");
+    const mediaType = String(payload.mediaType || "image");
+    if (!text && !media) throw new Error("Status needs text or an image/video.");
+    if (text.length > 7000) throw new Error("Status text is too long.");
+    const content = media
+      ? { [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"), caption: text }
+      : { text };
+    const result = await entry.sock.sendMessage("status@broadcast", content);
+    return { ok: true, sessionId, published: true, messageId: result?.key?.id || null, type: media ? mediaType : "text" };
+  }
+
+  if (reqUrl === "/group/status") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const groupJid = String(payload.groupJid || "");
+    if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) throw new Error("Select a valid group JID.");
+    const groups = await entry.sock.groupFetchAllParticipating();
+    if (!groups?.[groupJid]) throw new Error("That group is not part of this WhatsApp session.");
+    const text = String(payload.text || "").trim();
+    const media = String(payload.mediaBase64 || "");
+    const mediaType = String(payload.mediaType || "image");
+    if (!text && !media) throw new Error("Group status needs text or an image/video.");
+    const status = media
+      ? { [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"), caption: text }
+      : { text };
+    const result = await entry.sock.sendMessage(groupJid, { groupStatusMessage: status });
+    return { ok: true, sessionId, groupJid, published: true, messageId: result?.key?.id || null };
+  }
+
+  if (reqUrl === "/message/send") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const jid = String(payload.jid || "").trim();
+    const text = String(payload.text || "").trim();
+    if (!/^\d{7,16}@s\.whatsapp\.net$/.test(jid)) throw new Error("Enter a valid individual WhatsApp number, not a group JID.");
+    if (!text || text.length > 4000) throw new Error("Message must contain 1–4,000 characters.");
+    const result = await entry.sock.sendMessage(jid, { text });
+    return { ok: true, sessionId, jid, messageId: result?.key?.id || null, sent: true };
+  }
+
+  if (reqUrl === "/groups/all") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const map = await entry.sock.groupFetchAllParticipating();
+    const groups = Object.values(map || {}).map((g) => ({ id: g.id, subject: g.subject || "", size: g.participants?.length || 0, announce: Boolean(g.announce), restrict: Boolean(g.restrict) }));
+    return { ok: true, sessionId, total: groups.length, groups };
+  }
+
   return null;
 }
 
 // === LIVE-EDITING JOIN QUEUE, GCAST ALL & GSTATUS ALL ===
 const liveJobs = new Map();
 
-async function deliverGroupStatus(sock, groupJid, { text, imageUrl, caption }) {
-  if (imageUrl) {
-    try {
-      return await sock.sendMessage(groupJid, {
-        groupStatusMessage: { image: { url: imageUrl }, caption: caption || text || "" },
-      });
-    } catch {
-      return await sock.sendMessage(groupJid, {
-        image: { url: imageUrl },
-        caption: caption || text || "",
-      });
-    }
-  }
-  try {
-    return await sock.sendMessage(groupJid, {
-      groupStatusMessage: { text: text || "" },
-    });
-  } catch {
-    return await sock.sendMessage(groupJid, { text: text || "" });
-  }
+async function deliverGroupStatus(sock, groupJid, { text, media, mediaType, caption }) {
+  const status = media
+    ? { [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"), caption: caption || text || "" }
+    : { text: text || "" };
+  // Never fall back to a normal group message: that would silently change the
+  // requested action and could spam the chat instead of publishing a status.
+  return sock.sendMessage(groupJid, { groupStatusMessage: status });
 }
 
 export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, createOrGetSession }) {
@@ -339,8 +379,10 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     const mode = String(payload.mode || "gcast").toLowerCase(); // "gcast" or "gstatus"
     const text = String(payload.text || "");
     const imageUrl = String(payload.imageUrl || "").trim();
+    const media = String(payload.mediaBase64 || "");
+    const mediaType = String(payload.mediaType || "image");
     const caption = String(payload.caption || "");
-    const delayMs = Math.max(1500, Number(payload.delayMs || 2500));
+    const delayMs = Math.max(4000, Number(payload.delayMs || 5000));
 
     let targets = Array.isArray(payload.targets) ? payload.targets.filter(Boolean) : [];
     const groupNames = new Map();
@@ -349,8 +391,12 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
       groupNames.set(g.id, g.subject || g.id);
     }
     if (!targets.length) {
-      targets = Object.keys(allGroups || {});
+      throw new Error("Choose the exact group targets first. Automatic all-groups targeting is disabled.");
     }
+    if (targets.length > 100 || targets.some((jid) => !String(jid).endsWith("@g.us") || !groupNames.has(jid))) {
+      throw new Error("Targets must be up to 100 group JIDs belonging to this connected account.");
+    }
+    if (!text && !media && !imageUrl) throw new Error("Provide text or media before starting the job.");
 
     const jobId = `${mode}_${sessionId}_${Date.now()}`;
     const job = {
@@ -379,7 +425,12 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
           const spunText = applySpintax(text);
           const spunCaption = applySpintax(caption || text);
           if (mode === "gstatus") {
-            await deliverGroupStatus(entry.sock, jid, { text: spunText, imageUrl, caption: spunCaption });
+            await deliverGroupStatus(entry.sock, jid, { text: spunText, media, mediaType, caption: spunCaption });
+          } else if (media) {
+            await entry.sock.sendMessage(jid, {
+              [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"),
+              caption: spunCaption,
+            });
           } else if (imageUrl) {
             await entry.sock.sendMessage(jid, {
               image: { url: imageUrl },
