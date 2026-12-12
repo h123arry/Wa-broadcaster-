@@ -10,3 +10,6 @@ sessions/
 .env.*
 !.env.example
 plugin_config.json
+
+# Never commit WhatsApp authentication credentials
+auth_session/
