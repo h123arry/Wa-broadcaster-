@@ -78,7 +78,7 @@ Campaigns never select every group or scrape contacts automatically. Only send p
 The bot now includes the first integrated expansion layer across the seven agreed areas:
 
 - **Advanced Control Centre:** `!health`, `!sessions`, `!features`, and owner-only `!feature <plugin-id> on|off`.
-- **Campaign Intelligence:** `!campaignpreview`, `!campaignvalidate`, and `!campaignguide`. The existing Telegram campaign flow remains the send/schedule interface.
+- **Campaign Intelligence:** `!campaignpreview`, `!campaignvalidate`, `!campaignreport`, and `!campaignguide`. The existing Telegram campaign flow remains the send/schedule interface.
 - **AI Automation:** `!ask <question>` with optional OpenAI-compatible provider settings; `!aiclear` clears the sender's saved context. Without provider settings, the rest of the bot remains fully usable.
 - **Group Intelligence:** `!groupguard` plus non-destructive suspicious-link and rapid-message-burst alerts. No automatic member removal is enabled.
 - **Automation Studio:** `!workflow list`, `!workflow add <keyword> | <reply>`, and `!workflow delete <id>`. Workflows are scoped to the WhatsApp session where they were created.
