@@ -96,16 +96,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
   function menuKeyboard() {
+    // Bot API button styles are rendered as theme-aware blue/green/red buttons
+    // by supported Telegram clients (older clients simply ignore the style).
+    const button = (text, callback_data, style) => ({ text, callback_data, style });
     return {
       inline_keyboard: [
-        [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
-        [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "📡 Connection status", callback_data: "status" }],
-        [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
-        [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
-        [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
-        [{ text: "🔗 Link vault", callback_data: "vault" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
-        [{ text: "❔ Help", callback_data: "help" }],
-        [{ text: "🔒 Disconnect session", callback_data: "logout" }],
+        [button("📊 Dashboard", "dashboard", "primary"), button("🗂 Sessions", "sessions", "primary")],
+        [button("🔗 Pair WhatsApp", "pair", "success"), button("📡 Connection status", "status", "success")],
+        [button("👥 My groups", "groups", "primary"), button("➕ Join groups", "join", "primary")],
+        [button("📣 Campaign", "campaign", "primary"), button("🟢 WhatsApp Status", "statuspost", "success")],
+        [button("👥 Group Status", "groupstatus", "success"), button("💬 Message", "message", "primary")],
+        [button("🔗 Link vault", "vault", "primary"), button("⚡ WhatsApp commands", "commands", "primary")],
+        [button("❔ Help", "help", "primary")],
+        [button("🔒 Disconnect session", "logout", "danger")],
       ],
     };
   }
@@ -156,7 +159,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   async function handleDashboard(chatId, userId) {
     const own = getSession(sessionIdFor(userId));
-    const all = [...sessions.values()];
+    // Never expose other Telegram users' WhatsApp session totals in this user's dashboard.
+    const all = ownedSessions(userId);
     const online = all.filter((entry) => entry.status === "connected" && Boolean(entry.sock?.user) &&
       (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1)).length;
     const offline = Math.max(0, all.length - online);
@@ -173,7 +177,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       "╰━━━━━━━━━━━━━━━━━━╯\n\n" +
       `Selected section: ${sectionLabel(sessionIdFor(userId), userId)}\n` +
       `Your session: ${ownOnline ? "🟢 ONLINE" : "🔴 OFFLINE"}\n` +
-      `Connected sessions: ${online}\nOffline sessions: ${offline}\n` +
+      `Your connected sections: ${online}\nYour offline sections: ${offline}\n` +
       `Your groups: ${groupCount}\n` +
       `Active WhatsApp commands: ${engine.uniqueCommands().length}\n\n` +
       "Use the buttons below to manage your own linked account.",
@@ -360,7 +364,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (vaultTask.type === "status_content") {
         if (!text && !media) return say(chatId, "Send status text or attach a photo/video.");
         pending.set(userKey, { type: "confirm_status", sessionId: vaultTask.sessionId, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
-        return say(chatId, "READY TO PUBLISH WHATSAPP STATUS\n\n" + (text || "[Media attachment]") + "\n\nPublish this to your normal WhatsApp Status?", { reply_markup: { inline_keyboard: [[{ text: "Publish status", callback_data: "confirm_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
+        return say(chatId, "READY TO PUBLISH WHATSAPP STATUS\n\n" + (text || "[Media attachment]") + "\n\nPublish this to your normal WhatsApp Status?", { reply_markup: { inline_keyboard: [[{ text: "Publish status", callback_data: "confirm_status", style: "success" }, { text: "Cancel", callback_data: "cancel", style: "danger" }]] } });
       }
       if (vaultTask.type === "group_status_target") {
         const groupJid = text.trim();
@@ -371,7 +375,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (vaultTask.type === "group_status_content") {
         if (!text && !media) return say(chatId, "Send status text or attach a photo/video.");
         pending.set(userKey, { type: "confirm_group_status", sessionId: vaultTask.sessionId, groupJid: vaultTask.groupJid, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
-        return say(chatId, "READY TO PUBLISH GROUP STATUS\nGroup: " + vaultTask.groupJid + "\n\n" + (text || "[Media attachment]") + "\n\nThis uses WhatsApp's group-status feature, not a normal group chat message. Confirm?", { reply_markup: { inline_keyboard: [[{ text: "Publish group status", callback_data: "confirm_group_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
+        return say(chatId, "READY TO PUBLISH GROUP STATUS\nGroup: " + vaultTask.groupJid + "\n\n" + (text || "[Media attachment]") + "\n\nThis uses WhatsApp's group-status feature, not a normal group chat message. Confirm?", { reply_markup: { inline_keyboard: [[{ text: "Publish group status", callback_data: "confirm_group_status", style: "success" }, { text: "Cancel", callback_data: "cancel", style: "danger" }]] } });
       }
       if (vaultTask.type === "dm_target") {
         const phone = text.replace(/\D/g, "");
@@ -382,7 +386,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (vaultTask.type === "dm_content") {
         if (!text || text.length > 4000) return say(chatId, "Message must contain 1–4,000 characters.");
         pending.set(userKey, { type: "confirm_dm", sessionId: vaultTask.sessionId, jid: vaultTask.jid, text, expires: Date.now() + 5 * 60_000 });
-        return say(chatId, "PRIVATE MESSAGE PREVIEW\nTo: " + vaultTask.jid + "\n\n" + text + "\n\nSend this message?", { reply_markup: { inline_keyboard: [[{ text: "Send message", callback_data: "confirm_dm" }, { text: "Cancel", callback_data: "cancel" }]] } });
+        return say(chatId, "PRIVATE MESSAGE PREVIEW\nTo: " + vaultTask.jid + "\n\n" + text + "\n\nSend this message?", { reply_markup: { inline_keyboard: [[{ text: "Send message", callback_data: "confirm_dm", style: "success" }, { text: "Cancel", callback_data: "cancel", style: "danger" }]] } });
       }
     }
     if (vaultTask?.type === "vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
@@ -431,7 +435,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       }
       pending.set(userKey, { type: "confirm_join", sessionId: task.sessionId, links, expires: Date.now() + 5 * 60_000 });
       await say(chatId, `I found ${links.length} unique invite link(s). Confirm to join them in sequence with a delay between attempts.`, {
-        reply_markup: { inline_keyboard: [[{ text: "✅ Confirm join", callback_data: "confirm_join" }, { text: "Cancel", callback_data: "cancel" }]] },
+        reply_markup: { inline_keyboard: [[{ text: "✅ Confirm join", callback_data: "confirm_join", style: "success" }, { text: "Cancel", callback_data: "cancel", style: "danger" }]] },
       });
       return;
     }
@@ -466,7 +470,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       });
       const scheduled = task.type === "schedule_campaign";
       await say(chatId, `Ready to ${scheduled ? "schedule" : "send"} your message to ${targets.length} explicitly listed recipient(s). Review the target list carefully.`, {
-        reply_markup: { inline_keyboard: [[{ text: scheduled ? "🕒 Confirm schedule" : "✅ Confirm campaign", callback_data: scheduled ? "confirm_schedule" : "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] },
+        reply_markup: { inline_keyboard: [[{ text: scheduled ? "🕒 Confirm schedule" : "✅ Confirm campaign", callback_data: scheduled ? "confirm_schedule" : "confirm_campaign", style: "success" }, { text: "Cancel", callback_data: "cancel", style: "danger" }]] },
       });
       return;
     }
@@ -650,7 +654,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (!entry) return say(chatId, "No session to disconnect.");
       pending.set(String(userId), { type: "confirm_logout", sessionId: sid, expires: Date.now() + 60_000 });
       return say(chatId, "Disconnect your WhatsApp session and delete its local credentials?", {
-        reply_markup: { inline_keyboard: [[{ text: "Yes, disconnect", callback_data: "confirm_logout" }, { text: "Cancel", callback_data: "cancel" }]] },
+        reply_markup: { inline_keyboard: [[{ text: "Yes, disconnect", callback_data: "confirm_logout", style: "danger" }, { text: "Cancel", callback_data: "cancel", style: "primary" }]] },
       });
     }
     if (data === "confirm_logout") {
