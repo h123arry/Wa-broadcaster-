@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { addVaultLinks, listVaultLinks } from "./linkVault.js";
+import { buildRuntimeHealthReport } from "./runtimeHealth.js";
 
 const API = "https://api.telegram.org";
 const MAX_JOIN_BATCH = 200;
@@ -123,6 +124,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const commands = [
       { command: "start", description: "Open the control centre" },
       { command: "dashboard", description: "Live sessions and system overview" },
+      { command: "health", description: "Runtime health and connection diagnostics" },
+      { command: "features", description: "Show active WhatsApp feature counts" },
       { command: "sessions", description: "List your linked WhatsApp sessions" },
       { command: "section", description: "Switch the active WhatsApp section" },
       { command: "pair", description: "Pair your WhatsApp account" },
@@ -291,6 +294,34 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     lastAction.set(userKey, now);
 
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
+    if (text === "/health") {
+      const report = buildRuntimeHealthReport({ sessions, engine, uptimeSeconds: process.uptime(), memoryUsage: process.memoryUsage() });
+      const lines = [
+        "RUNTIME HEALTH",
+        "",
+        "Overall: " + report.overall.toUpperCase(),
+        "WhatsApp sessions: " + report.sessions.connected + "/" + report.sessions.total + " connected",
+        "WhatsApp sockets: " + report.sessions.socketReady + " ready",
+        "Plugin engine: " + (report.plugins.loaded ? "loaded" : "empty"),
+        "Active commands: " + report.plugins.commands,
+        "Auto-detect rules: " + report.plugins.detectors,
+        "Process uptime: " + report.process.uptime,
+        "Memory (RSS): " + report.process.rss,
+        "",
+        ...report.checks.map((item) => (item.ok ? "OK" : "WARN") + " · " + item.label),
+        "",
+        "This is a local runtime snapshot, not a guarantee that WhatsApp or Telegram services are reachable."
+      ];
+      return say(chatId, lines.join("\n"), { reply_markup: menuKeyboard() });
+    }
+    if (text === "/features") {
+      const commands = engine.uniqueCommands();
+      const categories = new Map();
+      for (const item of commands) categories.set(item.category, (categories.get(item.category) || 0) + 1);
+      const lines = [...categories.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([name, count]) => name + ": " + count);
+      return say(chatId, "ACTIVE FEATURE INVENTORY\n\nPlugins: " + engine.modules.length + "\nUnique commands: " + commands.length + "\nAuto-detect rules: " + engine.activeDetectors().length + "\n\n" + (lines.join("\n") || "No active commands found."), { reply_markup: menuKeyboard() });
+    }
+
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
     if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
     if (text === "/message") return handleDirectMessage(chatId, user.id);
