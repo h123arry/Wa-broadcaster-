@@ -125,6 +125,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const commands = [
       { command: "start", description: "Open the control centre" },
       { command: "dashboard", description: "Live sessions and system overview" },
+      { command: "commands", description: "Browse active WhatsApp commands" },
+      { command: "wa", description: "Run a WhatsApp command from Telegram" },
       { command: "sessions", description: "List your linked WhatsApp sessions" },
       { command: "section", description: "Switch the active WhatsApp section" },
       { command: "pair", description: "Pair your WhatsApp account" },
@@ -274,6 +276,66 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     );
   }
 
+  async function runWhatsAppCommand(chatId, userId, input) {
+    const sid = sessionIdFor(userId);
+    const entry = getSession(sid);
+    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first, then run WhatsApp commands here.");
+    const raw = String(input || "").trim().replace(/^!+/, "");
+    if (!raw) return say(chatId, "Usage: /wa <command> [arguments]. Example: /wa health");
+    const [name, ...parts] = raw.split(/\s+/);
+    const args = parts.join(" ");
+    const command = engine.commands.get(name.toLowerCase());
+    if (!command || command.pluginDisabled) {
+      return say(chatId, "I couldn't find an active WhatsApp command named \"" + name + "\". Use /commands to browse available commands.");
+    }
+    const waJid = String(entry.sock.user.id || "").replace(/:\d+/, "");
+    const telegramSock = new Proxy(entry.sock, {
+      get(target, property) {
+        if (property === "sendMessage") {
+          return async (_jid, payload = {}) => {
+            const body = payload.text || payload.caption || (payload.image ? "[Image output]" : payload.video ? "[Video output]" : payload.sticker ? "[Sticker output]" : "[WhatsApp command completed]");
+            await say(chatId, String(body).slice(0, 3800));
+            return { key: { remoteJid: String(chatId), id: "telegram-command-output" } };
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const fakeMsg = {
+      key: { remoteJid: waJid, fromMe: true, id: "tgcmd_" + Date.now() },
+      message: { conversation: (engine.config.prefix || "!") + raw },
+      pushName: "Telegram controller",
+    };
+    try {
+      const handled = await engine.handleCommand(name.toLowerCase(), args, {
+        sock: telegramSock, jid: waJid, sender: waJid, msg: fakeMsg,
+        isGroup: false, sessionId: sid, sessions, engine,
+      });
+      if (!handled) return say(chatId, "That command isn't available right now. Use /commands to see active commands.");
+    } catch (error) {
+      return say(chatId, "Command failed: " + String(error?.message || error).slice(0, 500));
+    }
+  }
+
+  async function listWhatsAppCommands(chatId, category = "") {
+    const needle = String(category || "").trim().toLowerCase();
+    const commands = engine.uniqueCommands()
+      .filter((item) => !needle || item.category === needle || item.name.includes(needle) || String(item.desc || "").toLowerCase().includes(needle))
+      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+    if (!commands.length) return say(chatId, "No active WhatsApp commands matched that search. Try /commands or /commands groups.");
+    const lines = commands.map((item) => "• !" + item.name + " — " + String(item.desc || "WhatsApp feature").replace(/\s+/g, " ").trim());
+    const pages = [];
+    let page = "";
+    for (const line of lines) {
+      if ((page + "\n" + line).length > 3400) { pages.push(page); page = ""; }
+      page += (page ? "\n" : "") + line;
+    }
+    if (page) pages.push(page);
+    await say(chatId, "ACTIVE WHATSAPP COMMANDS · " + commands.length + "\nRun any command here with /wa <command> [arguments].\n\n" + pages[0]);
+    for (let i = 1; i < pages.length; i++) await say(chatId, "COMMANDS · " + (i + 1) + "/" + pages.length + "\n" + pages[i]);
+  }
+
   async function processText(message) {
     const chat = message.chat;
     const user = message.from;
@@ -292,6 +354,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!text.startsWith("/") && now - previous < 700) return;
     lastAction.set(userKey, now);
 
+    if (text === "/commands" || text.startsWith("/commands ")) return listWhatsAppCommands(chatId, text.split(/\s+/).slice(1).join(" "));
+    if (text.startsWith("/wa ")) return runWhatsAppCommand(chatId, user.id, text.slice(4));
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
     if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
