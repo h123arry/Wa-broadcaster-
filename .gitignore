@@ -13,3 +13,9 @@ plugin_config.json
 
 # Never commit WhatsApp authentication credentials
 auth_session/
+
+# Private runtime state, automation history and generated data
+data/
+*.tmp
+__pycache__/
+*.py[cod]
