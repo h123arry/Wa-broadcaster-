@@ -420,7 +420,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     const chatId = chat.id;
-    if (!isOwner(user.id)) {
+    if (ownerIds.size > 0 && !isOwner(user.id)) {
       await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
       return;
     }
@@ -721,7 +721,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const data = query.data;
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
-    if (!isOwner(userId)) {
+    if (ownerIds.size > 0 && !isOwner(userId)) {
       await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
       return;
     }
