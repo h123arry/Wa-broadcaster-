@@ -12,7 +12,8 @@ export default {
       aliases: ["automation"],
       desc: "Create/list/delete workflows: !workflow add keyword | reply text",
       run: async ({ sock, jid, sender, sessionId }, args) => {
-        const [action, ...rest] = String(args || "").trim().split(/\s+/);\n        const ctxSessionId = sessionId || "default";
+        const [action, ...rest] = String(args || "").trim().split(/\s+/);
+        const ctxSessionId = sessionId || "default";
         const state = await readExpansionState();
         state.workflows ||= [];
         if (action === "list" || !action) {
