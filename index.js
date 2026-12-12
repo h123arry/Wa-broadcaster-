@@ -203,6 +203,9 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
           quotedText,
           fromMe: Boolean(msg.key.fromMe),
           sessionId,
+          engine,
+          sessions,
+          session: sessions.get(sessionId) || null,
         };
 
         const prefix = engine.config.prefix || "!";
