@@ -107,13 +107,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       catch { groupCount = "unavailable"; }
     }
     await say(chatId,
-      "╭━━ WA BROADCASTER ━━╮\\n" +
-      "       LIVE DASHBOARD\\n" +
-      "╰━━━━━━━━━━━━━━━━━━╯\\n\\n" +
-      `Your session: ${ownOnline ? "🟢 ONLINE" : "🔴 OFFLINE"}\\n` +
-      `Connected sessions: ${online}\\nOffline sessions: ${offline}\\n` +
-      `Your groups: ${groupCount}\\n` +
-      `Active WhatsApp commands: ${engine.uniqueCommands().length}\\n\\n` +
+      "╭━━ WA BROADCASTER ━━╮\n" +
+      "       LIVE DASHBOARD\n" +
+      "╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+      `Your session: ${ownOnline ? "🟢 ONLINE" : "🔴 OFFLINE"}\n` +
+      `Connected sessions: ${online}\nOffline sessions: ${offline}\n` +
+      `Your groups: ${groupCount}\n` +
+      `Active WhatsApp commands: ${engine.uniqueCommands().length}\n\n` +
       "Use the buttons below to manage your own linked account.",
       { reply_markup: menuKeyboard() }
     );
