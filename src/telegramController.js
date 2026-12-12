@@ -104,6 +104,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
         [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
+        [{ text: "📥 Inbox ON", callback_data: "inbox_on" }, { text: "📴 Inbox OFF", callback_data: "inbox_off" }],
         [{ text: "🔗 Link vault", callback_data: "vault" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
         [{ text: "🧠 Expansion tools", callback_data: "expansion" }],
         [{ text: "❔ Help", callback_data: "help" }],
@@ -156,7 +157,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "ccancel", description: "Cancel a scheduled campaign" },
       { command: "statuspost", description: "Publish a WhatsApp status update" },
       { command: "groupstatus", description: "Publish a status to a selected group" },
-      { command: "message", description: "Send a private WhatsApp message" },
+      { command: "message", description: "Send a private WhatsApp message" },\n      { command: "inbox", description: "Toggle private-message forwarding" },
       { command: "inbox", description: "Toggle private-message forwarding" },
       { command: "jobs", description: "View active promotion jobs" },
       { command: "cstatus", description: "View campaign progress and report" },
@@ -602,7 +603,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const token = String(++replySequence);
     replyTargets.set(token, { userId: match[1], sessionId, jid });
     await say(Number(match[1]), "WHATSAPP INBOX\nFrom: +" + sender + "\nSection: " + sectionLabel(sessionId, match[1]) + "\n\n" + String(body).slice(0, 2500), {
-      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + token }, { text: "📇 Save contact", callback_data: "savecontact:" + token }]] },
+      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + token }, { text: "💬 Open chat", callback_data: "chat:" + token }], [{ text: "📇 Save contact", callback_data: "savecontact:" + token }]] },
     }).catch((error) => console.error("[TELEGRAM INBOX]", error?.message || error));
   }
 
@@ -663,6 +664,21 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return runWhatsAppCommand(chatId, userId, "admins " + groupJid);
     }
     if (data === "noop") return;
+    if (data.startsWith("chat:")) {
+      const token = data.slice(5);
+      const target = replyTargets.get(token);
+      if (!target || target.userId !== String(userId)) return say(chatId, "This conversation action expired.");
+      pending.set(String(userId), { type: "dm_content", sessionId: target.sessionId, jid: target.jid, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Conversation opened with " + target.jid + ". Send a message when ready.");
+    }
+    if (data === "inbox_on") {
+      inboxEnabled.add(String(userId));
+      return say(chatId, "Private WhatsApp inbox forwarding is ON. Only one-to-one messages are forwarded.");
+    }
+    if (data === "inbox_off") {
+      inboxEnabled.delete(String(userId));
+      return say(chatId, "Private WhatsApp inbox forwarding is OFF.");
+    }
     if (data.startsWith("reply:")) {
       const token = data.slice(6);
       const target = replyTargets.get(token);
