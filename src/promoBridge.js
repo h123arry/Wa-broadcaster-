@@ -10,10 +10,10 @@ let scheduleWriteQueue = Promise.resolve();
 let scheduleWriteSequence = 0;
 
 async function persistScheduledCampaigns() {
-  const rows = [...scheduledCampaigns.values()]
-    .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
-    .map(({ timer, ...item }) => item);
   const write = async () => {
+    const rows = [...scheduledCampaigns.values()]
+      .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
+      .map(({ timer, ...item }) => item);
     await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
     const temp = `${SCHEDULE_FILE}.${process.pid}.${++scheduleWriteSequence}.tmp`;
     try {
