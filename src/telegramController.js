@@ -157,7 +157,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "ccancel", description: "Cancel a scheduled campaign" },
       { command: "statuspost", description: "Publish a WhatsApp status update" },
       { command: "groupstatus", description: "Publish a status to a selected group" },
-      { command: "message", description: "Send a private WhatsApp message" },\n      { command: "inbox", description: "Toggle private-message forwarding" },
+      { command: "message", description: "Send a private WhatsApp message" },
       { command: "inbox", description: "Toggle private-message forwarding" },
       { command: "jobs", description: "View active promotion jobs" },
       { command: "cstatus", description: "View campaign progress and report" },
