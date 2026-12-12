@@ -1,8 +1,60 @@
+import { generateWAMessageFromContent, prepareWAMessageMedia } from "@whiskeysockets/baileys";
 import fs from "node:fs/promises";
 import path from "node:path";
 
 const campaigns = new Map();
+const scheduledCampaigns = new Map();
 const welcomeConfigs = new Map();
+const SCHEDULE_FILE = path.resolve(process.env.WA_SCHEDULE_FILE || "./data/scheduled-campaigns.json");
+
+async function persistScheduledCampaigns() {
+  const rows = [...scheduledCampaigns.values()]
+    .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
+    .map(({ timer, ...item }) => item);
+  await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
+  const temp = SCHEDULE_FILE + ".tmp";
+  await fs.writeFile(temp, JSON.stringify(rows, null, 2), { encoding: "utf8", mode: 0o600 });
+  await fs.rename(temp, SCHEDULE_FILE);
+}
+
+function armScheduledCampaign(item, createOrGetSession) {
+  const delay = Math.max(0, Date.parse(item.scheduledFor) - Date.now());
+  item.timer = setTimeout(async () => {
+    item.status = "starting";
+    await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+    try {
+      await handlePromoRoute("/campaign/start", item.payload, { sessionId: item.sessionId, createOrGetSession });
+      item.status = "started";
+    } catch (error) {
+      item.status = "failed";
+      item.error = String(error?.message || error).slice(0, 300);
+    }
+    item.completedAt = new Date().toISOString();
+    await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+  }, delay);
+  item.timer.unref?.();
+}
+
+export async function restoreScheduledCampaigns(createOrGetSession) {
+  let rows = [];
+  try {
+    rows = JSON.parse(await fs.readFile(SCHEDULE_FILE, "utf8"));
+  } catch (error) {
+    if (error?.code !== "ENOENT") {
+      console.error("[SCHEDULE RESTORE]", error?.message || error);
+      return;
+    }
+  }
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row?.scheduleId || !row?.sessionId || !row.payload?.targets?.length) continue;
+    const item = { ...row, timer: null };
+    if (item.status === "scheduled") armScheduledCampaign(item, createOrGetSession);
+    else if (item.status === "starting") item.status = "needs_review";
+    else continue;
+    scheduledCampaigns.set(item.scheduleId, item);
+  }
+  await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+}
 
 function applySpintax(text) {
   let out = String(text || "");
@@ -18,6 +70,15 @@ function applySpintax(text) {
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+function classifyDeliveryError(error) {
+  const message = String(error?.message || error || "").toLowerCase();
+  if (/rate.?limit|429|too many|throttl/.test(message)) return "rate_limited";
+  if (/not.?participant|forbidden|not authorized|permission|admin/.test(message)) return "permission";
+  if (/invalid.*(jid|number|recipient)|jid.*invalid|not found|does not exist/.test(message)) return "invalid_recipient";
+  if (/timeout|timed out|network|socket|connection|econn|enotfound/.test(message)) return "connection";
+  return "other";
 }
 
 export function attachPromoWelcome(sock, sessionId) {
@@ -69,6 +130,51 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     return { ok: true, sessionId, count: groups.length, groups };
   }
 
+  if (reqUrl === "/campaign/schedule") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((v) => String(v).trim()).filter(Boolean))];
+    const template = String(payload.text || "").trim();
+    const delayMs = Number(payload.scheduleInMs);
+    if (!targets.length || targets.length > 200 || !template) throw new Error("Schedule requires a message and 1–200 explicit recipients.");
+    if (!Number.isFinite(delayMs) || delayMs < 60000 || delayMs > 30 * 24 * 60 * 60 * 1000) throw new Error("Schedule time must be between 1 minute and 30 days from now.");
+    if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
+    const scheduleId = "scheduled_" + sessionId + "_" + Date.now();
+    const scheduled = {
+      scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets,
+      scheduledFor: new Date(Date.now() + delayMs).toISOString(), createdAt: new Date().toISOString(),
+      payload: { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs }, timer: null,
+    };
+    scheduledCampaigns.set(scheduleId, scheduled);
+    armScheduledCampaign(scheduled, createOrGetSession);
+    await persistScheduledCampaigns();
+    return { ok: true, scheduleId, status: scheduled.status, total: targets.length, scheduledFor: scheduled.scheduledFor };
+  }
+
+  if (reqUrl === "/campaign/scheduled") {
+    return { ok: true, schedules: [...scheduledCampaigns.values()].filter((item) => item.sessionId === sessionId).map(({ timer, ...item }) => item) };
+  }
+
+  if (reqUrl === "/campaign/cancel-schedule") {
+    const scheduleId = String(payload.scheduleId || "");
+    const scheduled = scheduledCampaigns.get(scheduleId);
+    if (!scheduled || scheduled.sessionId !== sessionId) throw new Error("Scheduled campaign not found for this session.");
+    if (scheduled.status !== "scheduled") throw new Error("This scheduled campaign has already started or finished.");
+    clearTimeout(scheduled.timer);
+    scheduled.status = "cancelled";
+    await persistScheduledCampaigns();
+    return { ok: true, scheduleId, status: scheduled.status };
+  }
+
+  if (reqUrl === "/campaign/retry") {
+    const previous = campaigns.get(sessionId);
+    if (!previous?.errors?.length) throw new Error("There are no failed recipients to retry.");
+    if (["running", "paused"].includes(previous.status)) throw new Error("Pause or finish the current campaign before retrying failures.");
+    const targets = [...new Set(previous.errors.map((item) => item.jid).filter(Boolean))];
+    if (!targets.length) throw new Error("No retryable recipient IDs were recorded.");
+    return handlePromoRoute("/campaign/start", { targets, text: previous.template, minDelayMs: previous.minDelay, maxDelayMs: previous.maxDelay }, { sessionId, createOrGetSession });
+  }
+
   if (reqUrl === "/campaign/start") {
     const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
@@ -102,6 +208,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       minDelay,
       maxDelay,
       errors: [],
+      errorSummary: { rate_limited: 0, permission: 0, invalid_recipient: 0, connection: 0, other: 0 },
+      rateLimitStreak: 0,
       startedAt: new Date().toISOString(),
       completedAt: null,
     };
@@ -122,7 +230,16 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           state.sent++;
         } catch (err) {
           state.failed++;
-          state.errors.push({ jid, error: err?.message || String(err) });
+          const category = classifyDeliveryError(err);
+          state.errorSummary[category]++;
+          state.errors.push({ jid, category, error: err?.message || String(err) });
+          if (category === "rate_limited") {
+            state.rateLimitStreak++;
+            await sleep(Math.min(60000, 15000 * state.rateLimitStreak));
+            if (state.rateLimitStreak >= 3) { state.status = "rate_limited"; break; }
+          } else {
+            state.rateLimitStreak = 0;
+          }
         }
         if (state.index < state.targets.length && state.status === "running") {
           const wait = Math.floor(Math.random() * (state.maxDelay - state.minDelay + 1)) + state.minDelay;
@@ -130,7 +247,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         }
       }
       if (state.status === "running") state.status = "completed";
-      if (["completed", "stopped"].includes(state.status)) state.completedAt = new Date().toISOString();
+      if (["completed", "stopped", "rate_limited"].includes(state.status)) state.completedAt = new Date().toISOString();
     })();
 
     return { ok: true, sessionId, status: "running", total: targets.length };
@@ -152,7 +269,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       successRate: st.sent + st.failed ? Math.round((st.sent / (st.sent + st.failed)) * 100) : 0,
       startedAt: st.startedAt,
       completedAt: st.completedAt,
-      recentErrors: st.errors.slice(-5),
+      errorSummary: st.errorSummary || {},
+      recentErrors: st.errors.slice(-10),
+      retryAvailable: st.errors.length > 0 && !["running", "paused"].includes(st.status),
     };
   }
 
@@ -230,32 +349,110 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     throw new Error(`Unknown group action: ${action}`);
   }
 
+
+  if (reqUrl === "/status/publish") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const text = String(payload.text || "").trim();
+    const media = String(payload.mediaBase64 || "");
+    const mediaType = String(payload.mediaType || "image");
+    if (!text && !media) throw new Error("Status needs text or an image/video.");
+    if (text.length > 7000) throw new Error("Status text is too long.");
+    const content = media
+      ? { [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"), caption: text }
+      : { text };
+    const result = await entry.sock.sendMessage("status@broadcast", content, { broadcast: true });
+    return { ok: true, sessionId, published: true, messageId: result?.key?.id || null, type: media ? mediaType : "text" };
+  }
+
+  if (reqUrl === "/group/status") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const groupJid = String(payload.groupJid || "");
+    if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) throw new Error("Select a valid group JID.");
+    const groups = await entry.sock.groupFetchAllParticipating();
+    if (!groups?.[groupJid]) throw new Error("That group is not part of this WhatsApp session.");
+    const text = String(payload.text || "").trim();
+    const media = String(payload.mediaBase64 || "");
+    const mediaType = String(payload.mediaType || "image");
+    if (!text && !media) throw new Error("Group status needs text or an image/video.");
+    const statusSourceType = media ? (mediaType === "video" ? "VIDEO" : "IMAGE") : "TEXT";
+    const contextInfo = {
+      isGroupStatus: true,
+      statusSourceType,
+      statusAttributions: [{ type: 10 }],
+    };
+    let groupMessage;
+    if (media) {
+      const mediaInput = mediaType === "video"
+        ? { video: Buffer.from(media, "base64"), caption: text, mimetype: "video/mp4" }
+        : { image: Buffer.from(media, "base64"), caption: text, mimetype: "image/jpeg" };
+      const prepared = await prepareWAMessageMedia(mediaInput, { upload: entry.sock.waUploadToServer });
+      const mediaKey = mediaType === "video" ? "videoMessage" : "imageMessage";
+      if (!prepared?.[mediaKey]) throw new Error("WhatsApp could not prepare this media for a group status.");
+      prepared[mediaKey].contextInfo = contextInfo;
+      groupMessage = { groupStatusMessageV2: { message: prepared } };
+    } else {
+      groupMessage = {
+        groupStatusMessageV2: {
+          message: {
+            extendedTextMessage: { text, contextInfo },
+          },
+        },
+      };
+    }
+    const authorJid = String(entry.sock.user?.id || "").split(":")[0];
+    const generated = generateWAMessageFromContent(groupJid, groupMessage, { userJid: authorJid });
+    await entry.sock.relayMessage(groupJid, generated.message, { messageId: generated.key.id });
+    const result = generated;
+    return { ok: true, sessionId, groupJid, published: true, messageId: result?.key?.id || null };
+  }
+
+  if (reqUrl === "/message/send") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const jid = String(payload.jid || "").trim();
+    const text = String(payload.text || "").trim();
+    if (!/^\d{7,16}@s\.whatsapp\.net$/.test(jid)) throw new Error("Enter a valid individual WhatsApp number, not a group JID.");
+    if (!text || text.length > 4000) throw new Error("Message must contain 1–4,000 characters.");
+    const result = await entry.sock.sendMessage(jid, { text });
+    return { ok: true, sessionId, jid, messageId: result?.key?.id || null, sent: true };
+  }
+
+  if (reqUrl === "/groups/all") {
+    const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+    if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    const map = await entry.sock.groupFetchAllParticipating();
+    const groups = Object.values(map || {}).map((g) => ({ id: g.id, subject: g.subject || "", size: g.participants?.length || 0, announce: Boolean(g.announce), restrict: Boolean(g.restrict) }));
+    return { ok: true, sessionId, total: groups.length, groups };
+  }
+
   return null;
 }
 
 // === LIVE-EDITING JOIN QUEUE, GCAST ALL & GSTATUS ALL ===
 const liveJobs = new Map();
 
-async function deliverGroupStatus(sock, groupJid, { text, imageUrl, caption }) {
-  if (imageUrl) {
-    try {
-      return await sock.sendMessage(groupJid, {
-        groupStatusMessage: { image: { url: imageUrl }, caption: caption || text || "" },
-      });
-    } catch {
-      return await sock.sendMessage(groupJid, {
-        image: { url: imageUrl },
-        caption: caption || text || "",
-      });
-    }
+async function deliverGroupStatus(sock, groupJid, { text, media, mediaType, caption }) {
+  const statusSourceType = media ? (mediaType === "video" ? "VIDEO" : "IMAGE") : "TEXT";
+  const contextInfo = { isGroupStatus: true, statusSourceType, statusAttributions: [{ type: 10 }] };
+  let prepared;
+  if (media) {
+    const mediaInput = mediaType === "video"
+      ? { video: Buffer.from(media, "base64"), caption: caption || text || "", mimetype: "video/mp4" }
+      : { image: Buffer.from(media, "base64"), caption: caption || text || "", mimetype: "image/jpeg" };
+    prepared = await prepareWAMessageMedia(mediaInput, { upload: sock.waUploadToServer });
+    const key = mediaType === "video" ? "videoMessage" : "imageMessage";
+    if (!prepared?.[key]) throw new Error("WhatsApp could not prepare group-status media.");
+    prepared[key].contextInfo = contextInfo;
+  } else {
+    prepared = { extendedTextMessage: { text: text || "", contextInfo } };
   }
-  try {
-    return await sock.sendMessage(groupJid, {
-      groupStatusMessage: { text: text || "" },
-    });
-  } catch {
-    return await sock.sendMessage(groupJid, { text: text || "" });
-  }
+  // Group Status V2 is relayed as a story payload. Never downgrade to a normal
+  // group message if this protocol operation fails.
+  const authorJid = String(sock.user?.id || "").split(":")[0];
+  const generated = generateWAMessageFromContent(groupJid, { groupStatusMessageV2: { message: prepared } }, { userJid: authorJid });
+  return sock.relayMessage(groupJid, generated.message, { messageId: generated.key.id });
 }
 
 export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, createOrGetSession }) {
@@ -324,10 +521,13 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
 
     const mode = String(payload.mode || "gcast").toLowerCase(); // "gcast" or "gstatus"
+    if (!["gcast", "gstatus"].includes(mode)) throw new Error("Mode must be gcast or gstatus.");
     const text = String(payload.text || "");
     const imageUrl = String(payload.imageUrl || "").trim();
+    const media = String(payload.mediaBase64 || "");
+    const mediaType = String(payload.mediaType || "image");
     const caption = String(payload.caption || "");
-    const delayMs = Math.max(1500, Number(payload.delayMs || 2500));
+    const delayMs = Math.max(4000, Number(payload.delayMs || 5000));
 
     let targets = Array.isArray(payload.targets) ? payload.targets.filter(Boolean) : [];
     const groupNames = new Map();
@@ -336,8 +536,12 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
       groupNames.set(g.id, g.subject || g.id);
     }
     if (!targets.length) {
-      targets = Object.keys(allGroups || {});
+      throw new Error("Choose the exact group targets first. Automatic all-groups targeting is disabled.");
     }
+    if (targets.length > 100 || targets.some((jid) => !String(jid).endsWith("@g.us") || !groupNames.has(jid))) {
+      throw new Error("Targets must be up to 100 group JIDs belonging to this connected account.");
+    }
+    if (!text && !media && !imageUrl) throw new Error("Provide text or media before starting the job.");
 
     const jobId = `${mode}_${sessionId}_${Date.now()}`;
     const job = {
@@ -366,7 +570,12 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
           const spunText = applySpintax(text);
           const spunCaption = applySpintax(caption || text);
           if (mode === "gstatus") {
-            await deliverGroupStatus(entry.sock, jid, { text: spunText, imageUrl, caption: spunCaption });
+            await deliverGroupStatus(entry.sock, jid, { text: spunText, media, mediaType, caption: spunCaption });
+          } else if (media) {
+            await entry.sock.sendMessage(jid, {
+              [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"),
+              caption: spunCaption,
+            });
           } else if (imageUrl) {
             await entry.sock.sendMessage(jid, {
               image: { url: imageUrl },

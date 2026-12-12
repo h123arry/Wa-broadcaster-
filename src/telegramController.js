@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { addVaultLinks, listVaultLinks } from "./linkVault.js";
 
 const API = "https://api.telegram.org";
 const MAX_JOIN_BATCH = 200;
@@ -18,6 +19,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       .filter(Boolean)
   );
   const pending = new Map();
+  const joinJobs = new Map();
+  const activeSections = new Map();
+  const campaignSettings = new Map();
+  const inboxEnabled = new Set();
+  const replyTargets = new Map();
+  let replySequence = 0;
   const lastAction = new Map();
   let offset = 0;
   let stopped = false;
@@ -37,7 +44,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
   function sessionIdFor(userId) {
-    return `tg_${String(userId).replace(/[^0-9]/g, "")}`;
+    const owner = String(userId).replace(/[^0-9]/g, "");
+    const section = activeSections.get(owner) || "main";
+    return section === "main" ? `tg_${owner}` : `tg_${owner}_${section}`;
+  }
+
+  function ownedSessions(userId) {
+    const prefix = `tg_${String(userId).replace(/[^0-9]/g, "")}`;
+    return [...sessions.values()].filter((entry) => entry.id === prefix || entry.id.startsWith(prefix + "_"));
+  }
+
+  function sectionLabel(sessionId, userId) {
+    const prefix = `tg_${String(userId).replace(/[^0-9]/g, "")}`;
+    return sessionId === prefix ? "main" : sessionId.slice(prefix.length + 1);
   }
 
   function isOwner(userId) {
@@ -53,12 +72,38 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     });
   }
 
+  async function getTelegramMedia(message) {
+    let fileId = "";
+    let mediaType = "";
+    if (Array.isArray(message.photo) && message.photo.length) {
+      fileId = message.photo[message.photo.length - 1].file_id;
+      mediaType = "image";
+    } else if (message.video?.file_id) {
+      fileId = message.video.file_id;
+      mediaType = "video";
+    } else if (message.document?.file_id && /^(image|video)\//i.test(message.document.mime_type || "")) {
+      fileId = message.document.file_id;
+      mediaType = String(message.document.mime_type).startsWith("video/") ? "video" : "image";
+    }
+    if (!fileId) return null;
+    const file = await api("getFile", { file_id: fileId });
+    if (!file?.file_path) throw new Error("Telegram did not return a media file path.");
+    const response = await fetch(`${API}/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw new Error("Could not download the Telegram attachment.");
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (bytes.length > 15 * 1024 * 1024) throw new Error("Media is larger than the 15 MB controller limit.");
+    return { mediaBase64: bytes.toString("base64"), mediaType };
+  }
+
   function menuKeyboard() {
     return {
       inline_keyboard: [
+        [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "📡 Connection status", callback_data: "status" }],
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
-        [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
+        [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
+        [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
+        [{ text: "🔗 Link vault", callback_data: "vault" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
         [{ text: "❔ Help", callback_data: "help" }],
         [{ text: "🔒 Disconnect session", callback_data: "logout" }],
       ],
@@ -68,6 +113,70 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function showMenu(chatId) {
     await say(chatId,
       "WA BROADCASTER CONTROL CENTRE\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below.",
+      { reply_markup: menuKeyboard() }
+    );
+  }
+
+  // Telegram's bottom-left Menu button is populated through Bot API commands.
+  // Keep this list limited to commands that are actually implemented here.
+  async function registerTelegramMenu() {
+    const commands = [
+      { command: "start", description: "Open the control centre" },
+      { command: "dashboard", description: "Live sessions and system overview" },
+      { command: "sessions", description: "List your linked WhatsApp sessions" },
+      { command: "section", description: "Switch the active WhatsApp section" },
+      { command: "pair", description: "Pair your WhatsApp account" },
+      { command: "status", description: "Check your WhatsApp connection" },
+      { command: "groups", description: "Count and list your groups" },
+      { command: "join", description: "Join groups using invited links" },
+      { command: "link", description: "Save WhatsApp invite links to your vault" },
+      { command: "vault", description: "Browse your saved invite links" },
+      { command: "canceljoin", description: "Cancel your active group join job" },
+      { command: "campaign", description: "Prepare a confirmed recipient campaign" },
+      { command: "gcast", description: "Send a confirmed message to selected groups" },
+      { command: "delay", description: "Set campaign delivery delay" },
+      { command: "schedule", description: "Schedule a confirmed campaign" },
+      { command: "cscheduled", description: "List your scheduled campaigns" },
+      { command: "cretry", description: "Retry failed campaign recipients" },
+      { command: "ccancel", description: "Cancel a scheduled campaign" },
+      { command: "statuspost", description: "Publish a WhatsApp status update" },
+      { command: "groupstatus", description: "Publish a status to a selected group" },
+      { command: "message", description: "Send a private WhatsApp message" },
+      { command: "inbox", description: "Toggle private-message forwarding" },
+      { command: "jobs", description: "View active promotion jobs" },
+      { command: "cstatus", description: "View campaign progress and report" },
+      { command: "cpause", description: "Pause your active campaign" },
+      { command: "cresume", description: "Resume your paused campaign" },
+      { command: "cstop", description: "Stop your active campaign" },
+      { command: "help", description: "Show command help" }
+    ];
+    await api("setMyCommands", { commands, scope: { type: "all_private_chats" } });
+    await api("setChatMenuButton", { menu_button: { type: "commands" } });
+  }
+
+  async function handleDashboard(chatId, userId) {
+    const own = getSession(sessionIdFor(userId));
+    const all = [...sessions.values()];
+    const online = all.filter((entry) => entry.status === "connected" && Boolean(entry.sock?.user) &&
+      (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1)).length;
+    const offline = Math.max(0, all.length - online);
+    const ownOnline = Boolean(own?.status === "connected" && own.sock?.user &&
+      (own.sock.ws?.isOpen === true || own.sock.ws?.readyState === 1));
+    let groupCount = "—";
+    if (ownOnline) {
+      try { groupCount = Object.keys(await own.sock.groupFetchAllParticipating()).length; }
+      catch { groupCount = "unavailable"; }
+    }
+    await say(chatId,
+      "╭━━ WA BROADCASTER ━━╮\n" +
+      "       LIVE DASHBOARD\n" +
+      "╰━━━━━━━━━━━━━━━━━━╯\n\n" +
+      `Selected section: ${sectionLabel(sessionIdFor(userId), userId)}\n` +
+      `Your session: ${ownOnline ? "🟢 ONLINE" : "🔴 OFFLINE"}\n` +
+      `Connected sessions: ${online}\nOffline sessions: ${offline}\n` +
+      `Your groups: ${groupCount}\n` +
+      `Active WhatsApp commands: ${engine.uniqueCommands().length}\n\n` +
+      "Use the buttons below to manage your own linked account.",
       { reply_markup: menuKeyboard() }
     );
   }
@@ -83,6 +192,34 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     await say(chatId, "Send your WhatsApp number with country code, digits only. Example: 2348012345678\n\nYour pairing code will be sent only in this private Telegram chat. Never share it.");
   }
 
+  async function handleStatusPost(chatId, userId) {
+    const sid = sessionIdFor(userId);
+    if (!getSession(sid)?.sock?.user) return say(chatId, "Pair WhatsApp first. Your status will be published from the currently selected section.");
+    pending.set(String(userId), { type: "status_content", sessionId: sid, expires: Date.now() + 5 * 60_000 });
+    return say(chatId, "Send the status text, or attach one photo/video with an optional caption. I'll show a confirmation before publishing it to your WhatsApp Status.");
+  }
+
+  async function handleGroupStatus(chatId, userId) {
+    const sid = sessionIdFor(userId);
+    const entry = getSession(sid);
+    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first.");
+    try {
+      const groups = Object.values(await entry.sock.groupFetchAllParticipating());
+      const lines = groups.slice(0, 35).map((g) => `${g.subject || "Unnamed group"}\n${g.id} · ${g.participants?.length || 0} members`);
+      pending.set(String(userId), { type: "group_status_target", sessionId: sid, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Choose one group by sending its exact group ID (JID):\n\n" + (lines.join("\n\n") || "No groups found.") + (groups.length > 35 ? "\n\nShowing 35. Use /groups for the full list." : ""));
+    } catch (error) {
+      return say(chatId, "Could not load groups: " + String(error.message || error).slice(0, 250));
+    }
+  }
+
+  async function handleDirectMessage(chatId, userId) {
+    const sid = sessionIdFor(userId);
+    if (!getSession(sid)?.sock?.user) return say(chatId, "Pair WhatsApp first.");
+    pending.set(String(userId), { type: "dm_target", sessionId: sid, expires: Date.now() + 5 * 60_000 });
+    return say(chatId, "Send the recipient's phone number with country code, digits only. This sends one private message to the number you enter.");
+  }
+
   async function handleCampaign(chatId, userId) {
     const sid = sessionIdFor(userId);
     const entry = getSession(sid);
@@ -96,19 +233,22 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     );
   }
 
-  async function runCampaignRoute(route, chatId, userId, payload = {}) {
+  async function runCampaignRoute(route, chatId, userId, payload = {}, forcedSessionId = null) {
     if (typeof campaignRoute !== "function") {
       await say(chatId, "Campaign controls are temporarily unavailable.");
       return;
     }
     try {
       const result = await campaignRoute(route, payload, {
-        sessionId: sessionIdFor(userId),
+        sessionId: forcedSessionId || sessionIdFor(userId),
         createOrGetSession,
       });
-      if (route === "/campaign/status") {
+      if (route === "/campaign/scheduled") {
+        const rows = result.schedules || [];
+        await say(chatId, "SCHEDULED CAMPAIGNS\n\n" + (rows.map((item) => `${item.scheduleId} · ${item.status} · ${item.total} recipients · ${item.scheduledFor}`).join("\\n") || "No scheduled campaigns."), { reply_markup: menuKeyboard() });
+      } else if (route === "/campaign/status") {
         await say(chatId,
-          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%`,
+          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\\n") || "None"}`,
           { reply_markup: menuKeyboard() }
         );
       } else {
@@ -141,20 +281,122 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     const chatId = chat.id;
     const userKey = String(user.id);
-    const text = String(message.text || "").trim();
-    if (!text) return;
+    const text = String(message.text || message.caption || "").trim();
+    const media = await getTelegramMedia(message).catch((error) => { throw error; });
+    if (!text && !media) return;
 
     const now = Date.now();
     const previous = lastAction.get(userKey) || 0;
     if (!text.startsWith("/") && now - previous < 700) return;
     lastAction.set(userKey, now);
 
+    if (text === "/dashboard") return handleDashboard(chatId, user.id);
+    if (text === "/statuspost") return handleStatusPost(chatId, user.id);
+    if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
+    if (text === "/message") return handleDirectMessage(chatId, user.id);
+    if (text === "/inbox on") {
+      inboxEnabled.add(String(user.id));
+      return say(chatId, "Private WhatsApp inbox forwarding is ON. Only direct one-to-one incoming messages will be forwarded here. Group messages are excluded.");
+    }
+    if (text === "/inbox off") {
+      inboxEnabled.delete(String(user.id));
+      return say(chatId, "Private WhatsApp inbox forwarding is OFF.");
+    }
+    if (text === "/gcast") return handleCampaign(chatId, user.id);
+    if (text.startsWith("/schedule")) {
+      const minutes = Number(text.split(/\s+/)[1]);
+      if (!Number.isFinite(minutes) || minutes < 1 || minutes > 43200) return say(chatId, "Use /schedule <minutes>. Choose 1 minute to 30 days. Example: /schedule 30");
+      const sid = sessionIdFor(user.id);
+      if (!getSession(sid)?.sock?.user) return say(chatId, "Pair WhatsApp first.");
+      pending.set(userKey, { type: "schedule_campaign", sessionId: sid, scheduleInMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
+      return say(chatId, `Your campaign will be scheduled ${minutes} minute(s) from now. Now send explicit recipient JIDs separated by commas, then | and your message. Example: 2348012345678@s.whatsapp.net | Hello`);
+    }
+    if (text === "/cscheduled") return runCampaignRoute("/campaign/scheduled", chatId, user.id);
+    if (text === "/cretry") return runCampaignRoute("/campaign/retry", chatId, user.id);
+    if (text.startsWith("/ccancel")) {
+      const scheduleId = text.split(/\s+/)[1];
+      if (!scheduleId) return say(chatId, "Use /ccancel <schedule_id>. Find IDs with /cscheduled.");
+      return runCampaignRoute("/campaign/cancel-schedule", chatId, user.id, { scheduleId });
+    }
+    if (text === "/jobs") return runCampaignRoute("/campaign/status", chatId, user.id);
+    if (text.startsWith("/delay")) {
+      const parts = text.split(/\s+/);
+      const min = Number(parts[1]);
+      const max = Number(parts[2] || parts[1]);
+      if (!Number.isFinite(min) || !Number.isFinite(max) || min < 4 || max < min || max > 120) return say(chatId, "Use /delay <minimum-seconds> <maximum-seconds>. Minimum 4 seconds; maximum 120. Example: /delay 5 12");
+      campaignSettings.set(String(user.id), { minDelayMs: min * 1000, maxDelayMs: max * 1000 });
+      return say(chatId, `Campaign delay saved: ${min}–${max} seconds between recipients.`);
+    }
+    if (text === "/sessions") {
+      const own = ownedSessions(user.id);
+      const active = sessionIdFor(user.id);
+      const lines = own.map((entry) => `${entry.id === active ? "▶" : "•"} ${sectionLabel(entry.id, user.id)} · ${entry.status}`);
+      return say(chatId, "YOUR WHATSAPP SESSIONS\\n\\n" + (lines.join("\\n") || "No sessions created yet.") + "\\n\\nUse /section <name> to switch sections, then /pair to link that section.", { reply_markup: menuKeyboard() });
+    }
+    if (text.startsWith("/section")) {
+      const requested = text.split(/\\s+/)[1]?.toLowerCase();
+      if (!requested || !/^[a-z0-9_-]{2,20}$/.test(requested)) return say(chatId, "Choose a section name (2–20 letters, numbers, _ or -). Example: /section promo");
+      activeSections.set(userKey, requested);
+      const sid = sessionIdFor(user.id);
+      return say(chatId, `Active section changed to "${requested}".\\nSession: ${sid}\\nUse /pair to link a WhatsApp account to this section, or /status to inspect it.`, { reply_markup: menuKeyboard() });
+    }
+    if (text === "/vault") {
+      const links = await listVaultLinks(user.id);
+      const lines = links.slice(0, 40).map((item, i) => (i + 1) + ". " + item.url + " · " + item.status);
+      return say(chatId, "LINK VAULT · " + links.length + " saved\n\n" + (lines.join("\n") || "No saved links yet.") + (links.length > 40 ? "\n\nShowing first 40." : ""), { reply_markup: menuKeyboard() });
+    }
+    if (text === "/canceljoin" || text === "/canceljob") {
+      const job = joinJobs.get(userKey);
+      if (!job || job.status !== "running") return say(chatId, "You have no active join job.");
+      job.cancelled = true;
+      return say(chatId, "Cancellation requested for job " + job.id + ". It will stop after the current attempt.");
+    }
+    if (text === "/link") {
+      pending.set(userKey, { type: "vault_add", expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Send one or more WhatsApp invite links. They will be validated, deduplicated, and saved only to your private vault.");
+    }
+    const vaultTask = pending.get(userKey);
+    if (vaultTask && vaultTask.expires >= now && !text.startsWith("/")) {
+      if (vaultTask.type === "status_content") {
+        if (!text && !media) return say(chatId, "Send status text or attach a photo/video.");
+        pending.set(userKey, { type: "confirm_status", sessionId: vaultTask.sessionId, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "READY TO PUBLISH WHATSAPP STATUS\n\n" + (text || "[Media attachment]") + "\n\nPublish this to your normal WhatsApp Status?", { reply_markup: { inline_keyboard: [[{ text: "Publish status", callback_data: "confirm_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
+      }
+      if (vaultTask.type === "group_status_target") {
+        const groupJid = text.trim();
+        if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) return say(chatId, "That group ID doesn't look valid. Copy the exact group ID from the list.");
+        pending.set(userKey, { type: "group_status_content", sessionId: vaultTask.sessionId, groupJid, expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "Now send the group status text or attach one photo/video with an optional caption.");
+      }
+      if (vaultTask.type === "group_status_content") {
+        if (!text && !media) return say(chatId, "Send status text or attach a photo/video.");
+        pending.set(userKey, { type: "confirm_group_status", sessionId: vaultTask.sessionId, groupJid: vaultTask.groupJid, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "READY TO PUBLISH GROUP STATUS\nGroup: " + vaultTask.groupJid + "\n\n" + (text || "[Media attachment]") + "\n\nThis uses WhatsApp's group-status feature, not a normal group chat message. Confirm?", { reply_markup: { inline_keyboard: [[{ text: "Publish group status", callback_data: "confirm_group_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
+      }
+      if (vaultTask.type === "dm_target") {
+        const phone = text.replace(/\D/g, "");
+        if (!/^[1-9]\d{7,14}$/.test(phone)) return say(chatId, "Enter a valid phone number with country code, digits only.");
+        pending.set(userKey, { type: "dm_content", sessionId: vaultTask.sessionId, jid: phone + "@s.whatsapp.net", expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "Recipient: +" + phone + "\nNow send the message text.");
+      }
+      if (vaultTask.type === "dm_content") {
+        if (!text || text.length > 4000) return say(chatId, "Message must contain 1–4,000 characters.");
+        pending.set(userKey, { type: "confirm_dm", sessionId: vaultTask.sessionId, jid: vaultTask.jid, text, expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "PRIVATE MESSAGE PREVIEW\nTo: " + vaultTask.jid + "\n\n" + text + "\n\nSend this message?", { reply_markup: { inline_keyboard: [[{ text: "Send message", callback_data: "confirm_dm" }, { text: "Cancel", callback_data: "cancel" }]] } });
+      }
+    }
+    if (vaultTask?.type === "vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
+      pending.delete(userKey);
+      const result = await addVaultLinks(user.id, text.split(/\s+/).filter(Boolean));
+      return say(chatId, "Vault updated. Added: " + result.added + ". Duplicates skipped: " + result.duplicates + ". Rejected: " + result.rejected.length + ". Total saved: " + result.total + ".\nUse /vault to browse.", { reply_markup: menuKeyboard() });
+    }
+
     if (text === "/start" || text === "/menu") {
       await showMenu(chatId);
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/schedule <minutes> - schedule a confirmed campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
@@ -194,7 +436,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
 
-    if (task?.type === "campaign" && task.expires >= now && !text.startsWith("/")) {
+    if ((task?.type === "campaign" || task?.type === "schedule_campaign") && task.expires >= now && !text.startsWith("/")) {
       const splitAt = text.indexOf("|");
       if (splitAt < 0) {
         await say(chatId, "Use: recipient1,recipient2 | your message");
@@ -215,14 +457,16 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         return;
       }
       pending.set(userKey, {
-        type: "confirm_campaign",
+        type: task.type === "schedule_campaign" ? "confirm_schedule" : "confirm_campaign",
         sessionId: task.sessionId,
         targets,
         text: campaignText,
+        scheduleInMs: task.scheduleInMs,
         expires: Date.now() + 5 * 60_000,
       });
-      await say(chatId, `Ready to send your message to ${targets.length} explicitly listed recipient(s). Review your target list carefully.`, {
-        reply_markup: { inline_keyboard: [[{ text: "✅ Confirm campaign", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] },
+      const scheduled = task.type === "schedule_campaign";
+      await say(chatId, `Ready to ${scheduled ? "schedule" : "send"} your message to ${targets.length} explicitly listed recipient(s). Review the target list carefully.`, {
+        reply_markup: { inline_keyboard: [[{ text: scheduled ? "🕒 Confirm schedule" : "✅ Confirm campaign", callback_data: scheduled ? "confirm_schedule" : "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] },
       });
       return;
     }
@@ -240,7 +484,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
   async function notifyConnection(sessionId, status, details = {}) {
-    const match = String(sessionId).match(/^tg_(\d+)$/);
+    const match = String(sessionId).match(/^tg_(\d+)(?:_[a-zA-Z0-9_-]+)?$/);
     if (!match) return;
     const chatId = Number(match[1]);
     if (status === "connected") {
@@ -249,6 +493,22 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     } else {
       await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. If it says logged out, use /pair to create a fresh link.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     }
+  }
+
+  async function notifyIncomingMessage(sessionId, msg) {
+    const match = String(sessionId).match(/^tg_(\d+)(?:_[a-zA-Z0-9_-]+)?$/);
+    if (!match || !inboxEnabled.has(match[1])) return;
+    const jid = String(msg?.key?.remoteJid || "");
+    if (!jid.endsWith("@s.whatsapp.net") || msg?.key?.fromMe) return;
+    const raw = msg?.message || {};
+    const body = raw.conversation || raw.extendedTextMessage?.text || raw.imageMessage?.caption || raw.videoMessage?.caption ||
+      (raw.imageMessage ? "[Photo]" : raw.videoMessage ? "[Video]" : raw.audioMessage ? "[Audio]" : raw.documentMessage ? "[Document]" : "[Message]");
+    const sender = jid.split("@")[0];
+    const token = String(++replySequence);
+    replyTargets.set(token, { userId: match[1], sessionId, jid });
+    await say(Number(match[1]), "WHATSAPP INBOX\nFrom: +" + sender + "\nSection: " + sectionLabel(sessionId, match[1]) + "\n\n" + String(body).slice(0, 2500), {
+      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + token }]] },
+    }).catch((error) => console.error("[TELEGRAM INBOX]", error?.message || error));
   }
 
   async function handleStatus(chatId, userId) {
@@ -279,7 +539,22 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
 
+    if (data === "dashboard") return handleDashboard(chatId, userId);
+    if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
+    if (data === "vault") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/vault" });
     if (data === "pair") return handlePair(chatId, userId);
+    if (data === "statuspost") return handleStatusPost(chatId, userId);
+    if (data === "groupstatus") return handleGroupStatus(chatId, userId);
+    if (data === "message") return handleDirectMessage(chatId, userId);
+    if (data.startsWith("reply:")) {
+      const token = data.slice(6);
+      const target = replyTargets.get(token);
+      if (!target || target.userId !== String(userId)) return say(chatId, "This reply action expired. Use /message to start a new message.");
+      replyTargets.delete(token);
+      if (!getSession(target.sessionId)?.sock?.user) return say(chatId, "The WhatsApp section that received this message is offline.");
+      pending.set(String(userId), { type: "dm_content", sessionId: target.sessionId, jid: target.jid, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Replying to " + target.jid + " from section " + sectionLabel(target.sessionId, userId) + ". Send your message text.");
+    }
     if (data === "status") return handleStatus(chatId, userId);
     if (data === "groups") return handleGroups(chatId, userId);
     if (data === "join") return handleJoin(chatId, userId);
@@ -293,6 +568,39 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       pending.delete(String(userId));
       return say(chatId, "Cancelled.", { reply_markup: menuKeyboard() });
     }
+    if (["confirm_status", "confirm_group_status", "confirm_dm"].includes(data)) {
+      const task = pending.get(String(userId));
+      const expectedType = data === "confirm_status" ? "confirm_status" : data === "confirm_group_status" ? "confirm_group_status" : "confirm_dm";
+      if (!task || task.type !== expectedType || task.expires < Date.now()) return say(chatId, "This confirmation expired. Start the action again.");
+      pending.delete(String(userId));
+      const route = data === "confirm_status" ? "/status/publish" : data === "confirm_group_status" ? "/group/status" : "/message/send";
+      const payload = data === "confirm_dm"
+        ? { jid: task.jid, text: task.text }
+        : { text: task.text, mediaBase64: task.mediaBase64, mediaType: task.mediaType, ...(data === "confirm_group_status" ? { groupJid: task.groupJid } : {}) };
+      try {
+        const result = await campaignRoute(route, payload, { sessionId: task.sessionId, createOrGetSession });
+        return say(chatId, data === "confirm_status"
+          ? "WhatsApp Status published successfully. Message ID: " + (result.messageId || "accepted")
+          : data === "confirm_group_status"
+            ? "Group status published successfully. Message ID: " + (result.messageId || "accepted")
+            : "Message sent to " + task.jid + ". Message ID: " + (result.messageId || "accepted"), { reply_markup: menuKeyboard() });
+      } catch (error) {
+        return say(chatId, "Action failed: " + String(error.message || error).slice(0, 350), { reply_markup: menuKeyboard() });
+      }
+    }
+    if (data === "confirm_schedule") {
+      const task = pending.get(String(userId));
+      if (!task || task.type !== "confirm_schedule" || task.expires < Date.now()) return say(chatId, "This schedule confirmation expired. Start again with /schedule.");
+      pending.delete(String(userId));
+      const entry = getSession(task.sessionId);
+      if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
+      return runCampaignRoute("/campaign/schedule", chatId, userId, {
+        targets: task.targets,
+        text: task.text,
+        scheduleInMs: task.scheduleInMs,
+        ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
+      }, task.sessionId);
+    }
     if (data === "confirm_campaign") {
       const task = pending.get(String(userId));
       if (!task || task.type !== "confirm_campaign" || task.expires < Date.now()) return say(chatId, "This campaign confirmation expired. Start again with /campaign.");
@@ -302,9 +610,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return runCampaignRoute("/campaign/start", chatId, userId, {
         targets: task.targets,
         text: task.text,
-        minDelayMs: 4000,
-        maxDelayMs: 8000,
-      });
+        ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
+      }, task.sessionId);
     }
     if (data === "confirm_join") {
       const task = pending.get(String(userId));
@@ -312,24 +619,31 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       pending.delete(String(userId));
       const entry = getSession(task.sessionId);
       if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
-      await say(chatId, `Starting the join queue for ${task.links.length} invited group(s). I'll report each result.`);
-      let joined = 0;
-      let failed = 0;
-      for (let i = 0; i < task.links.length; i++) {
-        const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
-        if (!match) continue;
-        try {
-          await entry.sock.groupAcceptInvite(match[1]);
-          joined++;
-          await say(chatId, `Joined ${i + 1}/${task.links.length}`);
-        } catch (error) {
-          failed++;
-          await say(chatId, `Could not join link ${i + 1}: ${String(error.message || error).slice(0, 180)}`);
+      const job = { id: "join_" + userId + "_" + Date.now(), status: "running", cancelled: false, total: task.links.length, joined: 0, failed: 0, startedAt: Date.now() };
+      joinJobs.set(String(userId), job);
+      void (async () => {
+        for (let i = 0; i < task.links.length; i++) {
+          if (job.cancelled) break;
+          const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
+          if (!match) { job.failed++; continue; }
+          try {
+            await entry.sock.groupAcceptInvite(match[1]);
+            job.joined++;
+          } catch {
+            job.failed++;
+          }
+          if (i < task.links.length - 1 && !job.cancelled) await sleep(JOIN_DELAY_MS);
         }
-        if (i < task.links.length - 1) await sleep(JOIN_DELAY_MS);
-      }
-      return say(chatId, `Join queue finished. Joined: ${joined}. Failed: ${failed}. Total: ${task.links.length}.`, { reply_markup: menuKeyboard() });
-    }
+        job.status = job.cancelled ? "cancelled" : "completed";
+        const processed = job.joined + job.failed;
+        const seconds = ((Date.now() - job.startedAt) / 1000).toFixed(1);
+        await say(chatId, "JOIN JOB " + job.status.toUpperCase() + "\nJob: " + job.id + "\nProcessed: " + processed + "/" + job.total + "\nJoined: " + job.joined + "\nFailed: " + job.failed + "\nSuccess rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%\nTime: " + seconds + "s", { reply_markup: menuKeyboard() });
+      })().catch((error) => {
+        job.status = "failed";
+        console.error("[TELEGRAM JOIN JOB]", error?.message || error);
+        say(chatId, "Join job failed: " + String(error?.message || error).slice(0, 300));
+      });
+      return say(chatId, "Join job " + job.id + " started for " + job.total + " invited groups. Use /canceljoin to stop it.");    }
     if (data === "logout") {
       const sid = sessionIdFor(userId);
       const entry = getSession(sid);
@@ -400,6 +714,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   return {
     notifyConnection,
+    notifyIncomingMessage,
     stop: () => {
       if (stopped) return;
       stopped = true;

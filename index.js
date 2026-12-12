@@ -1,4 +1,4 @@
-import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute } from "./src/promoBridge.js";
+import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns } from "./src/promoBridge.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import fs from "node:fs/promises";
@@ -165,6 +165,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
         const msg = messages?.[0];
         if (!msg?.message || msg.key?.fromMe) return;
         const jid = msg.key.remoteJid;
+        telegramController?.notifyIncomingMessage?.(sessionId, msg);
         const text =
           msg.message.conversation ||
           msg.message.extendedTextMessage?.text ||
@@ -295,7 +296,7 @@ async function restoreSavedTelegramSessions() {
   }
 
   for (const item of entries) {
-    if (!item.isDirectory() || !/^tg_\d+$/.test(item.name)) continue;
+    if (!item.isDirectory() || !/^tg_\d+(?:_[a-zA-Z0-9_-]{2,20})?$/.test(item.name)) continue;
     const authDir = path.join(SESSIONS_ROOT, item.name);
     try {
       await fs.access(path.join(authDir, "creds.json"));
@@ -556,6 +557,7 @@ const httpServer = http.createServer((req, res) => {
 });
 const server = httpServer;
 await restoreSavedTelegramSessions();
+await restoreScheduledCampaigns(createOrGetSession);
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
