@@ -1,5 +1,5 @@
 function normalizeJid(value) {
-  return String(value || "").replace(/:\\d+@/, "@");
+  return String(value || "").replace(/:\d+@/, "@");
 }
 
 function isGroupAdmin(participant) {
