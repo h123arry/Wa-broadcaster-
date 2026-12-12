@@ -91,13 +91,19 @@ export class PluginEngine {
           run: cmd.run,
         };
 
-        for (const aliasOrName of [...new Set(names)]) {
-          if (this.commands.has(aliasOrName)) {
-            const existing = this.commands.get(aliasOrName);
-            console.warn(`[PLUGIN COLLISION] ${aliasOrName} from ${pluginId} ignored; already registered by ${existing.pluginId}.`);
+        if (this.commands.has(primary)) {
+          const existing = this.commands.get(primary);
+          console.warn(`[PLUGIN COLLISION] ${primary} from ${pluginId} ignored; already registered by ${existing.pluginId}.`);
+          continue;
+        }
+        this.commands.set(primary, entry);
+        for (const alias of [...new Set(names.slice(1))]) {
+          if (this.commands.has(alias)) {
+            const existing = this.commands.get(alias);
+            console.warn(`[PLUGIN ALIAS COLLISION] ${alias} from ${pluginId} ignored; already registered by ${existing.pluginId}.`);
             continue;
           }
-          this.commands.set(aliasOrName, entry);
+          this.commands.set(alias, entry);
         }
       }
 
