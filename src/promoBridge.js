@@ -106,6 +106,27 @@ export function attachPromoWelcome(sock, sessionId) {
   });
 }
 
+export function getCampaignSnapshot(sessionId) {
+  const st = campaigns.get(sessionId);
+  if (!st) return { sessionId, status: "idle", sent: 0, failed: 0, total: 0, remaining: 0, progressPercent: 0, successRate: 0, errorSummary: {} };
+  const processed = st.sent + st.failed;
+  return {
+    sessionId,
+    status: st.status,
+    sent: st.sent,
+    failed: st.failed,
+    total: st.total,
+    remaining: Math.max(0, st.total - st.index),
+    processed,
+    progressPercent: st.total ? Math.round((processed / st.total) * 100) : 0,
+    successRate: processed ? Math.round((st.sent / processed) * 100) : 0,
+    startedAt: st.startedAt,
+    completedAt: st.completedAt,
+    errorSummary: { ...(st.errorSummary || {}) },
+    recentErrors: (st.errors || []).slice(-5),
+  };
+}
+
 export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGetSession }) {
   if (reqUrl === "/groups/filter") {
     const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
