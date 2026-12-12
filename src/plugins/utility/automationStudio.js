@@ -11,8 +11,8 @@ export default {
       name: "workflow",
       aliases: ["automation"],
       desc: "Create/list/delete workflows: !workflow add keyword | reply text",
-      run: async ({ sock, jid, sender }, args) => {
-        const [action, ...rest] = String(args || "").trim().split(/\s+/);
+      run: async ({ sock, jid, sender, sessionId }, args) => {
+        const [action, ...rest] = String(args || "").trim().split(/\s+/);\n        const ctxSessionId = sessionId || "default";
         const state = await readExpansionState();
         state.workflows ||= [];
         if (action === "list" || !action) {
@@ -29,7 +29,7 @@ export default {
           const reply = clean(replyParts.join("|"), 500);
           if (!trigger || !reply) return sock.sendMessage(jid, { text: "Usage: !workflow add keyword | reply text" });
           if (state.workflows.some(w => w.owner === sender && w.keyword === trigger)) return sock.sendMessage(jid, { text: "A workflow for that keyword already exists." });
-          const row = { id: `wf_${Date.now().toString(36)}`, owner: sender, keyword: trigger, reply, enabled: true, createdAt: new Date().toISOString(), runs: 0 };
+          const row = { id: `wf_${Date.now().toString(36)}`, owner: sender, sessionId: ctxSessionId, keyword: trigger, reply, enabled: true, createdAt: new Date().toISOString(), runs: 0 };
           state.workflows.push(row);
           await writeExpansionState(state);
           await appendAudit({ actor: sender, action: "workflow_created", target: row.id });
@@ -52,10 +52,10 @@ export default {
     {
       id: "workflow-keyword-trigger",
       label: "Saved automation workflows",
-      test: async ({ fromMe, text, sender }) => {
+      test: async ({ fromMe, text, sessionId }) => {
         if (fromMe || !text) return false;
         const state = await readExpansionState();
-        return state.workflows.filter(w => w.enabled && w.owner === sender && text.toLowerCase().includes(w.keyword)).slice(0, 1);
+        return state.workflows.filter(w => w.enabled && (w.sessionId || "default") === (sessionId || "default") && text.toLowerCase().includes(w.keyword)).slice(0, 1);
       },
       run: async (ctx, matches) => {
         const state = await readExpansionState();
@@ -65,7 +65,7 @@ export default {
         row.lastRunAt = new Date().toISOString();
         await writeExpansionState(state);
         await ctx.sock.sendMessage(ctx.jid, { text: row.reply }, { quoted: ctx.msg });
-        await appendAudit({ actor: ctx.sender, action: "workflow_triggered", target: row.id });
+        await appendAudit({ actor: row.owner, action: "workflow_triggered", target: row.id });
       },
     },
   ],
