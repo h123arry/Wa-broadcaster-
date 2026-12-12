@@ -22,6 +22,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   const joinJobs = new Map();
   const activeSections = new Map();
   const campaignSettings = new Map();
+  const inboxEnabled = new Set();
   const lastAction = new Map();
   let offset = 0;
   let stopped = false;
@@ -137,6 +138,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "statuspost", description: "Publish a WhatsApp status update" },
       { command: "groupstatus", description: "Publish a status to a selected group" },
       { command: "message", description: "Send a private WhatsApp message" },
+      { command: "inbox", description: "Toggle private-message forwarding" },
       { command: "jobs", description: "View active promotion jobs" },
       { command: "cstatus", description: "View campaign progress and report" },
       { command: "cpause", description: "Pause your active campaign" },
@@ -287,6 +289,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
     if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
     if (text === "/message") return handleDirectMessage(chatId, user.id);
+    if (text === "/inbox on") {
+      inboxEnabled.add(String(user.id));
+      return say(chatId, "Private WhatsApp inbox forwarding is ON. Only direct one-to-one incoming messages will be forwarded here. Group messages are excluded.");
+    }
+    if (text === "/inbox off") {
+      inboxEnabled.delete(String(user.id));
+      return say(chatId, "Private WhatsApp inbox forwarding is OFF.");
+    }
     if (text === "/gcast") return handleCampaign(chatId, user.id);
     if (text.startsWith("/schedule")) {
       const minutes = Number(text.split(/\s+/)[1]);
@@ -376,7 +386,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/schedule <minutes> - schedule a confirmed campaign\n/cscheduled - list scheduled campaigns\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/schedule <minutes> - schedule a confirmed campaign\n/cscheduled - list scheduled campaigns\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
@@ -475,6 +485,20 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
   }
 
+  async function notifyIncomingMessage(sessionId, msg) {
+    const match = String(sessionId).match(/^tg_(\d+)(?:_[a-zA-Z0-9_-]+)?$/);
+    if (!match || !inboxEnabled.has(match[1])) return;
+    const jid = String(msg?.key?.remoteJid || "");
+    if (!jid.endsWith("@s.whatsapp.net") || msg?.key?.fromMe) return;
+    const raw = msg?.message || {};
+    const body = raw.conversation || raw.extendedTextMessage?.text || raw.imageMessage?.caption || raw.videoMessage?.caption ||
+      (raw.imageMessage ? "[Photo]" : raw.videoMessage ? "[Video]" : raw.audioMessage ? "[Audio]" : raw.documentMessage ? "[Document]" : "[Message]");
+    const sender = jid.split("@")[0];
+    await say(Number(match[1]), "WHATSAPP INBOX\nFrom: +" + sender + "\n\n" + String(body).slice(0, 2500), {
+      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + jid }]] },
+    }).catch((error) => console.error("[TELEGRAM INBOX]", error?.message || error));
+  }
+
   async function handleStatus(chatId, userId) {
     const entry = getSession(sessionIdFor(userId));
     if (!entry) return say(chatId, "No WhatsApp session yet. Choose Pair WhatsApp to get started.");
@@ -507,6 +531,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "statuspost") return handleStatusPost(chatId, userId);
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
     if (data === "message") return handleDirectMessage(chatId, userId);
+    if (data.startsWith("reply:")) {
+      const jid = data.slice(6);
+      if (!/^\d{7,16}@s\.whatsapp\.net$/.test(jid)) return say(chatId, "Invalid reply target.");
+      const sid = sessionIdFor(userId);
+      if (!getSession(sid)?.sock?.user) return say(chatId, "Your selected WhatsApp section is offline.");
+      pending.set(String(userId), { type: "dm_content", sessionId: sid, jid, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Replying to " + jid + ". Send your message text.");
+    }
     if (data === "status") return handleStatus(chatId, userId);
     if (data === "groups") return handleGroups(chatId, userId);
     if (data === "join") return handleJoin(chatId, userId);
@@ -666,6 +698,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   return {
     notifyConnection,
+    notifyIncomingMessage,
     stop: () => {
       if (stopped) return;
       stopped = true;
