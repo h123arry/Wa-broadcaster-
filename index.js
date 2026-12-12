@@ -228,7 +228,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
         }
 
         await engine.runAutoDetectors(ctx);
-      });;
+      });
 
       if (autoPromptCli && !sock.authState.creds.registered && !entry.pairingRequested && !entry.pairingInFlight) {
         entry.pairingRequested = true;
