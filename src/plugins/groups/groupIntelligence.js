@@ -22,7 +22,7 @@ export default {
     {
       id: "group-link-risk-alert",
       label: "Suspicious group link detector",
-      test: ({ isGroup, fromMe, text }) => Boolean(isGroup && !fromMe && text && LINK_RE.test(text)),
+      test: ({ isGroup, fromMe, text }) => Boolean(isGroup && !fromMe && text && LINK_RE.test(text) && !/chat\\.whatsapp\\.com\\//i.test(text)),
       run: async ({ sock, jid, sender, msg }) => {
         await sock.sendMessage(jid, { text: `🔎 Link review: a URL was shared by @${String(sender).split("@")[0]}. Group admins should verify it before members open it.`, mentions: [sender] }, { quoted: msg });
       },
@@ -30,10 +30,10 @@ export default {
     {
       id: "group-message-flood-alert",
       label: "Rapid message burst detector",
-      test: ({ isGroup, fromMe, sender }) => {
+      test: ({ isGroup, fromMe, sender, sessionId, jid }) => {
         if (!isGroup || fromMe || !sender) return false;
         const now = Date.now();
-        const key = `${sender}`;
+        const key = `${sessionId || "default"}:${jid}:${sender}`;
         const prior = (recent.get(key) || []).filter(t => now - t < FLOOD_WINDOW_MS);
         prior.push(now);
         recent.set(key, prior);
