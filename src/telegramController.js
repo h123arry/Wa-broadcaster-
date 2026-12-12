@@ -260,10 +260,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       });
       if (route === "/campaign/scheduled") {
         const rows = result.schedules || [];
-        await say(chatId, "SCHEDULED CAMPAIGNS\n\n" + (rows.map((item) => `${item.scheduleId} · ${item.status} · ${item.total} recipients · ${item.scheduledFor}`).join("\\n") || "No scheduled campaigns."), { reply_markup: menuKeyboard() });
+        await say(chatId, "SCHEDULED CAMPAIGNS\n\n" + (rows.map((item) => `${item.scheduleId} · ${item.status} · ${item.total} recipients · ${item.scheduledFor}`).join("\n") || "No scheduled campaigns."), { reply_markup: menuKeyboard() });
       } else if (route === "/campaign/status") {
         await say(chatId,
-          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\\n") || "None"}`,
+          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\n") || "None"}`,
           { reply_markup: menuKeyboard() }
         );
       } else {
@@ -419,14 +419,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const own = ownedSessions(user.id);
       const active = sessionIdFor(user.id);
       const lines = own.map((entry) => `${entry.id === active ? "▶" : "•"} ${sectionLabel(entry.id, user.id)} · ${entry.status}`);
-      return say(chatId, "YOUR WHATSAPP SESSIONS\\n\\n" + (lines.join("\\n") || "No sessions created yet.") + "\\n\\nUse /section <name> to switch sections, then /pair to link that section.", { reply_markup: menuKeyboard() });
+      return say(chatId, "YOUR WHATSAPP SESSIONS\n\n" + (lines.join("\n") || "No sessions created yet.") + "\n\nUse /section <name> to switch sections, then /pair to link that section.", { reply_markup: menuKeyboard() });
     }
     if (text.startsWith("/section")) {
-      const requested = text.split(/\\s+/)[1]?.toLowerCase();
+      const requested = text.split(/\s+/)[1]?.toLowerCase();
       if (!requested || !/^[a-z0-9_-]{2,20}$/.test(requested)) return say(chatId, "Choose a section name (2–20 letters, numbers, _ or -). Example: /section promo");
       activeSections.set(userKey, requested);
       const sid = sessionIdFor(user.id);
-      return say(chatId, `Active section changed to "${requested}".\\nSession: ${sid}\\nUse /pair to link a WhatsApp account to this section, or /status to inspect it.`, { reply_markup: menuKeyboard() });
+      return say(chatId, `Active section changed to "${requested}".\nSession: ${sid}\nUse /pair to link a WhatsApp account to this section, or /status to inspect it.`, { reply_markup: menuKeyboard() });
     }
     if (text === "/vault") {
       const links = await listVaultLinks(user.id);
@@ -622,7 +622,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         { text: (group.subject || "Unnamed group").slice(0, 32) + " · " + (group.participants?.length || 0), callback_data: "ginfo:" + group.id },
         { text: "Admins", callback_data: "gadmins:" + group.id },
       ]);
-      return say(chatId, "YOUR WHATSAPP GROUPS · " + groups.length + "\\nChoose a group to inspect it or view its admins. Showing up to 45 groups.", {
+      return say(chatId, "YOUR WHATSAPP GROUPS · " + groups.length + "\nChoose a group to inspect it or view its admins. Showing up to 45 groups.", {
         reply_markup: { inline_keyboard: rows.length ? rows : [[{ text: "No groups found", callback_data: "noop" }]] },
       });
     } catch (error) {
@@ -654,12 +654,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (data.startsWith("ginfo:")) {
       const groupJid = data.slice(6);
-      if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(groupJid)) return say(chatId, "Invalid group selection.");
+      if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) return say(chatId, "Invalid group selection.");
       return runWhatsAppCommand(chatId, userId, "ginfo " + groupJid);
     }
     if (data.startsWith("gadmins:")) {
       const groupJid = data.slice(8);
-      if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(groupJid)) return say(chatId, "Invalid group selection.");
+      if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) return say(chatId, "Invalid group selection.");
       return runWhatsAppCommand(chatId, userId, "admins " + groupJid);
     }
     if (data === "noop") return;
