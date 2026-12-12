@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { addVaultLinks, listVaultLinks } from "./linkVault.js";
+import { styleInlineKeyboard } from "./telegramPresentation.js";
 
 const API = "https://api.telegram.org";
 const MAX_JOIN_BATCH = 200;
@@ -128,6 +129,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       text: String(text).slice(0, 3900),
       disable_web_page_preview: true,
       ...extra,
+      ...(extra.reply_markup ? { reply_markup: styleInlineKeyboard(extra.reply_markup) } : {}),
     });
   }
 
