@@ -53,7 +53,7 @@ export default {
           `• Success rate: *${report.successRate}%*`,
           `• Started: ${report.startedAt || "not started"}`,
           ...Object.entries(report.errorSummary || {}).map(([k,v]) => `• ${k}: ${v}`),
-        ].join("\\n") });
+        ].join("\n") });
       },
     },
     {
