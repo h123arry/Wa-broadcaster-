@@ -20,6 +20,15 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+function classifyDeliveryError(error) {
+  const message = String(error?.message || error || "").toLowerCase();
+  if (/rate.?limit|429|too many|throttl/.test(message)) return "rate_limited";
+  if (/not.?participant|forbidden|not authorized|permission|admin/.test(message)) return "permission";
+  if (/invalid.*(jid|number|recipient)|jid.*invalid|not found|does not exist/.test(message)) return "invalid_recipient";
+  if (/timeout|timed out|network|socket|connection|econn|enotfound/.test(message)) return "connection";
+  return "other";
+}
+
 export function attachPromoWelcome(sock, sessionId) {
   if (!sock || sock.__promoWelcomeAttached) return;
   sock.__promoWelcomeAttached = true;
@@ -102,6 +111,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       minDelay,
       maxDelay,
       errors: [],
+      errorSummary: { rate_limited: 0, permission: 0, invalid_recipient: 0, connection: 0, other: 0 },
       startedAt: new Date().toISOString(),
       completedAt: null,
     };
@@ -122,7 +132,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           state.sent++;
         } catch (err) {
           state.failed++;
-          state.errors.push({ jid, error: err?.message || String(err) });
+          const category = classifyDeliveryError(err);
+          state.errorSummary[category]++;
+          state.errors.push({ jid, category, error: err?.message || String(err) });
         }
         if (state.index < state.targets.length && state.status === "running") {
           const wait = Math.floor(Math.random() * (state.maxDelay - state.minDelay + 1)) + state.minDelay;
@@ -152,7 +164,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       successRate: st.sent + st.failed ? Math.round((st.sent / (st.sent + st.failed)) * 100) : 0,
       startedAt: st.startedAt,
       completedAt: st.completedAt,
-      recentErrors: st.errors.slice(-5),
+      errorSummary: st.errorSummary || {},
+      recentErrors: st.errors.slice(-10),
     };
   }
 
