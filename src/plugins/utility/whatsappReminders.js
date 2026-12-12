@@ -1,3 +1,4 @@
+import { getWhatsAppSessions } from "../../reminderRuntime.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -53,7 +54,7 @@ async function deliverDue(sessions) {
 }
 
 const timer = setInterval(() => {
-  if (globalThis.__waReminderSessions) deliverDue(globalThis.__waReminderSessions).catch((e) => console.error("[WHATSAPP REMINDERS]", e?.message || e));
+  if (getWhatsAppSessions()) deliverDue(getWhatsAppSessions()).catch((e) => console.error("[WHATSAPP REMINDERS]", e?.message || e));
 }, 15000);
 timer.unref?.();
 
@@ -68,7 +69,6 @@ export default {
       desc: "Schedule a reminder: !remind 30 | Check the group update",
       run: async ({ sock, jid, sender, sessionId, sessions }, args) => {
         await load();
-        globalThis.__waReminderSessions = sessions;
         const raw = String(args || "").trim();
         const split = raw.indexOf("|");
         if (split < 0) return reply(sock, jid, "Usage: !remind <minutes> | reminder text. Example: !remind 30 | Check the group update");
@@ -87,7 +87,6 @@ export default {
       desc: "List your pending WhatsApp reminders",
       run: async ({ sock, jid, sender, sessionId, sessions }) => {
         await load();
-        globalThis.__waReminderSessions = sessions;
         const mine = rows.filter((row) => row.owner === ownerKey(sender, sessionId) && row.status === "pending").slice(0, 30);
         return reply(sock, jid, "⏰ YOUR REMINDERS\n\n" + (mine.map((row) => row.id + " · " + new Date(row.dueAt).toLocaleString() + "\n" + row.text).join("\n\n") || "No pending reminders."));
       },
