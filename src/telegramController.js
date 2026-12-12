@@ -672,9 +672,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       (raw.imageMessage ? "[Photo]" : raw.videoMessage ? "[Video]" : raw.audioMessage ? "[Audio]" : raw.documentMessage ? "[Document]" : "[Message]");
     const sender = jid.split("@")[0];
     const token = String(++replySequence);
-    replyTargets.set(token, { userId: match[1], sessionId, jid });
-    await say(Number(match[1]), "WHATSAPP INBOX\nFrom: +" + sender + "\nSection: " + sectionLabel(sessionId, match[1]) + "\n\n" + String(body).slice(0, 2500), {
-      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + token }, { text: "💬 Open chat", callback_data: "chat:" + token }], [{ text: "📇 Save contact", callback_data: "savecontact:" + token }]] },
+    replyTargets.set(token, { userId: match[1], sessionId, jid, messageKey: msg?.key || null, pushName: msg?.pushName || "" });
+    if (replyTargets.size > 500) replyTargets.delete(replyTargets.keys().next().value);
+    await say(Number(match[1]), "WHATSAPP INBOX\nFrom: " + (msg?.pushName ? msg.pushName + " · " : "") + "+" + sender + "\nSection: " + sectionLabel(sessionId, match[1]) + "\n\n" + String(body).slice(0, 2500), {
+      reply_markup: { inline_keyboard: [[{ text: "↩ Reply", callback_data: "reply:" + token }, { text: "💬 Open chat", callback_data: "chat:" + token }], [{ text: "✓ Mark read", callback_data: "read:" + token }, { text: "📇 Save contact", callback_data: "savecontact:" + token }]] },
     }).catch((error) => console.error("[TELEGRAM INBOX]", error?.message || error));
   }
 
@@ -716,6 +717,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "statuspost") return handleStatusPost(chatId, userId);
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
     if (data === "message") return handleDirectMessage(chatId, userId);
+    if (data.startsWith("read:")) {
+      const token = data.slice(5);
+      const target = replyTargets.get(token);
+      if (!target || target.userId !== String(userId) || !target.messageKey) return say(chatId, "This inbox message can no longer be marked read.");
+      const entry = getSession(target.sessionId);
+      if (!entry?.sock?.user) return say(chatId, "The WhatsApp session that received this message is offline.");
+      try {
+        await entry.sock.readMessages([target.messageKey]);
+        return say(chatId, "✓ Message marked as read in WhatsApp.");
+      } catch (error) {
+        return say(chatId, "Could not mark this message as read: " + String(error?.message || error).slice(0, 180));
+      }
+    }
     if (data.startsWith("savecontact:")) {
       const token = data.slice(12);
       const target = replyTargets.get(token);
