@@ -131,6 +131,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "campaign", description: "Prepare a confirmed recipient campaign" },
       { command: "gcast", description: "Send a confirmed message to selected groups" },
       { command: "delay", description: "Set campaign delivery delay" },
+      { command: "schedule", description: "Schedule a confirmed campaign" },
+      { command: "cscheduled", description: "List your scheduled campaigns" },
+      { command: "cretry", description: "Retry failed campaign recipients" },
       { command: "statuspost", description: "Publish a WhatsApp status update" },
       { command: "groupstatus", description: "Publish a status to a selected group" },
       { command: "message", description: "Send a private WhatsApp message" },
@@ -233,7 +236,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         sessionId: sessionIdFor(userId),
         createOrGetSession,
       });
-      if (route === "/campaign/status") {
+      if (route === "/campaign/scheduled") {
+        const rows = result.schedules || [];
+        await say(chatId, "SCHEDULED CAMPAIGNS\n\n" + (rows.map((item) => `${item.scheduleId} · ${item.status} · ${item.total} recipients · ${item.scheduledFor}`).join("\\n") || "No scheduled campaigns."), { reply_markup: menuKeyboard() });
+      } else if (route === "/campaign/status") {
         await say(chatId,
           `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\\n") || "None"}`,
           { reply_markup: menuKeyboard() }
@@ -282,6 +288,16 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
     if (text === "/message") return handleDirectMessage(chatId, user.id);
     if (text === "/gcast") return handleCampaign(chatId, user.id);
+    if (text.startsWith("/schedule")) {
+      const minutes = Number(text.split(/\s+/)[1]);
+      if (!Number.isFinite(minutes) || minutes < 1 || minutes > 43200) return say(chatId, "Use /schedule <minutes>. Choose 1 minute to 30 days. Example: /schedule 30");
+      const sid = sessionIdFor(user.id);
+      if (!getSession(sid)?.sock?.user) return say(chatId, "Pair WhatsApp first.");
+      pending.set(userKey, { type: "schedule_campaign", sessionId: sid, scheduleInMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
+      return say(chatId, `Your campaign will be scheduled ${minutes} minute(s) from now. Now send explicit recipient JIDs separated by commas, then | and your message. Example: 2348012345678@s.whatsapp.net | Hello`);
+    }
+    if (text === "/cscheduled") return runCampaignRoute("/campaign/scheduled", chatId, user.id);
+    if (text === "/cretry") return runCampaignRoute("/campaign/retry", chatId, user.id);
     if (text === "/jobs") return runCampaignRoute("/campaign/status", chatId, user.id);
     if (text.startsWith("/delay")) {
       const parts = text.split(/\s+/);
@@ -360,7 +376,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/schedule <minutes> - schedule a confirmed campaign\n/cscheduled - list scheduled campaigns\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
@@ -400,7 +416,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
 
-    if (task?.type === "campaign" && task.expires >= now && !text.startsWith("/")) {
+    if ((task?.type === "campaign" || task?.type === "schedule_campaign") && task.expires >= now && !text.startsWith("/")) {
       const splitAt = text.indexOf("|");
       if (splitAt < 0) {
         await say(chatId, "Use: recipient1,recipient2 | your message");
@@ -421,14 +437,16 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         return;
       }
       pending.set(userKey, {
-        type: "confirm_campaign",
+        type: task.type === "schedule_campaign" ? "confirm_schedule" : "confirm_campaign",
         sessionId: task.sessionId,
         targets,
         text: campaignText,
+        scheduleInMs: task.scheduleInMs,
         expires: Date.now() + 5 * 60_000,
       });
-      await say(chatId, `Ready to send your message to ${targets.length} explicitly listed recipient(s). Review your target list carefully.`, {
-        reply_markup: { inline_keyboard: [[{ text: "✅ Confirm campaign", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] },
+      const scheduled = task.type === "schedule_campaign";
+      await say(chatId, `Ready to ${scheduled ? "schedule" : "send"} your message to ${targets.length} explicitly listed recipient(s). Review the target list carefully.`, {
+        reply_markup: { inline_keyboard: [[{ text: scheduled ? "🕒 Confirm schedule" : "✅ Confirm campaign", callback_data: scheduled ? "confirm_schedule" : "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] },
       });
       return;
     }
@@ -521,6 +539,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       } catch (error) {
         return say(chatId, "Action failed: " + String(error.message || error).slice(0, 350), { reply_markup: menuKeyboard() });
       }
+    }
+    if (data === "confirm_schedule") {
+      const task = pending.get(String(userId));
+      if (!task || task.type !== "confirm_schedule" || task.expires < Date.now()) return say(chatId, "This schedule confirmation expired. Start again with /schedule.");
+      pending.delete(String(userId));
+      const entry = getSession(task.sessionId);
+      if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
+      return runCampaignRoute("/campaign/schedule", chatId, userId, {
+        targets: task.targets,
+        text: task.text,
+        scheduleInMs: task.scheduleInMs,
+        ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
+      });
     }
     if (data === "confirm_campaign") {
       const task = pending.get(String(userId));
