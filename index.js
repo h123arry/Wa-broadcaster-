@@ -1,4 +1,4 @@
-import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute } from "./src/promoBridge.js";
+import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns } from "./src/promoBridge.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import fs from "node:fs/promises";
@@ -556,6 +556,7 @@ const httpServer = http.createServer((req, res) => {
 });
 const server = httpServer;
 await restoreSavedTelegramSessions();
+await restoreScheduledCampaigns(createOrGetSession);
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
