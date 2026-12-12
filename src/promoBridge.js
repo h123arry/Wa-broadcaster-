@@ -1,20 +1,34 @@
 import { generateWAMessageFromContent, prepareWAMessageMedia } from "@whiskeysockets/baileys";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 
 const campaigns = new Map();
 const scheduledCampaigns = new Map();
 const welcomeConfigs = new Map();
 const SCHEDULE_FILE = path.resolve(process.env.WA_SCHEDULE_FILE || "./data/scheduled-campaigns.json");
+let scheduleWriteQueue = Promise.resolve();
+let scheduleWriteSequence = 0;
 
 async function persistScheduledCampaigns() {
-  const rows = [...scheduledCampaigns.values()]
-    .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
-    .map(({ timer, ...item }) => item);
-  await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
-  const temp = SCHEDULE_FILE + ".tmp";
-  await fs.writeFile(temp, JSON.stringify(rows, null, 2), { encoding: "utf8", mode: 0o600 });
-  await fs.rename(temp, SCHEDULE_FILE);
+  const write = async () => {
+    const rows = [...scheduledCampaigns.values()]
+      .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
+      .map(({ timer, ...item }) => item);
+    await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
+    const temp = `${SCHEDULE_FILE}.${process.pid}.${++scheduleWriteSequence}.tmp`;
+    try {
+      await fs.writeFile(temp, JSON.stringify(rows, null, 2), { encoding: "utf8", mode: 0o600 });
+      await fs.rename(temp, SCHEDULE_FILE);
+    } finally {
+      await fs.unlink(temp).catch((error) => {
+        if (error?.code !== "ENOENT") throw error;
+      });
+    }
+  };
+  const pending = scheduleWriteQueue.then(write, write);
+  scheduleWriteQueue = pending.catch(() => {});
+  return pending;
 }
 
 function armScheduledCampaign(item, createOrGetSession) {
@@ -160,7 +174,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     if (!targets.length || targets.length > 200 || !template) throw new Error("Schedule requires a message and 1–200 explicit recipients.");
     if (!Number.isFinite(delayMs) || delayMs < 60000 || delayMs > 30 * 24 * 60 * 60 * 1000) throw new Error("Schedule time must be between 1 minute and 30 days from now.");
     if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
-    const scheduleId = "scheduled_" + sessionId + "_" + Date.now();
+    const scheduleId = "scheduled_" + sessionId + "_" + randomUUID();
     const scheduled = {
       scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets,
       scheduledFor: new Date(Date.now() + delayMs).toISOString(), createdAt: new Date().toISOString(),
