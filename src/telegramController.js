@@ -1,4 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { addVaultLinks, listVaultLinks } from "./linkVault.js";
 
 const API = "https://api.telegram.org";
@@ -27,6 +29,56 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   let replySequence = 0;
   const lastAction = new Map();
   const updateQueues = new Map();
+  const reminderFile = path.resolve(process.env.BOT_DATA_DIR || "./data", "telegram-reminders.json");
+  let reminders = [];
+  let reminderTimer = null;
+  async function saveReminders() {
+    await fs.mkdir(path.dirname(reminderFile), { recursive: true, mode: 0o700 });
+    const temp = reminderFile + "." + process.pid + ".tmp";
+    await fs.writeFile(temp, JSON.stringify({ version: 1, reminders }, null, 2), { mode: 0o600 });
+    await fs.rename(temp, reminderFile);
+    await fs.chmod(reminderFile, 0o600).catch(() => {});
+  }
+  async function loadReminders() {
+    try {
+      const saved = JSON.parse(await fs.readFile(reminderFile, "utf8"));
+      reminders = Array.isArray(saved.reminders) ? saved.reminders : [];
+    } catch (error) {
+      if (error?.code !== "ENOENT") console.error("[TELEGRAM REMINDERS]", error?.message || error);
+    }
+  }
+  async function deliverDueReminders() {
+    for (const item of reminders.filter((row) => row.status === "pending" && row.dueAt <= Date.now())) {
+      item.status = "sending";
+      await saveReminders().catch(() => {});
+      try {
+        await say(Number(item.userId), "⏰ REMINDER\\n\\n" + item.text + "\\n\\nID: " + item.id);
+        item.status = "sent";
+        item.sentAt = new Date().toISOString();
+      } catch (error) {
+        item.status = "pending";
+        item.lastError = String(error?.message || error).slice(0, 180);
+      }
+      await saveReminders().catch((error) => console.error("[TELEGRAM REMINDERS]", error?.message || error));
+    }
+  }
+  async function handleReminder(chatId, userId, input) {
+    const raw = String(input || "").trim();
+    if (!raw || raw === "list") {
+      const rows = reminders.filter((row) => row.userId === String(userId) && row.status === "pending").slice(0, 30);
+      return say(chatId, "YOUR REMINDERS\\n\\n" + (rows.map((row) => row.id + " · " + new Date(row.dueAt).toLocaleString() + "\\n" + row.text).join("\\n\\n") || "No pending reminders."));
+    }
+    const split = raw.indexOf("|");
+    if (split < 0) return say(chatId, "Use /remind <minutes> | reminder text. Example: /remind 30 | Check the group update");
+    const minutes = Number(raw.slice(0, split).trim());
+    const body = raw.slice(split + 1).trim();
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 525600 || !body || body.length > 500) return say(chatId, "Choose 1 minute to 365 days and provide reminder text up to 500 characters.");
+    const row = { id: "rem_" + Date.now().toString(36), userId: String(userId), dueAt: Date.now() + minutes * 60000, text: body, status: "pending", createdAt: new Date().toISOString() };
+    reminders.push(row);
+    await saveReminders();
+    return say(chatId, "Reminder saved.\\nID: " + row.id + "\\nDue: " + new Date(row.dueAt).toLocaleString());
+  }
+
   let offset = 0;
   let stopped = false;
   const stopController = new AbortController();
@@ -132,6 +184,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "replyuse", description: "Use a saved message template" },
       { command: "replydelete", description: "Delete a saved message template" },
       { command: "contacts", description: "Browse your saved contacts" },
+      { command: "remind", description: "Create a personal reminder" },
+      { command: "reminders", description: "View pending reminders" },
+      { command: "remindcancel", description: "Cancel a pending reminder" },
       { command: "contactadd", description: "Save a contact" },
       { command: "contactsearch", description: "Search your contact book" },
       { command: "contactdelete", description: "Delete a saved contact" },
@@ -379,6 +434,16 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (text.startsWith("/groupinfo ")) return runWhatsAppCommand(chatId, user.id, "ginfo " + text.slice(11).trim());
     if (text.startsWith("/groupadmins ")) return runWhatsAppCommand(chatId, user.id, "admins " + text.slice(13).trim());
     if (text.startsWith("/wa ")) return runWhatsAppCommand(chatId, user.id, text.slice(4));
+    if (text === "/reminders") return handleReminder(chatId, user.id, "list");
+    if (text.startsWith("/remind ")) return handleReminder(chatId, user.id, text.slice(8));
+    if (text.startsWith("/remindcancel ")) {
+      const id = text.slice(14).trim();
+      const row = reminders.find((item) => item.id === id && item.userId === String(user.id) && item.status === "pending");
+      if (!row) return say(chatId, "Pending reminder not found.");
+      row.status = "cancelled";
+      await saveReminders();
+      return say(chatId, "Reminder cancelled.");
+    }
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
     if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
@@ -859,6 +924,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   api("deleteWebhook", { drop_pending_updates: false })
     .then(async () => {
+      await loadReminders();
+      reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
+      reminderTimer.unref?.();
       await registerTelegramMenu().catch((error) => {
         console.error("[TELEGRAM MENU] Could not register Telegram commands:", error?.message || error);
       });
@@ -873,6 +941,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     stop: () => {
       if (stopped) return;
       stopped = true;
+      if (reminderTimer) clearInterval(reminderTimer);
       stopController.abort(new Error("Telegram controller stopping"));
       activePollController?.abort(new Error("Telegram long poll cancelled for shutdown"));
     },
