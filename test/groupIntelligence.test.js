@@ -13,7 +13,7 @@ test("external links are flagged while ordinary text is ignored", () => {
 
 test("group info command reports live metadata without requiring admin privileges", async () => {
   let sent;
-  await plugin.commands.find((command) => command.name === "groupinfo").run({
+  await plugin.commands.find((command) => command.name === "groupstats").run({
     isGroup: true,
     jid: "123@g.us",
     sock: {
