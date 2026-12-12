@@ -91,7 +91,12 @@ export class PluginEngine {
           run: cmd.run,
         };
 
-        for (const aliasOrName of names) {
+        for (const aliasOrName of [...new Set(names)]) {
+          if (this.commands.has(aliasOrName)) {
+            const existing = this.commands.get(aliasOrName);
+            console.warn(`[PLUGIN COLLISION] ${aliasOrName} from ${pluginId} ignored; already registered by ${existing.pluginId}.`);
+            continue;
+          }
           this.commands.set(aliasOrName, entry);
         }
       }
