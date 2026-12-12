@@ -208,3 +208,5 @@ export default {
     },
   ],
 };
+
+export { normalizeJid, isGroupAdmin, requireGroupAdmin };
