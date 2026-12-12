@@ -6,15 +6,28 @@ const campaigns = new Map();
 const scheduledCampaigns = new Map();
 const welcomeConfigs = new Map();
 const SCHEDULE_FILE = path.resolve(process.env.WA_SCHEDULE_FILE || "./data/scheduled-campaigns.json");
+let scheduleWriteQueue = Promise.resolve();
+let scheduleWriteSequence = 0;
 
 async function persistScheduledCampaigns() {
   const rows = [...scheduledCampaigns.values()]
     .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
     .map(({ timer, ...item }) => item);
-  await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
-  const temp = SCHEDULE_FILE + ".tmp";
-  await fs.writeFile(temp, JSON.stringify(rows, null, 2), { encoding: "utf8", mode: 0o600 });
-  await fs.rename(temp, SCHEDULE_FILE);
+  const write = async () => {
+    await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
+    const temp = `${SCHEDULE_FILE}.${process.pid}.${++scheduleWriteSequence}.tmp`;
+    try {
+      await fs.writeFile(temp, JSON.stringify(rows, null, 2), { encoding: "utf8", mode: 0o600 });
+      await fs.rename(temp, SCHEDULE_FILE);
+    } finally {
+      await fs.unlink(temp).catch((error) => {
+        if (error?.code !== "ENOENT") throw error;
+      });
+    }
+  };
+  const pending = scheduleWriteQueue.then(write, write);
+  scheduleWriteQueue = pending.catch(() => {});
+  return pending;
 }
 
 function armScheduledCampaign(item, createOrGetSession) {
