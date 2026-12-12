@@ -27,16 +27,17 @@ export default {
       name: "ask",
       aliases: ["ai", "assistant"],
       desc: "Ask the connected AI provider a question (requires optional AI_API_URL and AI_API_KEY)",
-      run: async ({ sock, jid, sender, text }, args) => {
+      run: async ({ sock, jid, sender, sessionId }, args) => {
         const prompt = String(args || "").trim();
         if (!prompt) return sock.sendMessage(jid, { text: "Usage: !ask your question" });
         try {
           const state = await readExpansionState();
           state.aiHistory ||= {};
-          const history = (state.aiHistory[sender] || []).slice(-8);
+          const historyKey = `${sessionId || "default"}:${sender}`;
+          const history = (state.aiHistory[historyKey] || []).slice(-8);
           const answer = await askModel(prompt, history);
           if (!answer) return sock.sendMessage(jid, { text: "🧠 AI assistant is ready, but no provider is configured. Add AI_API_URL, AI_API_KEY and optionally AI_MODEL. All other bot features work without these settings." });
-          state.aiHistory[sender] = [...history, { role: "user", content: prompt }, { role: "assistant", content: answer }].slice(-10);
+          state.aiHistory[historyKey] = [...history, { role: "user", content: prompt }, { role: "assistant", content: answer }].slice(-10);
           await writeExpansionState(state);
           await sock.sendMessage(jid, { text: answer });
         } catch (error) {
@@ -61,9 +62,12 @@ export default {
     {
       name: "aiclear",
       desc: "Clear your saved AI conversation context",
-      run: async ({ sock, jid, sender }) => {
+      run: async ({ sock, jid, sender, sessionId }) => {
         const state = await readExpansionState();
-        if (state.aiHistory) delete state.aiHistory[sender];
+        if (state.aiHistory) {
+          delete state.aiHistory[`${sessionId || "default"}:${sender}`];
+          delete state.aiHistory[`auto:${sessionId || "default"}:${sender}`];
+        }
         await writeExpansionState(state);
         await sock.sendMessage(jid, { text: "🧹 Your saved AI conversation context has been cleared." });
       },
