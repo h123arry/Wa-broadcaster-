@@ -24,6 +24,10 @@ Requires Node.js 20 or newer.
 
 No website is required for pairing.
 
+## Telegram control centre additions
+
+The Telegram private-chat controller registers a native Bot API command menu (the bottom-left Menu button) with only implemented commands. \`/dashboard\` shows live session counts, the requesting user's WhatsApp connection, their group count, and active WhatsApp command count. \`/link\` saves validated WhatsApp invite URLs to a per-Telegram-user JSON vault, \`/vault\` lists saved links, and \`/canceljoin\` or \`/canceljob\` stops the user's active invite-join queue after its current attempt. Vault links are deduplicated by invite code and marked \`unverified\` until checked; saving a link does not join it.
+
 ## Environment
 
 - `TELEGRAM_BOT_TOKEN`: required to enable Telegram control.
