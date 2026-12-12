@@ -5,8 +5,9 @@ import { pathToFileURL } from "node:url";
 const CONFIG_PATH = path.resolve("./plugin_config.json");
 
 export class PluginEngine {
-  constructor(pluginsDir = path.resolve("./src/plugins")) {
+  constructor(pluginsDir = path.resolve("./src/plugins"), configPath = CONFIG_PATH) {
     this.pluginsDir = pluginsDir;
+    this.configPath = configPath;
     this.commands = new Map();      // commandName -> entry
     this.detectors = [];          // { id, category, label, test, run }
     this.modules = [];            // loaded plugin modules
@@ -22,7 +23,7 @@ export class PluginEngine {
 
   async loadConfig() {
     try {
-      const parsed = JSON.parse(await fs.readFile(CONFIG_PATH, "utf8"));
+      const parsed = JSON.parse(await fs.readFile(this.configPath, "utf8"));
       const raw = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
       this.config = {
         ...this.config,
@@ -39,7 +40,7 @@ export class PluginEngine {
   }
 
   async saveConfig() {
-    const tempPath = `${CONFIG_PATH}.tmp`;
+    const tempPath = `${this.configPath}.tmp`;
     await fs.writeFile(tempPath, JSON.stringify(this.config, null, 2), { mode: 0o600 });
     await fs.rename(tempPath, CONFIG_PATH);
   }
