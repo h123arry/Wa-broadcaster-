@@ -72,6 +72,53 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     );
   }
 
+  // Telegram's bottom-left Menu button is populated through Bot API commands.
+  // Keep this list limited to commands that are actually implemented here.
+  async function registerTelegramMenu() {
+    const commands = [
+      { command: "start", description: "Open the control centre" },
+      { command: "dashboard", description: "Live sessions and system overview" },
+      { command: "pair", description: "Pair your WhatsApp account" },
+      { command: "status", description: "Check your WhatsApp connection" },
+      { command: "groups", description: "Count and list your groups" },
+      { command: "join", description: "Join groups using invited links" },
+      { command: "campaign", description: "Prepare a confirmed recipient campaign" },
+      { command: "cstatus", description: "View campaign progress and report" },
+      { command: "cpause", description: "Pause your active campaign" },
+      { command: "cresume", description: "Resume your paused campaign" },
+      { command: "cstop", description: "Stop your active campaign" },
+      { command: "help", description: "Show command help" }
+    ];
+    await api("setMyCommands", { commands, scope: { type: "all_private_chats" } });
+    await api("setChatMenuButton", { menu_button: { type: "commands" } });
+  }
+
+  async function handleDashboard(chatId, userId) {
+    const own = getSession(sessionIdFor(userId));
+    const all = [...sessions.values()];
+    const online = all.filter((entry) => entry.status === "connected" && Boolean(entry.sock?.user) &&
+      (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1)).length;
+    const offline = Math.max(0, all.length - online);
+    const ownOnline = Boolean(own?.status === "connected" && own.sock?.user &&
+      (own.sock.ws?.isOpen === true || own.sock.ws?.readyState === 1));
+    let groupCount = "—";
+    if (ownOnline) {
+      try { groupCount = Object.keys(await own.sock.groupFetchAllParticipating()).length; }
+      catch { groupCount = "unavailable"; }
+    }
+    await say(chatId,
+      "╭━━ WA BROADCASTER ━━╮\\n" +
+      "       LIVE DASHBOARD\\n" +
+      "╰━━━━━━━━━━━━━━━━━━╯\\n\\n" +
+      `Your session: ${ownOnline ? "🟢 ONLINE" : "🔴 OFFLINE"}\\n` +
+      `Connected sessions: ${online}\\nOffline sessions: ${offline}\\n` +
+      `Your groups: ${groupCount}\\n` +
+      `Active WhatsApp commands: ${engine.uniqueCommands().length}\\n\\n` +
+      "Use the buttons below to manage your own linked account.",
+      { reply_markup: menuKeyboard() }
+    );
+  }
+
   async function handlePair(chatId, userId) {
     const sid = sessionIdFor(userId);
     const current = getSession(sid);
@@ -149,7 +196,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!text.startsWith("/") && now - previous < 700) return;
     lastAction.set(userKey, now);
 
-    if (text === "/start" || text === "/menu") {
+    if (text === "/dashboard") return handleDashboard(chatId, user.id);\n\n    if (text === "/start" || text === "/menu") {
       await showMenu(chatId);
       return;
     }
