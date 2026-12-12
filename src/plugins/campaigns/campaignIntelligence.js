@@ -1,4 +1,5 @@
 import { spinText } from "../../../broadcastManager.js";
+import { getCampaignSnapshot } from "../../promoBridge.js";
 
 function parseTargets(raw) {
   return [...new Set(String(raw || "").split(/[\s,;]+/).map(v => v.trim()).filter(Boolean))];
@@ -34,6 +35,25 @@ export default {
           `• Safe batch ceiling: *200 recipients per scheduled job*`,
           "• Send only to people who opted in. Avoid unsolicited bulk messaging.",
         ].join("\n") });
+      },
+    },
+    {
+      name: "campaignreport",
+      aliases: ["cstats"],
+      desc: "Show live campaign delivery, failure and success-rate analytics",
+      run: async ({ sock, jid, sessionId }) => {
+        const report = getCampaignSnapshot(sessionId || "default");
+        await sock.sendMessage(jid, { text: [
+          "📈 *CAMPAIGN PERFORMANCE*",
+          `• Status: *${report.status}*`,
+          `• Sent: *${report.sent}/${report.total}*`,
+          `• Failed: *${report.failed}*`,
+          `• Remaining: *${report.remaining}*`,
+          `• Progress: *${report.progressPercent}%*`,
+          `• Success rate: *${report.successRate}%*`,
+          `• Started: ${report.startedAt || "not started"}`,
+          ...Object.entries(report.errorSummary || {}).map(([k,v]) => `• ${k}: ${v}`),
+        ].join("\\n") });
       },
     },
     {
