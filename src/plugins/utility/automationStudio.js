@@ -29,7 +29,7 @@ export default {
           const trigger = clean(keyword, 80).toLowerCase();
           const reply = clean(replyParts.join("|"), 500);
           if (!trigger || !reply) return sock.sendMessage(jid, { text: "Usage: !workflow add keyword | reply text" });
-          if (state.workflows.some(w => w.owner === sender && w.keyword === trigger)) return sock.sendMessage(jid, { text: "A workflow for that keyword already exists." });
+          if (state.workflows.some(w => w.owner === sender && w.sessionId === ctxSessionId && w.keyword === trigger)) return sock.sendMessage(jid, { text: "A workflow for that keyword already exists." });
           const row = { id: `wf_${Date.now().toString(36)}`, owner: sender, sessionId: ctxSessionId, keyword: trigger, reply, enabled: true, createdAt: new Date().toISOString(), runs: 0 };
           state.workflows.push(row);
           await writeExpansionState(state);
@@ -60,7 +60,9 @@ export default {
       },
       run: async (ctx, matches) => {
         const state = await readExpansionState();
-        const row = matches[0];
+        const match = matches[0];
+        if (!match) return;
+        const row = state.workflows.find(w => w.id === match.id);
         if (!row) return;
         row.runs = (row.runs || 0) + 1;
         row.lastRunAt = new Date().toISOString();
