@@ -37,6 +37,11 @@ export default {
         const prior = (recent.get(key) || []).filter(t => now - t < FLOOD_WINDOW_MS);
         prior.push(now);
         recent.set(key, prior);
+        if (recent.size > 1500) {
+          for (const [entryKey, times] of recent) {
+            if (!times.length || now - times[times.length - 1] > FLOOD_WINDOW_MS * 4) recent.delete(entryKey);
+          }
+        }
         return prior.length === FLOOD_LIMIT;
       },
       run: async ({ sock, jid, sender, msg }) => {
