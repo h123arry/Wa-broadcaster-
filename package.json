@@ -6,7 +6,7 @@
   "scripts": {
     "test": "node --test",
     "start": "node index.js",
-    "check": "node --check index.js && node --check src/promoBridge.js && node --check src/telegramController.js && node --check src/linkVault.js && node --check src/pluginEngine.js"
+    "check": "node --check index.js && node --check src/promoBridge.js && node --check src/telegramController.js && node --check src/linkVault.js && node --check src/pluginEngine.js && node --check src/expansionStore.js && node --check src/plugins/system/controlCentre.js && node --check src/plugins/system/securityIntelligence.js && node --check src/plugins/utility/automationStudio.js && node --check src/plugins/utility/aiAssistant.js && node --check src/plugins/campaigns/campaignIntelligence.js && node --check src/plugins/groups/groupIntelligence.js && node --check src/plugins/media/mediaStudio.js"
   },
   "keywords": [],
   "author": "",

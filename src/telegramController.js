@@ -104,6 +104,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
         [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
         [{ text: "🔗 Link vault", callback_data: "vault" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
+        [{ text: "🧠 Expansion tools", callback_data: "expansion" }],
         [{ text: "❔ Help", callback_data: "help" }],
         [{ text: "🔒 Disconnect session", callback_data: "logout" }],
       ],
@@ -560,6 +561,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "join") return handleJoin(chatId, userId);
     if (data === "campaign") return handleCampaign(chatId, userId);
     if (data === "help") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/help" });
+    if (data === "expansion") {
+      const ids = new Set(["advanced-control-centre", "campaign-intelligence", "ai-assistant", "group-intelligence", "automation-studio", "media-studio", "security-intelligence"]);
+      const rows = engine.uniqueCommands().filter((command) => ids.has(command.pluginId));
+      const body = rows.map((command) => `• !${command.name} — ${command.desc}`).join("\n");
+      return say(chatId, `🧠 *SEVEN-AREA EXPANSION*\n\n${body}\n\nRun these commands in the WhatsApp chat. Owner-only controls require BOT_OWNER_JIDS.`, { reply_markup: menuKeyboard() });
+    }
     if (data === "commands") {
       const count = engine.uniqueCommands().length;
       return say(chatId, `WhatsApp command library currently has ${count} active commands. Prefix: !\nSend !menu in WhatsApp to browse available commands.`, { reply_markup: menuKeyboard() });

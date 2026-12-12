@@ -10,3 +10,23 @@ sessions/
 .env.*
 !.env.example
 plugin_config.json
+
+# Never commit WhatsApp authentication credentials
+auth_session/
+
+# Private runtime state, automation history and generated data
+data/
+*.tmp
+__pycache__/
+*.py[cod]
+
+# Personal contacts, campaign state, moderation stores and generated workspaces
+broadcast_state.json
+contacts.json
+group_join_state.json
+warns_store.json
+badwords.json
+vcf_uploads/
+vcf_filtered/
+music_work/
+campaign_media/

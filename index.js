@@ -165,12 +165,48 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
         const msg = messages?.[0];
         if (!msg?.message || msg.key?.fromMe) return;
         const jid = msg.key.remoteJid;
+        if (!jid) return;
         telegramController?.notifyIncomingMessage?.(sessionId, msg);
+
+        const message = msg.message;
+        const contextInfo =
+          message.extendedTextMessage?.contextInfo ||
+          message.imageMessage?.contextInfo ||
+          message.videoMessage?.contextInfo ||
+          message.documentMessage?.contextInfo ||
+          message.buttonsResponseMessage?.contextInfo ||
+          message.listResponseMessage?.contextInfo ||
+          {};
         const text =
-          msg.message.conversation ||
-          msg.message.extendedTextMessage?.text ||
+          message.conversation ||
+          message.extendedTextMessage?.text ||
+          message.imageMessage?.caption ||
+          message.videoMessage?.caption ||
+          message.documentMessage?.caption ||
+          message.buttonsResponseMessage?.selectedDisplayText ||
+          message.listResponseMessage?.title ||
           "";
-        if (!text) return;
+        const sender = msg.key.participant || msg.key.remoteJid;
+        const isGroup = jid.endsWith("@g.us");
+        const quoted = contextInfo.quotedMessage || {};
+        const quotedText =
+          quoted.conversation ||
+          quoted.extendedTextMessage?.text ||
+          quoted.imageMessage?.caption ||
+          quoted.videoMessage?.caption ||
+          quoted.documentMessage?.caption ||
+          "";
+        const ctx = {
+          sock, jid, msg, text, sender, isGroup,
+          mentions: Array.isArray(contextInfo.mentionedJid) ? contextInfo.mentionedJid : [],
+          quotedSender: contextInfo.participant || null,
+          quotedText,
+          fromMe: Boolean(msg.key.fromMe),
+          sessionId,
+          engine,
+          sessions,
+          session: sessions.get(sessionId) || null,
+        };
 
         const prefix = engine.config.prefix || "!";
         if (text.startsWith(prefix)) {
@@ -186,8 +222,15 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
             await sock.sendMessage(jid, { text: engine.buildMenu(args) });
             return;
           }
-          await engine.handleCommand(cmdName?.toLowerCase(), args, { sock, jid, msg }).catch(() => {});
+          const handled = await engine.handleCommand(cmdName?.toLowerCase(), args, ctx).catch((error) => {
+            console.error(`[PLUGIN ${cmdName || "unknown"}]`, error?.message || error);
+            return false;
+          });
+          if (!handled) await engine.runAutoDetectors(ctx);
+          return;
         }
+
+        await engine.runAutoDetectors(ctx);
       });
 
       if (autoPromptCli && !sock.authState.creds.registered && !entry.pairingRequested && !entry.pairingInFlight) {
