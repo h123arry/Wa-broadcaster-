@@ -226,14 +226,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     );
   }
 
-  async function runCampaignRoute(route, chatId, userId, payload = {}) {
+  async function runCampaignRoute(route, chatId, userId, payload = {}, forcedSessionId = null) {
     if (typeof campaignRoute !== "function") {
       await say(chatId, "Campaign controls are temporarily unavailable.");
       return;
     }
     try {
       const result = await campaignRoute(route, payload, {
-        sessionId: sessionIdFor(userId),
+        sessionId: forcedSessionId || sessionIdFor(userId),
         createOrGetSession,
       });
       if (route === "/campaign/scheduled") {
@@ -464,7 +464,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
   async function notifyConnection(sessionId, status, details = {}) {
-    const match = String(sessionId).match(/^tg_(\d+)$/);
+    const match = String(sessionId).match(/^tg_(\d+)(?:_[a-zA-Z0-9_-]+)?$/);
     if (!match) return;
     const chatId = Number(match[1]);
     if (status === "connected") {
@@ -551,7 +551,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         text: task.text,
         scheduleInMs: task.scheduleInMs,
         ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
-      });
+      }, task.sessionId);
     }
     if (data === "confirm_campaign") {
       const task = pending.get(String(userId));
@@ -563,7 +563,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         targets: task.targets,
         text: task.text,
         ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
-      });
+      }, task.sessionId);
     }
     if (data === "confirm_join") {
       const task = pending.get(String(userId));
