@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { addVaultLinks, listVaultLinks } from "./linkVault.js";
 
 const API = "https://api.telegram.org";
 const MAX_JOIN_BATCH = 200;
@@ -18,6 +19,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       .filter(Boolean)
   );
   const pending = new Map();
+  const joinJobs = new Map();
   const lastAction = new Map();
   let offset = 0;
   let stopped = false;
@@ -82,6 +84,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "status", description: "Check your WhatsApp connection" },
       { command: "groups", description: "Count and list your groups" },
       { command: "join", description: "Join groups using invited links" },
+      { command: "link", description: "Save WhatsApp invite links to your vault" },
+      { command: "vault", description: "Browse your saved invite links" },
+      { command: "canceljoin", description: "Cancel your active group join job" },
       { command: "campaign", description: "Prepare a confirmed recipient campaign" },
       { command: "cstatus", description: "View campaign progress and report" },
       { command: "cpause", description: "Pause your active campaign" },
@@ -196,7 +201,28 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!text.startsWith("/") && now - previous < 700) return;
     lastAction.set(userKey, now);
 
-    if (text === "/dashboard") return handleDashboard(chatId, user.id);\n\n    if (text === "/start" || text === "/menu") {
+    if (text === "/dashboard") return handleDashboard(chatId, user.id);
+    if (text === "/vault") {
+      const links = await listVaultLinks(user.id);
+      const lines = links.slice(0, 40).map((item, i) => (i + 1) + ". " + item.url + " · " + item.status);
+      return say(chatId, "LINK VAULT · " + links.length + " saved\n\n" + (lines.join("\n") || "No saved links yet.") + (links.length > 40 ? "\n\nShowing first 40." : ""), { reply_markup: menuKeyboard() });
+    }
+    if (text === "/canceljoin" || text === "/canceljob") {
+      const job = joinJobs.get(userKey);
+      if (!job || job.status !== "running") return say(chatId, "You have no active join job.");
+      job.cancelled = true;
+      return say(chatId, "Cancellation requested for job " + job.id + ". It will stop after the current attempt.");
+    }
+    if (text === "/link") {
+      pending.set(userKey, { type: "vault_add", expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Send one or more WhatsApp invite links. They will be validated, deduplicated, and saved only to your private vault.");
+    }
+    const vaultTask = pending.get(userKey);
+    if (vaultTask?.type === "vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
+      pending.delete(userKey);
+      const result = await addVaultLinks(user.id, text.split(/\s+/).filter(Boolean));
+      return say(chatId, "Vault updated. Added: " + result.added + ". Duplicates skipped: " + result.duplicates + ". Rejected: " + result.rejected.length + ". Total saved: " + result.total + ".\nUse /vault to browse.", { reply_markup: menuKeyboard() });
+    }\n\n    if (text === "/start" || text === "/menu") {
       await showMenu(chatId);
       return;
     }
@@ -359,24 +385,25 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       pending.delete(String(userId));
       const entry = getSession(task.sessionId);
       if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
-      await say(chatId, `Starting the join queue for ${task.links.length} invited group(s). I'll report each result.`);
-      let joined = 0;
-      let failed = 0;
+      await say(chatId, "Join queue started for " + task.links.length + " invited group(s). Use /canceljoin to stop it.");
+      const job = { id: "join_" + userId + "_" + Date.now(), status: "running", cancelled: false, total: task.links.length, joined: 0, failed: 0, startedAt: Date.now() };
+      joinJobs.set(String(userId), job);
       for (let i = 0; i < task.links.length; i++) {
+        if (job.cancelled) break;
         const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
-        if (!match) continue;
+        if (!match) { job.failed++; continue; }
         try {
           await entry.sock.groupAcceptInvite(match[1]);
-          joined++;
-          await say(chatId, `Joined ${i + 1}/${task.links.length}`);
-        } catch (error) {
-          failed++;
-          await say(chatId, `Could not join link ${i + 1}: ${String(error.message || error).slice(0, 180)}`);
+          job.joined++;
+        } catch {
+          job.failed++;
         }
-        if (i < task.links.length - 1) await sleep(JOIN_DELAY_MS);
+        if (i < task.links.length - 1 && !job.cancelled) await sleep(JOIN_DELAY_MS);
       }
-      return say(chatId, `Join queue finished. Joined: ${joined}. Failed: ${failed}. Total: ${task.links.length}.`, { reply_markup: menuKeyboard() });
-    }
+      job.status = job.cancelled ? "cancelled" : "completed";
+      const processed = job.joined + job.failed;
+      const seconds = ((Date.now() - job.startedAt) / 1000).toFixed(1);
+      return say(chatId, "JOIN JOB " + job.status.toUpperCase() + "\nJob: " + job.id + "\nProcessed: " + processed + "/" + job.total + "\nJoined: " + job.joined + "\nFailed: " + job.failed + "\nSuccess rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%\nTime: " + seconds + "s", { reply_markup: menuKeyboard() });    }
     if (data === "logout") {
       const sid = sessionIdFor(userId);
       const entry = getSession(sid);
