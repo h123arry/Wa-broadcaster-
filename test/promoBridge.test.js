@@ -73,6 +73,15 @@ test("direct messaging rejects group JIDs", async () => {
   );
 });
 
+test("legacy dashboard broadcasts share the campaign concurrency guard", () => {
+  const sessionId = "tg_10001";
+  assert.equal(promo.isCampaignActive(sessionId), false);
+  promo.setLegacyCampaignActive(sessionId, true);
+  assert.equal(promo.isCampaignActive(sessionId), true);
+  promo.setLegacyCampaignActive(sessionId, false);
+  assert.equal(promo.isCampaignActive(sessionId), false);
+});
+
 test("campaign opt-outs are scoped to the selected WhatsApp session", async () => {
   const { ctx } = makeContext();
   const target = "2348012345678@s.whatsapp.net";
