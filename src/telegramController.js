@@ -1036,7 +1036,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         if (value < 5 || value > 120) return say(chatId, "Delay must be between 5 and 120 seconds.");
         draft.delayMs = value * 1000;
       } else if (task.setting === "minMembers") {
-        if (value < 1 || value > 100000) return say(chatId, "Minimum members must be between 1 and 100,000.");
+        if (value < 100 || value > 1000) return say(chatId, "Minimum group size must be between 100 and 1,000 members.");
         draft.minMembers = value;
       } else if (task.setting === "regionKeywords") {
         const keywords = text.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean).slice(0, 12);
@@ -1347,7 +1347,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return say(chatId, setting === "delayMs"
         ? "Send your custom delay in seconds. Minimum 5, maximum 120. Example: 8"
         : setting === "minMembers"
-          ? "Send the minimum group size (1–100,000). Examples: 100, 200, 300 or 500."
+          ? "Send the minimum group size (100–1,000). You can choose any whole number in this range, such as 100, 250, 500, 750 or 1,000."
           : "Send country/region keywords separated by commas, e.g. Nigeria, Nigerian, NG or Korea, Korean. Smart Join matches these against invite group names/descriptions where available. This is a best-effort text match, not verified group location.");
     }
     if (data === "join:smart") {
