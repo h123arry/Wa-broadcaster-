@@ -664,6 +664,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const preview = {
       received: Number(draft.receivedCount || draft.links.length),
       duplicates: Math.max(0, Number(draft.duplicateCount || 0)),
+      omitted: Math.max(0, Number(draft.omittedCount || 0)),
       valid: 0,
       dead: 0,
       filtered: 0,
@@ -726,7 +727,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const previewLines = preview ? [
       "",
       "PRE-JOIN INTELLIGENCE",
-      "Received: " + preview.received + " · Duplicates: " + preview.duplicates,
+      "Received: " + preview.received + " · Duplicates: " + preview.duplicates + " · Over batch limit: " + preview.omitted,
       "Valid: " + preview.valid + " · Dead/invalid: " + preview.dead,
       "Filtered: " + preview.filtered + " · Eligible: " + preview.eligible,
       "Estimated joining time: about " + preview.estimatedSeconds + "s",
@@ -800,7 +801,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
     void (async () => {
       const candidates = [];
-      if (job.smartJoin) {
+      if (job.preflightComplete && Array.isArray(job.preflight?.candidates)) {
+        candidates.push(...job.preflight.candidates);
+        job.skipped = Number(job.preflight.dead || 0) + Number(job.preflight.filtered || 0) + Number(job.preflight.duplicates || 0) + Number(job.preflight.omitted || 0);
+        job.current = "Preflight complete · " + candidates.length + " eligible group(s)";
+        await updateJoinProgress(job.chatId, job, false).catch(() => {});
+      } else if (job.smartJoin) {
         job.current = "Smart Join · checking invite links and group eligibility";
         await updateJoinProgress(job.chatId, job, false).catch(() => {});
         for (let i = 0; i < job.links.length; i++) {
@@ -1151,6 +1157,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (task.setting === "delayMs") {
         if (value < 5 || value > 120) return say(chatId, "Delay must be between 5 and 120 seconds.");
         draft.delayMs = value * 1000;
+        if (draft.preflight) draft.preflight.estimatedSeconds = Math.ceil(draft.preflight.eligible * value);
       } else if (task.setting === "minMembers") {
         if (value < 100 || value > 1000) return say(chatId, "Minimum group size must be between 100 and 1,000 members.");
         draft.minMembers = value;
@@ -1172,12 +1179,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         const match = v.match(/https?:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{15,}/i);
         return match ? match[0] : null;
       }).filter(Boolean);
-      const links = [...new Set(extractedLinks)].slice(0, MAX_JOIN_BATCH);
+      const uniqueLinks = [...new Set(extractedLinks)];
+      const links = uniqueLinks.slice(0, MAX_JOIN_BATCH);
       if (!links.length) {
         await say(chatId, "I couldn't find valid WhatsApp invite links. Send one link per line.");
         return;
       }
-      const draft = { type: "confirm_join", sessionId: task.sessionId, links, receivedCount: extractedLinks.length, duplicateCount: Math.max(0, extractedLinks.length - links.length), delayMs: 5000, smartJoin: true, minMembers: 500, regionKeywords: [], expires: Date.now() + 10 * 60_000 };
+      const draft = { type: "confirm_join", sessionId: task.sessionId, links, receivedCount: extractedLinks.length, duplicateCount: Math.max(0, extractedLinks.length - uniqueLinks.length), omittedCount: Math.max(0, uniqueLinks.length - links.length), delayMs: 5000, smartJoin: true, minMembers: 500, regionKeywords: [], expires: Date.now() + 10 * 60_000 };
       joinDrafts.set(userKey, draft);
       pending.set(userKey, draft);
       return showJoinDraft(chatId, user.id, draft);
