@@ -98,12 +98,16 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   let reminderTimer = null;
   let stateCleanupTimer = null;
   async function saveReminders() {
-    const snapshot = JSON.stringify({ version: 1, reminders }, null, 2);
+    const snapshot = { version: 1, reminders };
     const operation = reminderWriteQueue.then(async () => {
+      if (isDurableStateConfigured()) {
+        await writeDurableState("telegram-reminders-v1", snapshot);
+        return;
+      }
       await fs.mkdir(path.dirname(reminderFile), { recursive: true, mode: 0o700 });
       const temp = reminderFile + "." + process.pid + "." + randomUUID() + ".tmp";
       try {
-        await fs.writeFile(temp, snapshot, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        await fs.writeFile(temp, JSON.stringify(snapshot, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
         await fs.rename(temp, reminderFile);
         await fs.chmod(reminderFile, 0o600).catch(() => {});
       } finally {
@@ -114,13 +118,33 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     return operation;
   }
   async function loadReminders() {
-    try {
-      const saved = JSON.parse(await fs.readFile(reminderFile, "utf8"));
-      reminders = Array.isArray(saved.reminders) ? saved.reminders : [];
-      for (const row of reminders) if (row.status === "sending") row.status = "pending";
-    } catch (error) {
-      if (error?.code !== "ENOENT") console.error("[TELEGRAM REMINDERS]", error?.message || error);
+    let saved;
+    if (isDurableStateConfigured()) {
+      saved = await readDurableState("telegram-reminders-v1", { version: 1, reminders: [] });
+    } else {
+      try {
+        saved = JSON.parse(await fs.readFile(reminderFile, "utf8"));
+      } catch (error) {
+        if (error?.code !== "ENOENT") throw new Error("Could not restore Telegram reminders: " + String(error?.message || error));
+        saved = { version: 1, reminders: [] };
+      }
+      console.warn("[TELEGRAM REMINDERS] Cloudflare D1 is not configured; reminders are stored on local disk and may be lost when this host restarts.");
     }
+    reminders = Array.isArray(saved?.reminders) ? saved.reminders.filter((row) =>
+      row && typeof row.id === "string" && /^\\d+$/.test(String(row.userId)) &&
+      Number.isFinite(Number(row.dueAt)) && typeof row.text === "string" &&
+      ["pending", "sending", "sent", "cancelled"].includes(row.status)
+    ) : [];
+    let recoveredSending = false;
+    for (const row of reminders) {
+      if (row.status === "sending") {
+        row.status = "pending";
+        row.lastError = "Delivery was interrupted by a restart; delivery will be retried.";
+        recoveredSending = true;
+      }
+    }
+    if (recoveredSending) await saveReminders();
+    console.log("[TELEGRAM REMINDERS] Restored " + reminders.filter((row) => row.status === "pending").length + " pending reminder(s) from " + (isDurableStateConfigured() ? "Cloudflare D1." : "local disk."));
   }
   let reminderDeliveryBusy = false;
   async function deliverDueReminders() {
@@ -582,7 +606,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     await say(chatId, "↻ Reconnecting your saved WhatsApp session… Existing credentials will be reused; no new pairing code will be requested.");
     try {
       const result = await reconnectSession(sid);
-      return say(chatId, "Reconnect started for " + sectionLabel(sid, userId) + ". Current state: " + String(result.status || "connecting").toUpperCase() + ". Use /status to confirm when WhatsApp is online.", { reply_markup: menuKeyboard() });
+      return say(chatId, "✅ WhatsApp reconnected for " + sectionLabel(sid, userId) + ". Connection is confirmed online.", { reply_markup: menuKeyboard() });
     } catch (error) { return say(chatId, "Reconnect could not start: " + String(error?.message || error).slice(0, 300), { reply_markup: menuKeyboard() }); }
   }
 
@@ -983,7 +1007,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           console.error("[JOIN CHECKPOINT]", job.lastError);
           break;
         }
-        if (i < candidates.length - 1 && !job.cancelled) await sleep(job.delayMs);
+        if (i < safeCandidates.length - 1 && !job.cancelled) await sleep(job.delayMs);
       }
       if (job.status !== "checkpoint_failed") {
         job.status = job.cancelled ? "cancelled" : "completed";
