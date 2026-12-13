@@ -110,6 +110,8 @@ test("cancelled scheduled campaign remains in history but is not pending", async
   const stored = JSON.parse(await fs.readFile(process.env.WA_SCHEDULE_FILE, "utf8"));
   assert.equal(stored.length, 1);
   assert.equal(stored[0].status, "cancelled");
+  assert.equal(stored[0].targets, undefined);
+  assert.equal(stored[0].payload, undefined);
 });
 
 test("concurrent scheduled campaign writes preserve every queued job and prior history", async () => {
