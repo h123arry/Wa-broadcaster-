@@ -44,7 +44,7 @@ Set these three variables on the Render service:
 
 - `CF_ACCOUNT_ID`: your Cloudflare account ID. In the Cloudflare dashboard, open the account and copy the Account ID from the account overview.
 - `CF_D1_DATABASE_ID`: the database UUID. Open **Workers & Pages → D1 SQL Databases**, select the database created for VOID SPAM, and copy its Database ID.
-- `CF_API_TOKEN`: a Cloudflare API token with **Account → D1 → Edit** permission, scoped to the account that owns the database. Do not use the Global API Key. Keep the token private and never commit it.
+- `CF_API_TOKEN`: a Cloudflare API token with **Account → D1 → Edit (D1:Edit)** permission, scoped to the account that owns the database. Do not use the Global API Key. Keep the token private and never commit it.
 
 Useful links:
 - Cloudflare API Tokens: https://dash.cloudflare.com/profile/api-tokens
