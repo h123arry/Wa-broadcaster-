@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { createTelegramApi } from "./telegramApi.js";
 import { addVaultLinks, listVaultLinks } from "./linkVault.js";
 import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
+import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
@@ -26,6 +27,45 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   const joinJobs = new Map();
   const joinQueues = new Map();
   const joinDrafts = new Map();
+  const JOIN_STATE_KEY = "telegram-join-state-v1";
+  let joinStateWriteQueue = Promise.resolve();
+
+  async function persistJoinState() {
+    if (!isDurableStateConfigured()) return false;
+    const snapshot = {
+      version: 1,
+      active: [...joinJobs.entries()].map(([userId, job]) => [userId, job]),
+      queues: [...joinQueues.entries()],
+      savedAt: new Date().toISOString(),
+    };
+    const operation = joinStateWriteQueue.then(() => writeDurableState(JOIN_STATE_KEY, snapshot));
+    joinStateWriteQueue = operation.catch(() => {});
+    return operation;
+  }
+
+  async function restoreJoinState() {
+    if (!isDurableStateConfigured()) {
+      console.warn("[JOIN QUEUE] Durable recovery is not enabled. Configure Cloudflare D1 environment variables; this Render Free service has no persistent disk.");
+      return;
+    }
+    const saved = await readDurableState(JOIN_STATE_KEY, null);
+    if (!saved || saved.version !== 1) return;
+    for (const [userId, job] of Array.isArray(saved.active) ? saved.active : []) {
+      if (!job || !userId) continue;
+      if (["running", "paused"].includes(job.status)) {
+        job.status = "interrupted";
+        job.current = "Service restarted during this job. Review before resuming; the last invite outcome may be uncertain.";
+        job.interruptedAt = Date.now();
+      }
+      joinJobs.set(String(userId), job);
+    }
+    for (const [userId, jobs] of Array.isArray(saved.queues) ? saved.queues : []) {
+      if (!userId || !Array.isArray(jobs)) continue;
+      joinQueues.set(String(userId), jobs.filter((job) => job && job.status === "queued").slice(0, 20));
+    }
+    console.log("[JOIN QUEUE] Restored " + [...joinQueues.values()].reduce((sum, jobs) => sum + jobs.length, 0) + " waiting job(s) and " + joinJobs.size + " job record(s) from D1.");
+    await persistJoinState();
+  }
   const activeSections = new Map();
   const appScreens = new Map();
   const campaignSettings = new Map();
@@ -546,7 +586,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
 
-  async function updateJoinProgress(chatId, job, final = false) {
+  async function updateJoinProgress(chatId, job, final = false) {\n    void persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
     const processed = Math.min(job.total, job.joined + job.failed + (job.skipped || 0));
     const remaining = Math.max(0, job.total - processed);
     const percent = job.total ? Math.round(processed / job.total * 100) : 0;
@@ -620,7 +660,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   function showJoinDraft(chatId, userId, draft) {
     const active = joinJobs.get(String(userId));
     const queue = joinQueues.get(String(userId)) || [];
-    const busy = ["running", "paused"].includes(active?.status);
+    const busy = ["running", "paused", "interrupted"].includes(active?.status);
     return say(chatId, [
       "⚡ VOID SPAM · JOIN SETUP", "",
       "Invites: " + draft.links.length,
@@ -1363,7 +1403,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       draft.regionKeywords = [];
       return showJoinDraft(chatId, userId, draft);
     }
-    if (data === "join:queue-list") return showJoinQueue(chatId, userId);
+    if (data === "join:queue-list") return showJoinQueue(chatId, userId);\n    if (data === "join:recover") {\n      const interrupted = joinJobs.get(String(userId));\n      if (!interrupted || interrupted.status !== "interrupted") return say(chatId, "There is no interrupted join job to recover.");\n      const queue = joinQueues.get(String(userId)) || [];\n      if (queue.length >= 20) return say(chatId, "Your join queue is full. Remove a waiting job before recovering this one.");\n      interrupted.status = "queued";\n      interrupted.startedAt = null;\n      interrupted.finishedAt = null;\n      interrupted.current = "Recovered after restart. A group may already have been joined immediately before the restart; WhatsApp will decide whether each invite is still joinable.";\n      joinJobs.delete(String(userId));\n      queue.unshift(interrupted);\n      joinQueues.set(String(userId), queue);\n      await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));\n      const activeNow = joinJobs.get(String(userId));\n      if (!["running", "paused"].includes(activeNow?.status)) await startNextJoinJob(String(userId));\n      return showJoinQueue(chatId, userId);\n    }
     if (data.startsWith("join:remove:")) {
       const jobId = data.slice("join:remove:".length);
       const queue = joinQueues.get(String(userId)) || [];
@@ -1489,7 +1529,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const now = Date.now();
       for (const [key, task] of pending) if (!task || Number(task.expires) <= now) pending.delete(key);
       for (const [key, timestamp] of lastAction) if (now - timestamp > 60 * 60 * 1000) lastAction.delete(key);
-      for (const [key, job] of joinJobs) if (job.finishedAt && now - job.finishedAt > 60 * 60 * 1000) joinJobs.delete(key);
+      let joinStateChanged = false;\n      for (const [key, job] of joinJobs) if (job.finishedAt && now - job.finishedAt > 60 * 60 * 1000) { joinJobs.delete(key); joinStateChanged = true; }\n      if (joinStateChanged) void persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
     }, 60_000);
     stateCleanupTimer.unref?.();
     reminderTimer.unref?.();
