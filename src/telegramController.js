@@ -253,7 +253,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   async function handleDashboard(chatId, userId) {
     const own = getSession(sessionIdFor(userId));
-    const all = [...sessions.values()];
+    // A Telegram account must only see the WhatsApp sessions it owns.
+    const all = ownedSessions(userId);
     const online = all.filter((entry) => entry.status === "connected" && Boolean(entry.sock?.user) &&
       (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1)).length;
     const offline = Math.max(0, all.length - online);
@@ -270,7 +271,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       "╰━━━━━━━━━━━━━━━━━━╯\n\n" +
       `Selected section: ${sectionLabel(sessionIdFor(userId), userId)}\n` +
       `Your session: ${ownOnline ? "🟢 ONLINE" : "🔴 OFFLINE"}\n` +
-      `Connected sessions: ${online}\nOffline sessions: ${offline}\n` +
+      `Your connected sections: ${online}\nYour offline sections: ${offline}\nYour total sections: ${all.length}\n` +
       `Your groups: ${groupCount}\n` +
       `Active WhatsApp commands: ${engine.uniqueCommands().length}\n\n` +
       "Use the buttons below to manage your own linked account.",
@@ -727,8 +728,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         { text: (group.subject || "Unnamed group").slice(0, 32) + " · " + (group.participants?.length || 0), callback_data: "ginfo:" + group.id },
         { text: "Admins", callback_data: "gadmins:" + group.id },
       ]);
+      if (!rows.length) return say(chatId, "YOUR WHATSAPP GROUPS · 0\n\nNo groups were found for this WhatsApp account yet. Once you join a group, it will appear here.");
       return say(chatId, "YOUR WHATSAPP GROUPS · " + groups.length + "\nChoose a group to inspect it or view its admins. Showing up to 45 groups.", {
-        reply_markup: { inline_keyboard: rows.length ? rows : [[{ text: "No groups found", callback_data: "noop" }]] },
+        reply_markup: { inline_keyboard: rows },
       });
     } catch (error) {
       return say(chatId, "Couldn't load groups: " + error.message);
@@ -738,7 +740,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function handleCallback(query) {
     const userId = query.from?.id;
     const chatId = query.message?.chat?.id;
-    const data = query.data;
+    const data = String(query.data || "");
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
     if (ownerIds.size > 0 && !isOwner(userId)) {
@@ -784,7 +786,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) return say(chatId, "Invalid group selection.");
       return runWhatsAppCommand(chatId, userId, "admins " + groupJid);
     }
-    if (data === "noop") return;
+
     if (data.startsWith("chat:")) {
       const token = data.slice(5);
       const target = replyTargets.get(token);
@@ -920,13 +922,15 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (!task || task.type !== "confirm_logout" || task.expires < Date.now()) return say(chatId, "This confirmation expired.");
       pending.delete(String(userId));
       const entry = getSession(task.sessionId);
-      try { await entry?.sock?.logout?.(); } catch {}
-      if (entry?.authDir) {
-        const fs = await import("node:fs/promises");
-        await fs.rm(entry.authDir, { recursive: true, force: true });
+      try { await entry?.sock?.logout?.(); } catch (error) {
+        console.warn("[TELEGRAM LOGOUT]", error?.message || error);
       }
+      if (entry?.authDir) await fs.rm(entry.authDir, { recursive: true, force: true });
       return say(chatId, "WhatsApp session disconnected and local credentials removed.", { reply_markup: menuKeyboard() });
     }
+
+    // Never leave a Telegram button silently unhandled.
+    return say(chatId, "That control is no longer available. Open /start to refresh the VOID SPAM menu.", { reply_markup: menuKeyboard() });
   }
 
   async function poll() {
