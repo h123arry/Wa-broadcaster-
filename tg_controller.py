@@ -7,13 +7,16 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command
 from aiogram.types import Message, ReplyKeyboardMarkup, KeyboardButton
 
-BOT_TOKEN = os.getenv("TG_BOT_TOKEN", "9050415150:AAFnV7y-yDCs6VdAk4eLrASGOQdYGly58h4")
+BOT_TOKEN = os.getenv("TG_BOT_TOKEN", "").strip()
 BRIDGE_URL = os.getenv("TG_BRIDGE_URL", "http://127.0.0.1:3099")
-BRIDGE_KEY = os.getenv("TG_BRIDGE_KEY", "voh-local-bridge-key")
+BRIDGE_KEY = os.getenv("TG_BRIDGE_KEY", "").strip()
 UPLOAD_DIR = os.path.expanduser("~/wa-broadcaster/tg_uploads")
 STATE_FILE = os.path.expanduser("~/wa-broadcaster/tg_uploads/user_state.json")
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+if not BOT_TOKEN:
+    raise RuntimeError("TG_BOT_TOKEN must be configured in the environment; hard-coded bot tokens are not allowed.")
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
@@ -61,6 +64,8 @@ menu_kb = ReplyKeyboardMarkup(
 )
 
 async def post_bridge(path: str, payload: dict | None = None) -> dict:
+    if not BRIDGE_KEY:
+        raise RuntimeError("TG_BRIDGE_KEY must be configured in the environment.")
     headers = {"x-bridge-key": BRIDGE_KEY, "Content-Type": "application/json"}
     async with aiohttp.ClientSession() as session:
         async with session.post(f"{BRIDGE_URL}{path}", json=payload or {}, headers=headers, timeout=60) as resp:
