@@ -19,16 +19,16 @@ function toSansBold(value) {
  */
 export function styleTelegramText(value) {
   return String(value ?? "")
-    .replace(/WA BROADCASTER CONTROL CENTRE/gi, `${BRAND_NAME} · CONTROL CENTRE`)
-    .replace(/\\bVOID\\s*SPAM\\b|\\bVOIDSPAM\\b/gi, BRAND_NAME)
-    .split("\\n")
+    .replace(/WA BROADCASTER CONTROL CENTRE/gi, BRAND_NAME + " · " + toSansBold("CONTROL CENTRE"))
+    .replace(/\bVOID\s*SPAM\b|\bVOIDSPAM\b/gi, BRAND_NAME)
+    .split("\n")
     .map((line) => {
       const trimmed = line.trim();
       if (!/^[A-Z][A-Z0-9 &/·:_()!?+.-]{2,48}$/.test(trimmed)) return line;
       const start = line.indexOf(trimmed);
       return line.slice(0, start) + toSansBold(trimmed) + line.slice(start + trimmed.length);
     })
-    .join("\\n");
+    .join("\n");
 }
 
 export function styleInlineKeyboard(markup) {
