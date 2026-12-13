@@ -249,6 +249,7 @@ export function getCampaignSnapshot(sessionId) {
     errorSummary: { ...(st.errorSummary || {}) },
     recentErrors: (st.errors || []).slice(-5),
     uncertainRecipient: st.uncertainRecipient || null,
+    lastError: st.lastError || null,
     retryableFailures: (st.errors || []).filter((item) => item.retryable !== false).length,
     uncertainFailures: (st.errors || []).filter((item) => item.retryable === false).length,
   };
@@ -512,6 +513,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       errorSummary: st.errorSummary || {},
       recentErrors: st.errors.slice(-10),
       uncertainRecipient: st.uncertainRecipient || null,
+      lastError: st.lastError || null,
       retryableFailures: st.errors.filter((item) => item.retryable !== false).length,
       uncertainFailures: st.errors.filter((item) => item.retryable === false).length,
       retryAvailable: st.errors.some((item) => item.retryable !== false) && !["running", "paused", "interrupted"].includes(st.status),
