@@ -24,6 +24,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       .map((v) => v.trim())
       .filter(Boolean)
   );
+  if (ownerIds.size === 0) {
+    console.error("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS is empty. All controller actions are locked until the owner allowlist is configured.");
+  }
   const pending = new Map();
   const joinJobs = new Map();
   const joinQueues = new Map();
