@@ -6,6 +6,7 @@ import { createTelegramApi } from "./telegramApi.js";
 import { addVaultLinks, listVaultLinks } from "./linkVault.js";
 import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
+import { getCampaignSnapshot } from "./promoBridge.js";
 
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
@@ -329,6 +330,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       ] : []),
       ...(screen === "broadcast" ? [
         [{ text: "➕ Prepare campaign", callback_data: "broadcast:start" }, { text: "📊 Campaign status", callback_data: "broadcast:status" }],
+        [{ text: "🗓 Scheduled & history", callback_data: "broadcast:scheduled" }],
         [{ text: "⏸ Pause", callback_data: "broadcast:pause" }, { text: "▶️ Resume", callback_data: "broadcast:resume" }, { text: "⏹ Stop", callback_data: "broadcast:stop" }]
       ] : []),
       ...(screen === "sessions" ? ownedSessions(userId).slice(0, 8).map((row) => [{ text: (sectionLabel(row.id, userId) === sectionLabel(sessionIdFor(userId), userId) ? "✓ " : "") + sectionLabel(row.id, userId), callback_data: "nav:session:" + sectionLabel(row.id, userId) }]) : []),
@@ -365,18 +367,22 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       ].join("\n");
     }
     if (screen === "broadcast") {
+      const campaign = getCampaignSnapshot(sid);
       return [
         "📣 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · BROADCAST CENTRE",
-        "",
-        "Prepare a campaign for explicitly selected recipients.",
         "",
         "SELECTED SESSION",
         sectionLabel(sid, userId) + " · " + (connected ? "🟢 CONNECTED" : "🔴 NOT CONNECTED"),
         "",
-        "Campaign sending still requires recipient review and explicit confirmation.",
+        "CURRENT CAMPAIGN",
+        String(campaign.status || "idle").toUpperCase() + " · " + (campaign.sent || 0) + "/" + (campaign.total || 0) + " sent",
+        "Failed: " + (campaign.failed || 0) + " · Remaining: " + (campaign.remaining || 0),
+        "Progress: " + (campaign.progressPercent || 0) + "% · Success rate: " + (campaign.successRate || 0) + "%",
+        "State storage: " + (campaign.persistence === "durable" ? "D1 durable" : "VOLATILE · restart recovery unavailable"),
+        campaign.uncertainRecipient ? "Uncertain in-flight recipient: " + campaign.uncertainRecipient : "",
         "",
-        "Use the controls below to prepare a campaign or inspect its status."
-      ].join("\n");
+        "Campaign sending requires recipient review and explicit confirmation. Use Scheduled & history to inspect queued work and completed reports."
+      ].filter(Boolean).join("\n");
     }
     if (screen === "sessions") {
       const rows = ownedSessions(userId);
@@ -1534,6 +1540,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (data === "broadcast:start") return handleCampaign(chatId, userId);
     if (data === "broadcast:status") return runCampaignRoute("/campaign/status", chatId, userId);
+    if (data === "broadcast:scheduled") return runCampaignRoute("/campaign/scheduled", chatId, userId);
     if (data === "broadcast:pause") {
       await runCampaignRoute("/campaign/pause", chatId, userId);
       return renderAppScreen(chatId, userId, "broadcast", query.message?.message_id || null, false);
