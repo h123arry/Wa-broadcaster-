@@ -1724,7 +1724,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (data === "join:recover") {
       const interrupted = joinJobs.get(String(userId));
-      if (!interrupted || interrupted.status !== "interrupted") return say(chatId, "There is no interrupted join job to recover.");
+      if (!interrupted || !["interrupted", "checkpoint_failed"].includes(interrupted.status)) return say(chatId, "There is no interrupted join job to recover.");
       const queue = joinQueues.get(String(userId)) || [];
       if (queue.length >= 20) return say(chatId, "Your join queue is full. Remove a waiting job before recovering this one.");
       interrupted.status = "queued";
