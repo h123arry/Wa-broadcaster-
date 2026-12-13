@@ -374,7 +374,6 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
     attachPromoWelcome(entry.sock, sessionId);
 
-    const current = campaigns.get(sessionId);
     if (isCampaignActive(sessionId)) {
       throw new Error("A campaign is already active for this session. Stop or finish it before starting another.");
     }
@@ -383,8 +382,11 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const suppressedTargets = requestedTargets.filter((target) => campaignOptOuts.has(sessionId + ":" + target));
     const targets = requestedTargets.filter((target) => !campaignOptOuts.has(sessionId + ":" + target));
     const template = String(payload.text || "").trim();
-    const minDelay = Math.max(3000, Number(payload.minDelayMs || 4000));
-    const maxDelay = Math.max(minDelay, Number(payload.maxDelayMs || 8000));
+    const minDelay = Number(payload.minDelayMs ?? 4000);
+    const maxDelay = Number(payload.maxDelayMs ?? 8000);
+    if (!Number.isFinite(minDelay) || !Number.isFinite(maxDelay) || minDelay < 3000 || maxDelay < minDelay || maxDelay > 120000) {
+      throw new Error("Campaign pacing must be 3–120 seconds, with maximum delay at least the minimum.");
+    }
     if (!targets.length || !template) throw new Error(suppressedTargets.length ? "All selected recipients are on your opt-out list. No messages were sent." : "Missing targets or text");
     if (targets.length > 200) throw new Error("A campaign is limited to 200 explicitly supplied targets.");
     if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) {
