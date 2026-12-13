@@ -205,7 +205,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const file = await api("getFile", { file_id: fileId });
     if (!file?.file_path) throw new Error("Telegram did not return a media file path.");
     if (Number(file.file_size) > 15 * 1024 * 1024) throw new Error("Media is larger than the 15 MB controller limit.");
-    const response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(30000) });
+    let response;
+    try {
+      response = await fetch(`https://api.telegram.org/file/bot${token}/${file.file_path}`, { signal: AbortSignal.timeout(30000) });
+    } catch {
+      throw new Error("Could not reach Telegram media storage. Please retry the upload.");
+    }
     const declaredLength = Number(response.headers.get("content-length") || 0);
     if (declaredLength > 15 * 1024 * 1024) throw new Error("Media is larger than the 15 MB controller limit.");
     if (!response.ok) throw new Error("Could not download the Telegram attachment.");
