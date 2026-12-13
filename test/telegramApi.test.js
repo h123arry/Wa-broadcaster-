@@ -61,3 +61,16 @@ test("rate-limit retry budget is bounded", async () => {
   await assert.rejects(api("sendMessage", { chat_id: 1, text: "hello" }), /Too Many Requests/);
   assert.equal(calls, 3);
 });
+
+test("Telegram network failures do not expose the bot token in error messages", async () => {
+  const token = "sensitive-test-token";
+  const api = createTelegramApi({
+    token,
+    fetchImpl: async () => { throw new Error("request failed for https://api.telegram.org/bot" + token + "/sendMessage"); },
+  });
+  await assert.rejects(api("sendMessage", { chat_id: 1, text: "hello" }), (error) => {
+    assert.equal(error.code, "TELEGRAM_NETWORK_ERROR");
+    assert.equal(String(error.message).includes(token), false);
+    return true;
+  });
+});
