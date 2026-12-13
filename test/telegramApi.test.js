@@ -74,3 +74,49 @@ test("Telegram network failures do not expose the bot token in error messages", 
     return true;
   });
 });
+
+
+test("getUpdates retries transient gateway failures without replaying actions", async () => {
+  let calls = 0;
+  const waits = [];
+  const api = createTelegramApi({
+    token: "test-token",
+    fetchImpl: async () => {
+      calls++;
+      if (calls === 1) return response(502, { ok: false, error_code: 502, description: "Bad Gateway" });
+      return response(200, { ok: true, result: [{ update_id: 9 }] });
+    },
+    wait: async (ms) => { waits.push(ms); },
+  });
+  assert.deepEqual(await api("getUpdates"), [{ update_id: 9 }]);
+  assert.equal(calls, 2);
+  assert.deepEqual(waits, [750]);
+});
+
+test("getUpdates retries transient network failures", async () => {
+  let calls = 0;
+  const api = createTelegramApi({
+    token: "test-token",
+    fetchImpl: async () => {
+      calls++;
+      if (calls === 1) throw new TypeError("socket disconnected");
+      return response(200, { ok: true, result: [] });
+    },
+    wait: async () => {},
+  });
+  assert.deepEqual(await api("getUpdates"), []);
+  assert.equal(calls, 2);
+});
+
+test("cancelled polling requests stop immediately", async () => {
+  let calls = 0;
+  const controller = new AbortController();
+  controller.abort(new Error("service stopping"));
+  const api = createTelegramApi({
+    token: "test-token",
+    fetchImpl: async () => { calls++; throw new TypeError("aborted"); },
+    wait: async () => {},
+  });
+  await assert.rejects(api("getUpdates", {}, { signal: controller.signal }), /service stopping/);
+  assert.equal(calls, 0);
+});
