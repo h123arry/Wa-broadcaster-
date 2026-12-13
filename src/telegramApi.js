@@ -8,12 +8,20 @@ export function createTelegramApi({ token, fetchImpl = fetch, wait = sleep, maxR
   return async function telegramApi(method, payload = {}, options = {}) {
     let attempt = 0;
     while (true) {
-      const response = await fetchImpl(`${API}/bot${token}/${method}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: options.signal || AbortSignal.timeout(35000),
-      });
+      let response;
+      try {
+        response = await fetchImpl(`${API}/bot${token}/${method}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: options.signal || AbortSignal.timeout(35000),
+        });
+      } catch {
+        const error = new Error("Telegram API request failed because of a network or timeout error.");
+        error.code = "TELEGRAM_NETWORK_ERROR";
+        error.method = method;
+        throw error;
+      }
       const data = await response.json().catch(() => ({}));
       if (response.ok && data.ok) return data.result;
 
