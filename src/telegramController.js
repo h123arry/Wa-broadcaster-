@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTelegramApi } from "./telegramApi.js";
 import { addVaultLinks, listVaultLinks } from "./linkVault.js";
-import { styleInlineKeyboard } from "./telegramPresentation.js";
+import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
@@ -130,7 +130,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function say(chatId, text, extra = {}) {
     return api("sendMessage", {
       chat_id: chatId,
-      text: String(text).slice(0, 3900),
+      text: styleTelegramText(text).slice(0, 3900),
       disable_web_page_preview: true,
       ...extra,
       ...(extra.reply_markup ? { reply_markup: styleInlineKeyboard(extra.reply_markup) } : {}),
