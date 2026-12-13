@@ -55,7 +55,11 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (!job || !userId) continue;
       if (["running", "paused"].includes(job.status)) {
         job.status = "interrupted";
-        job.current = "Service restarted during this job. Review before resuming; the last invite outcome may be uncertain.";
+        if (job.inFlightCode) {
+          job.uncertainCodes = [...new Set([...(job.uncertainCodes || []), job.inFlightCode])];
+          job.inFlightCode = null;
+        }
+        job.current = "Service restarted during this job. Any in-flight invite was marked uncertain and will not be retried automatically.";
         job.interruptedAt = Date.now();
       }
       joinJobs.set(String(userId), job);
@@ -603,7 +607,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
 
   async function updateJoinProgress(chatId, job, final = false) {
-    void persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
+    await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
     const processed = Math.min(job.total, job.joined + job.failed + (job.skipped || 0));
     const remaining = Math.max(0, job.total - processed);
     const percent = job.total ? Math.round(processed / job.total * 100) : 0;
@@ -881,17 +885,24 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         }
       }
 
-      for (let i = 0; i < candidates.length; i++) {
+      const uncertainCodes = new Set(job.uncertainCodes || []);
+      const safeCandidates = candidates.filter((candidate) => !uncertainCodes.has(candidate.code));
+      job.skipped = (job.skipped || 0) + (candidates.length - safeCandidates.length);
+      for (let i = 0; i < safeCandidates.length; i++) {
         while (job.status === "paused" && !job.cancelled) await sleep(250);
         if (job.cancelled) break;
-        const candidate = candidates[i];
-        job.current = "Joining " + candidate.subject + " · " + (i + 1) + "/" + candidates.length;
+        const candidate = safeCandidates[i];
+        job.current = "Joining " + candidate.subject + " · " + (i + 1) + "/" + safeCandidates.length;
+        job.inFlightCode = candidate.code;
+        await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
         try {
           await entry.sock.groupAcceptInvite(candidate.code);
           job.joined++;
         } catch (error) {
           job.failed++;
           job.lastError = String(error?.message || error).slice(0, 180);
+        } finally {
+          job.inFlightCode = null;
         }
         await updateJoinProgress(job.chatId, job, false).catch(() => {});
         if (i < candidates.length - 1 && !job.cancelled) await sleep(job.delayMs);
