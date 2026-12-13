@@ -265,7 +265,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       ...(screen === "home" ? [[{ text: "Get started →", callback_data: "nav:next" }]] : [[{ text: "Continue →", callback_data: "nav:next" }]]),
       [{ text: "⚡ Join Manager", callback_data: "nav:join" }, { text: "📣 Broadcast", callback_data: "nav:broadcast" }],
       ...(screen === "join" ? [[{ text: "➕ Add invite links", callback_data: "join:start" }, { text: "📈 Monitor job", callback_data: "nav:join-monitor" }]] : []),
-      ...(screen === "broadcast" ? [[{ text: "➕ Prepare campaign", callback_data: "broadcast:start" }, { text: "📊 Campaign status", callback_data: "broadcast:status" }]] : []),
+      ...(screen === "broadcast" ? [
+        [{ text: "➕ Prepare campaign", callback_data: "broadcast:start" }, { text: "📊 Campaign status", callback_data: "broadcast:status" }],
+        [{ text: "⏸ Pause", callback_data: "broadcast:pause" }, { text: "▶️ Resume", callback_data: "broadcast:resume" }, { text: "⏹ Stop", callback_data: "broadcast:stop" }]
+      ] : []),
       ...(screen === "sessions" ? ownedSessions(userId).slice(0, 8).map((row) => [{ text: (sectionLabel(row.id, userId) === sectionLabel(sessionIdFor(userId), userId) ? "✓ " : "") + sectionLabel(row.id, userId), callback_data: "nav:session:" + sectionLabel(row.id, userId) }]) : []),
       [{ text: "📱 Sessions", callback_data: "nav:sessions" }, { text: "📊 Reports", callback_data: "nav:reports" }],
     ] };
@@ -1102,6 +1105,18 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (data === "broadcast:start") return handleCampaign(chatId, userId);
     if (data === "broadcast:status") return runCampaignRoute("/campaign/status", chatId, userId);
+    if (data === "broadcast:pause") {
+      await runCampaignRoute("/campaign/pause", chatId, userId);
+      return renderAppScreen(chatId, userId, "broadcast", query.message?.message_id || null, false);
+    }
+    if (data === "broadcast:resume") {
+      await runCampaignRoute("/campaign/resume", chatId, userId);
+      return renderAppScreen(chatId, userId, "broadcast", query.message?.message_id || null, false);
+    }
+    if (data === "broadcast:stop") {
+      await runCampaignRoute("/campaign/stop", chatId, userId);
+      return renderAppScreen(chatId, userId, "broadcast", query.message?.message_id || null, false);
+    }
     if (data === "campaign") return handleCampaign(chatId, userId);
     if (data === "help") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/help" });
     if (data === "expansion") {
