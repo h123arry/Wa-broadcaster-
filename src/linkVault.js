@@ -4,6 +4,7 @@ import { isDurableStateConfigured, readDurableState, writeDurableState } from ".
 
 const ROOT = path.resolve(process.env.WA_LINK_VAULT_DIR || "./data/link-vault");
 const COMMUNITY_KEY = "void-spam-community-link-vault-v1";
+let communityWriteQueue = Promise.resolve();
 
 function ownerKey(userId) {
   const value = String(userId || "").replace(/[^0-9]/g, "");
@@ -80,6 +81,7 @@ async function writeCommunityState(state) {
 }
 
 export async function addCommunityVaultLinks(rawLinks, source = "owner-import") {
+  const operation = communityWriteQueue.then(async () => {
   const state = await readCommunityState();
   const byCode = new Map(state.links.map((item) => [item.code, item]));
   const rejected = [];
@@ -106,6 +108,9 @@ export async function addCommunityVaultLinks(rawLinks, source = "owner-import") 
   const updatedAt = new Date().toISOString();
   await writeCommunityState({ version: 1, links, updatedAt });
   return { added, duplicates, rejected, total: links.length, updatedAt };
+  });
+  communityWriteQueue = operation.catch(() => {});
+  return operation;
 }
 
 export async function listCommunityVaultLinks({ query = "", offset = 0, limit = 10 } = {}) {
@@ -127,4 +132,10 @@ export async function listCommunityVaultLinks({ query = "", offset = 0, limit = 
 
 export function normalizeVaultInvite(raw) {
   return normalizeInvite(raw);
+}
+
+export async function getCommunityVaultLinksByCodes(codes = []) {
+  const state = await readCommunityState();
+  const wanted = new Set(codes.map((value) => String(value)));
+  return state.links.filter((item) => wanted.has(item.code));
 }
