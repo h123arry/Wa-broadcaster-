@@ -51,7 +51,22 @@ async function waitForPairingReady(entry, timeoutMs = 45000) {
   return Boolean(ready && entry.pairingReady);
 }
 
-async function createOrGetSession(rawSessionId = "default", { autoPromptCli = false, forceNew = false } = {}) {
+const sessionCreationLocks = new Map();
+
+async function createOrGetSession(rawSessionId = "default", options = {}) {
+  const sessionId = sanitizeSessionId(rawSessionId);
+  const existingOperation = sessionCreationLocks.get(sessionId);
+  if (existingOperation) return existingOperation;
+  const operation = createOrGetSessionUnlocked(sessionId, options);
+  sessionCreationLocks.set(sessionId, operation);
+  try {
+    return await operation;
+  } finally {
+    if (sessionCreationLocks.get(sessionId) === operation) sessionCreationLocks.delete(sessionId);
+  }
+}
+
+async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPromptCli = false, forceNew = false } = {}) {
   const sessionId = sanitizeSessionId(rawSessionId);
   const existing = sessions.get(sessionId);
   const resetLoggedOutSession = existing?.status === "logged_out";
