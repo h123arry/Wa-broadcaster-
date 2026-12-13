@@ -873,6 +873,7 @@ export async function handleExtendedBridgeRoute(reqUrl, payload, ctx) {
       return { ok: true, sessionId, connected: Boolean(sock?.user), user: sock?.user?.id || null };
 
     case "/session/reconnect":
+      assertSessionNotCampaignActive(sessionId, "reconnect");
       if (sock?.end) {
         try { sock.end(new Error("Reconnect requested")); } catch {}
       }
@@ -880,6 +881,7 @@ export async function handleExtendedBridgeRoute(reqUrl, payload, ctx) {
       return { ok: true, sessionId, status: "reconnecting" };
 
     case "/session/logout":
+      assertSessionNotCampaignActive(sessionId, "log out");
       if (sock?.logout) await sock.logout();
       return { ok: true, sessionId, status: "logged_out" };
 
