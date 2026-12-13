@@ -34,7 +34,7 @@ test("D1 state store writes and reads JSON using parameterized requests", async 
     calls.push({ url, options, body: JSON.parse(options.body) });
     const result = calls.length === 1
       ? [{ success: true, results: [], meta: { changes: 1 } }]
-      : [{ success: true, results: [{ state_json: "{\\"ready\\":true}" }] }];
+      : [{ success: true, results: [{ state_json: JSON.stringify({ ready: true })
     return { ok: true, status: 200, json: async () => ({ success: true, result }) };
   };
   try {
