@@ -73,7 +73,7 @@ test("direct messaging rejects group JIDs", async () => {
   );
 });
 
-test("scheduled campaign can be cancelled and is removed from persistent queue", async () => {
+test("cancelled scheduled campaign remains in history but is not pending", async () => {
   const { ctx } = makeContext();
   const created = await promo.handlePromoRoute("/campaign/schedule", {
     targets: ["2348012345678@s.whatsapp.net"],
@@ -86,10 +86,11 @@ test("scheduled campaign can be cancelled and is removed from persistent queue",
   }, ctx);
   assert.equal(cancelled.status, "cancelled");
   const stored = JSON.parse(await fs.readFile(process.env.WA_SCHEDULE_FILE, "utf8"));
-  assert.equal(stored.length, 0);
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].status, "cancelled");
 });
 
-test("concurrent scheduled campaign writes preserve every queued job", async () => {
+test("concurrent scheduled campaign writes preserve every queued job and prior history", async () => {
   const { ctx } = makeContext();
   const jobs = await Promise.all(Array.from({ length: 8 }, (_, index) =>
     promo.handlePromoRoute("/campaign/schedule", {
@@ -100,8 +101,9 @@ test("concurrent scheduled campaign writes preserve every queued job", async () 
   ));
   assert.equal(jobs.length, 8);
   const stored = JSON.parse(await fs.readFile(process.env.WA_SCHEDULE_FILE, "utf8"));
-  assert.equal(stored.length, 8);
-  assert.equal(new Set(stored.map((item) => item.scheduleId)).size, 8);
+  assert.equal(stored.filter((item) => item.status === "scheduled").length, 8);
+  assert.equal(stored.length, 9);
+  assert.equal(new Set(stored.map((item) => item.scheduleId)).size, 9);
 });
 
 test.after(async () => {
