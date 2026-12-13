@@ -262,7 +262,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     if (!Number.isFinite(minDelay) || !Number.isFinite(maxDelay) || minDelay < 3000 || maxDelay < minDelay || maxDelay > 120000) {
       throw new Error("Campaign pacing must be 3–120 seconds, with maximum delay at least the minimum.");
     }
-    if (targets.some((target) => !/^[0-9-]{5,40}@(s\\.whatsapp\\.net|g\\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
+    if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
     const scheduleId = "scheduled_" + sessionId + "_" + randomUUID();
     const scheduled = {
       scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets,
