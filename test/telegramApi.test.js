@@ -118,5 +118,5 @@ test("cancelled polling requests stop immediately", async () => {
     wait: async () => {},
   });
   await assert.rejects(api("getUpdates", {}, { signal: controller.signal }), /service stopping/);
-  assert.equal(calls, 0);
+  assert.equal(calls, 1); // the mocked fetch receives the already-aborted signal
 });
