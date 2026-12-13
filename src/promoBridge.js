@@ -169,11 +169,16 @@ async function persistCampaigns() {
 
 export function getCampaignSnapshot(sessionId) {
   const st = campaigns.get(sessionId);
-  if (!st) return { sessionId, status: "idle", sent: 0, failed: 0, total: 0, remaining: 0, progressPercent: 0, successRate: 0, errorSummary: {} };
+  if (!st) return {
+    sessionId, status: "idle", sent: 0, failed: 0, total: 0, remaining: 0,
+    progressPercent: 0, successRate: 0, errorSummary: {},
+    persistence: isDurableStateConfigured() ? "durable" : "volatile",
+  };
   const processed = st.sent + st.failed;
   return {
     sessionId,
     status: st.status,
+    persistence: isDurableStateConfigured() ? "durable" : "volatile",
     sent: st.sent,
     failed: st.failed,
     total: st.total,
@@ -403,11 +408,15 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
 
   if (reqUrl === "/campaign/status") {
     const st = campaigns.get(sessionId);
-    if (!st) return { ok: true, sessionId, status: "idle", sent: 0, total: 0, failed: 0 };
+    if (!st) return {
+      ok: true, sessionId, status: "idle", sent: 0, total: 0, failed: 0,
+      persistence: isDurableStateConfigured() ? "durable" : "volatile",
+    };
     return {
       ok: true,
       sessionId,
       status: st.status,
+      persistence: isDurableStateConfigured() ? "durable" : "volatile",
       sent: st.sent,
       failed: st.failed,
       total: st.total,
