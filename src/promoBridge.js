@@ -321,6 +321,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
   }
 
   if (reqUrl === "/campaign/schedule") {
+    if ((process.env.RENDER_SERVICE_ID || process.env.RENDER) && !isDurableStateConfigured()) {
+      throw new Error("Scheduling is paused because Cloudflare D1 durable storage is not configured. No schedule was created.");
+    }
     const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
     const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((v) => String(v).trim()).filter(Boolean))];
@@ -390,6 +393,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
   }
 
   if (reqUrl === "/campaign/start") {
+    if ((process.env.RENDER_SERVICE_ID || process.env.RENDER) && !isDurableStateConfigured()) {
+      throw new Error("Campaign sending is paused because Cloudflare D1 durable checkpoints are not configured. No messages were sent.");
+    }
     const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
     attachPromoWelcome(entry.sock, sessionId);

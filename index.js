@@ -52,6 +52,16 @@ async function waitForPairingReady(entry, timeoutMs = 45000) {
   return Boolean(ready && entry.pairingReady);
 }
 
+async function waitForSessionConnection(entry, timeoutMs = 60000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (entry?.status === "connected" && entry?.sock?.user) return true;
+    if (entry?.status === "logged_out") return false;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return Boolean(entry?.status === "connected" && entry?.sock?.user);
+}
+
 const sessionCreationLocks = new Map();
 
 async function createOrGetSession(rawSessionId = "default", options = {}) {
@@ -304,6 +314,11 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       entry.manualStop = false;
       entry.restarting = false;
       await bootSocket();
+      const connected = await waitForSessionConnection(entry, 60000);
+      if (!connected) {
+        if (entry.status === "logged_out") throw new Error("WhatsApp rejected the saved credentials. Pair this session again.");
+        throw new Error("Reconnect did not reach WhatsApp's connected state within 60 seconds. Your saved credentials were kept; check status and retry.");
+      }
       return entry;
     })();
     try { return await entry.reconnectPromise; }
@@ -327,6 +342,7 @@ async function reconnectWhatsAppSession(rawSessionId) {
   if (entry.status === "logged_out") throw new Error("WhatsApp has revoked this session. Reconnect cannot restore revoked credentials; pair this session again.");
   if (typeof entry.reconnectNow !== "function") throw new Error("Reconnect is not ready for this session yet. Wait a few seconds and try again.");
   await entry.reconnectNow();
+  if (entry.status !== "connected" || !entry.sock?.user) throw new Error("Reconnect ended without a confirmed WhatsApp connection.");
   return { ok: true, sessionId, status: entry.status };
 }
 
@@ -398,6 +414,10 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 }
 
 async function restoreSavedTelegramSessions() {
+  if ((process.env.RENDER_SERVICE_ID || process.env.RENDER) && !process.env.WA_SESSIONS_DIR) {
+    console.warn("[SESSION STORAGE] WA_SESSIONS_DIR is not configured. WhatsApp auth files use ./wa_sessions on Render's default filesystem and may be lost on restart or redeploy. Cloudflare D1 protects bot metadata, not Baileys credentials.");
+  }
+  console.log("[SESSION STORAGE] WhatsApp auth directory:", SESSIONS_ROOT);
   await fs.mkdir(SESSIONS_ROOT, { recursive: true, mode: 0o700 });
   await fs.chmod(SESSIONS_ROOT, 0o700).catch(() => {});
   let entries = [];
