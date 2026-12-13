@@ -24,6 +24,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   );
   const pending = new Map();
   const joinJobs = new Map();
+  const joinQueues = new Map();
+  const joinDrafts = new Map();
   const activeSections = new Map();
   const appScreens = new Map();
   const campaignSettings = new Map();
@@ -641,11 +643,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   async function startNextJoinJob(userKey) {
     const queue = joinQueues.get(String(userKey)) || [];
-    if (!queue.length) {
-      const current = joinJobs.get(String(userKey));
-      if (current && !["running", "paused"].includes(current.status)) joinJobs.delete(String(userKey));
-      return;
-    }
+    if (!queue.length) return;
     const next = queue.shift();
     joinQueues.set(String(userKey), queue);
     await startJoinJob(next);
