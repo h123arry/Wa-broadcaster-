@@ -67,7 +67,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     for (const [userId, section] of Array.isArray(saved.sections) ? saved.sections : []) {
       if (userId && typeof section === "string" && /^[a-z0-9_-]{2,20}$/.test(section)) activeSections.set(String(userId), section);
     }
-    console.log("[JOIN QUEUE] Restored  + [...joinQueues.values()].reduce((sum, jobs) => sum + jobs.length, 0) + " waiting job(s) and " + joinJobs.size + " job record(s) from D1.");
+    console.log("[JOIN QUEUE] Restored " + [...joinQueues.values()].reduce((sum, jobs) => sum + jobs.length, 0) + " waiting job(s) and " + joinJobs.size + " job record(s) from D1.");
     await persistJoinState();
   }
   const activeSections = new Map();
