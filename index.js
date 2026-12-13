@@ -298,6 +298,19 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
   return entry;
 }
 
+async function logoutWhatsAppSession(rawSessionId) {
+  const sessionId = sanitizeSessionId(rawSessionId || defaultSessionId);
+  const entry = getSession(sessionId);
+  if (!entry) throw new Error(`Session '${sessionId}' not found`);
+  assertSessionNotCampaignActive(sessionId, "log out");
+  try {
+    await entry.sock?.logout?.();
+  } catch {}
+  await fs.rm(entry.authDir, { recursive: true, force: true });
+  sessions.delete(sessionId);
+  return { ok: true, sessionId, wiped: true };
+}
+
 async function requestPairingForSession(rawSessionId, rawPhone) {
   const sessionId = sanitizeSessionId(rawSessionId || defaultSessionId);
   const phone = String(rawPhone || "").replace(/\D/g, "");
@@ -474,16 +487,9 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/logout") {
-        const entry = getSession(sessionId);
-        if (!entry) throw new Error(`Session '${sessionId}' not found`);
-        assertSessionNotCampaignActive(sessionId, "log out");
-        try {
-          await entry.sock?.logout?.();
-        } catch {}
-        await fs.rm(entry.authDir, { recursive: true, force: true });
-        sessions.delete(sessionId);
-        res.writeHead(200, { "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ ok: true, sessionId, wiped: true }));
+        const result = await logoutWhatsAppSession(sessionId);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify(result));
       }
 
       if (pathname === "/status") {
@@ -654,7 +660,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
 
-telegramController = startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
+telegramController = startTelegramController({ requestPairingForSession, createOrGetSession, getSession, logoutSession: logoutWhatsAppSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
 
 let shuttingDown = false;
 function shutdown(signal) {
