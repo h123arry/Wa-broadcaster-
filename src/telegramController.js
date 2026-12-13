@@ -361,7 +361,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function handleJoinStatus(chatId, userId) {
     const job = joinJobs.get(String(userId));
     if (!job) {
-      return say(chatId, "📈 JOIN JOB MONITOR\\n\\nNo join job has been started in this session yet.", { reply_markup: menuKeyboard() });
+      return say(chatId, "📈 JOIN JOB MONITOR\n\nNo join job has been started in this session yet.", { reply_markup: menuKeyboard() });
     }
     const processed = Math.min(job.total, job.joined + job.failed);
     const remaining = Math.max(0, job.total - processed);
@@ -381,7 +381,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       "Elapsed: " + elapsed + "s",
       "Job: " + job.id,
       job.status === "running" ? "" : "Success rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%"
-    ].filter(Boolean).join("\\n");
+    ].filter(Boolean).join("\n");
     return say(chatId, report, { reply_markup: menuKeyboard() });
   }
 
