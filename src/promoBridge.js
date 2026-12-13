@@ -96,7 +96,11 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
     if (["running", "paused"].includes(state.status)) {
       state.status = "interrupted";
       state.interruptedAt = new Date().toISOString();
-      state.lastNotice = "Service restarted during campaign. Review delivery history before starting another campaign.";
+      state.uncertainRecipient = state.inFlightJid || null;
+      state.inFlightJid = null;
+      state.lastNotice = state.uncertainRecipient
+        ? "Service restarted during delivery to one recipient. Its outcome is uncertain and it will not be retried automatically."
+        : "Service restarted during campaign. Review delivery history before starting another campaign.";
     }
     campaigns.set(state.sessionId, state);
   }
@@ -183,6 +187,9 @@ export function getCampaignSnapshot(sessionId) {
     suppressed: st.suppressed || 0,
     errorSummary: { ...(st.errorSummary || {}) },
     recentErrors: (st.errors || []).slice(-5),
+    uncertainRecipient: st.uncertainRecipient || null,
+    retryableFailures: (st.errors || []).filter((item) => item.retryable !== false).length,
+    uncertainFailures: (st.errors || []).filter((item) => item.retryable === false).length,
   };
 }
 
@@ -295,8 +302,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const previous = campaigns.get(sessionId);
     if (!previous?.errors?.length) throw new Error("There are no failed recipients to retry.");
     if (["running", "paused"].includes(previous.status)) throw new Error("Pause or finish the current campaign before retrying failures.");
-    const targets = [...new Set(previous.errors.map((item) => item.jid).filter(Boolean))];
-    if (!targets.length) throw new Error("No retryable recipient IDs were recorded.");
+    const targets = [...new Set(previous.errors.filter((item) => item.retryable !== false).map((item) => item.jid).filter(Boolean))];
+    if (!targets.length) throw new Error("No confirmed failed recipients are safe to retry. A connection failure or restart may have an uncertain delivery outcome.");
     return handlePromoRoute("/campaign/start", { targets, text: previous.template, minDelayMs: previous.minDelay, maxDelayMs: previous.maxDelay }, { sessionId, createOrGetSession });
   }
 
@@ -354,6 +361,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         }
         const jid = state.targets[state.index];
         state.index++;
+        state.inFlightJid = jid;
+        await persistCampaigns().catch((error) => console.error("[CAMPAIGN CHECKPOINT]", error?.message || error));
         try {
           const msgText = applySpintax(state.template);
           await entry.sock.sendMessage(jid, { text: msgText });
@@ -362,7 +371,10 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           state.failed++;
           const category = classifyDeliveryError(err);
           state.errorSummary[category]++;
-          state.errors.push({ jid, category, error: err?.message || String(err) });
+          state.errors.push({ jid, category, retryable: category !== "connection", error: err?.message || String(err) });
+        } finally {
+          state.inFlightJid = null;
+        }
           if (category === "rate_limited") {
             state.rateLimitStreak++;
             await sleep(Math.min(60000, 15000 * state.rateLimitStreak));
@@ -409,7 +421,10 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       completedAt: st.completedAt,
       errorSummary: st.errorSummary || {},
       recentErrors: st.errors.slice(-10),
-      retryAvailable: st.errors.length > 0 && !["running", "paused"].includes(st.status),
+      uncertainRecipient: st.uncertainRecipient || null,
+      retryableFailures: st.errors.filter((item) => item.retryable !== false).length,
+      uncertainFailures: st.errors.filter((item) => item.retryable === false).length,
+      retryAvailable: st.errors.some((item) => item.retryable !== false) && !["running", "paused", "interrupted"].includes(st.status),
     };
   }
 
