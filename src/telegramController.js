@@ -266,7 +266,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       ...(screen === "home" ? [] : [back]),
       ...(screen === "home" ? [[{ text: "Get started →", callback_data: "nav:next" }]] : [[{ text: "Continue →", callback_data: "nav:next" }]]),
       [{ text: "⚡ Join Manager", callback_data: "nav:join" }, { text: "📣 Broadcast", callback_data: "nav:broadcast" }],
-      ...(screen === "join" ? [[{ text: "➕ Add invite links", callback_data: "join:start" }, { text: "📈 Monitor job", callback_data: "nav:join-monitor" }]] : []),
+      ...(screen === "join" ? [
+        [{ text: "➕ Prepare join job", callback_data: "join:start" }, { text: "📈 Monitor job", callback_data: "nav:join-monitor" }],
+        [{ text: "📋 View queue", callback_data: "join:queue-list" }]
+      ] : []),
       ...(screen === "broadcast" ? [
         [{ text: "➕ Prepare campaign", callback_data: "broadcast:start" }, { text: "📊 Campaign status", callback_data: "broadcast:status" }],
         [{ text: "⏸ Pause", callback_data: "broadcast:pause" }, { text: "▶️ Resume", callback_data: "broadcast:resume" }, { text: "⏹ Stop", callback_data: "broadcast:stop" }]
@@ -294,9 +297,11 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         sectionLabel(sid, userId) + " · " + (connected ? "🟢 CONNECTED" : "🔴 NOT CONNECTED"),
         "",
         "CURRENT OPERATION",
-        job ? (String(job.status).toUpperCase() + " · " + processed + "/" + job.total + " processed · " + percent + "%") : "No join operation yet.",
+        job ? (String(job.status).toUpperCase() + " · " + processed + "/" + job.total + " processed · " + percent + "%") : "No active join operation.",
+        "WAITING QUEUE",
+        String((joinQueues.get(String(userId)) || []).length) + " job(s) waiting",
         "",
-        "Choose an action below. Your existing join engine and confirmation step remain in place."
+        "Prepare another batch while one runs. Configure its delay and Smart Join filter, then add it to the queue. It starts automatically when the active job finishes."
       ].join("\n");
     }
     if (screen === "broadcast") {
@@ -1322,6 +1327,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const active = joinJobs.get(String(userId));
       if (["running", "paused"].includes(active?.status)) {
         const queue = joinQueues.get(String(userId)) || [];
+        if (queue.length >= 20) return say(chatId, "Your join queue is full (20 waiting jobs). Wait for one to start or remove a queued job.");
         queue.push(job);
         joinQueues.set(String(userId), queue);
         return say(chatId, "📥 ADDED TO JOIN QUEUE\n\nPosition: " + queue.length + "\nInvites: " + job.total + "\nDelay: " + (job.delayMs / 1000) + "s\nSmart Join: " + (job.smartJoin ? "ON · minimum " + job.minMembers : "OFF") + "\n\nIt will start automatically when the current job finishes.", { reply_markup: { inline_keyboard: [[{ text: "📋 View queue", callback_data: "join:queue-list" }, { text: "📈 Monitor", callback_data: "nav:join-monitor" }]] } });
