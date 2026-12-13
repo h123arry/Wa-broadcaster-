@@ -207,6 +207,13 @@ export function isCampaignActive(sessionId) {
     ["running", "paused"].includes(campaigns.get(String(sessionId))?.status);
 }
 
+export function assertSessionNotCampaignActive(sessionId, action = "modify this WhatsApp session") {
+  if (isCampaignActive(sessionId)) {
+    throw new Error(`Cannot ${action} while a campaign is active for this WhatsApp session. Stop or finish the campaign first.`);
+  }
+  return true;
+}
+
 export function setLegacyCampaignActive(sessionId, active) {
   if (active) legacyCampaignSessions.add(String(sessionId));
   else legacyCampaignSessions.delete(String(sessionId));
