@@ -32,7 +32,7 @@ test("D1 state store writes and reads JSON using parameterized requests", async 
   const calls = [];
   globalThis.fetch = async (url, options) => {
     calls.push({ url, options, body: JSON.parse(options.body) });
-    const result = calls.length === 1
+    const result = calls.length <= 2
       ? [{ success: true, results: [], meta: { changes: 1 } }]
       : [{ success: true, results: [{ state_json: JSON.stringify({ ready: true }) }] }];
     return { ok: true, status: 200, json: async () => ({ success: true, result }) };
@@ -42,8 +42,9 @@ test("D1 state store writes and reads JSON using parameterized requests", async 
     await writeDurableState("queue", { ready: true });
     const value = await readDurableState("queue", null);
     assert.deepEqual(value, { ready: true });
-    assert.deepEqual(calls[0].body.params.slice(0, 2), ["queue", JSON.stringify({ ready: true })]);
-    assert.equal(calls[1].body.sql.includes("?"), true);
+    assert.match(calls[0].body.sql, /CREATE TABLE IF NOT EXISTS bot_state/);
+    assert.deepEqual(calls[1].body.params.slice(0, 2), ["queue", JSON.stringify({ ready: true })]);
+    assert.equal(calls[2].body.sql.includes("?"), true);
     assert.equal(calls[0].options.headers.authorization, "Bearer test-token");
   } finally {
     globalThis.fetch = previous.fetch;
