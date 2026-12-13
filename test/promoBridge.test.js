@@ -167,6 +167,58 @@ test("concurrent scheduled campaign writes preserve every queued job and prior h
   assert.equal(new Set(stored.map((item) => item.scheduleId)).size, 9);
 });
 
+
+test("campaign stops when a post-delivery durable checkpoint fails", async () => {
+  const previous = {
+    account: process.env.CF_ACCOUNT_ID,
+    database: process.env.CF_D1_DATABASE_ID,
+    token: process.env.CF_API_TOKEN,
+    fetch: globalThis.fetch,
+  };
+  process.env.CF_ACCOUNT_ID = "account";
+  process.env.CF_D1_DATABASE_ID = "database";
+  process.env.CF_API_TOKEN = "test-token";
+  let queryCount = 0;
+  globalThis.fetch = async () => {
+    queryCount++;
+    if (queryCount >= 4) {
+      return { ok: false, status: 503, statusText: "Unavailable", json: async () => ({ success: false, errors: [{ message: "simulated D1 outage" }] }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ success: true, result: [{ results: [], meta: { changes: 1 } }] }) };
+  };
+  const sessionId = "tg_90001";
+  const { ctx } = makeContext();
+  ctx.sessionId = sessionId;
+  ctx.createOrGetSession = async () => {
+    const session = await makeContext().ctx.createOrGetSession();
+    session.sock.ev = { on() {} };
+    return session;
+  };
+  try {
+    await promo.handlePromoRoute("/campaign/start", {
+      targets: ["2348012345678@s.whatsapp.net"],
+      text: "Checkpoint test",
+      minDelayMs: 3000,
+      maxDelayMs: 3000,
+    }, ctx);
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const snapshot = await promo.handlePromoRoute("/campaign/status", {}, ctx);
+      if (snapshot.status === "checkpoint_failed") {
+        assert.equal(snapshot.uncertainRecipient, "2348012345678@s.whatsapp.net");
+        assert.match(snapshot.lastError || promo.getCampaignSnapshot(sessionId).lastError || "", /checkpoint could not be saved/);
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.fail("Campaign did not stop after the simulated D1 checkpoint failure.");
+  } finally {
+    globalThis.fetch = previous.fetch;
+    for (const [key, value] of [["CF_ACCOUNT_ID", previous.account], ["CF_D1_DATABASE_ID", previous.database], ["CF_API_TOKEN", previous.token]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});
+
 test.after(async () => {
   await fs.rm(tempRoot, { recursive: true, force: true });
 });
