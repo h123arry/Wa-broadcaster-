@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 
 const campaigns = new Map();
+const legacyCampaignSessions = new Set();
 const campaignHistory = [];
 const campaignOptOuts = new Set();
 const scheduledCampaigns = new Map();
@@ -202,7 +203,13 @@ async function persistCampaigns() {
 }
 
 export function isCampaignActive(sessionId) {
-  return ["running", "paused"].includes(campaigns.get(String(sessionId))?.status);
+  return legacyCampaignSessions.has(String(sessionId)) ||
+    ["running", "paused"].includes(campaigns.get(String(sessionId))?.status);
+}
+
+export function setLegacyCampaignActive(sessionId, active) {
+  if (active) legacyCampaignSessions.add(String(sessionId));
+  else legacyCampaignSessions.delete(String(sessionId));
 }
 
 export function isCampaignOptedOut(sessionId, jid) {
@@ -361,7 +368,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     attachPromoWelcome(entry.sock, sessionId);
 
     const current = campaigns.get(sessionId);
-    if (current && ["running", "paused"].includes(current.status)) {
+    if (isCampaignActive(sessionId)) {
       throw new Error("A campaign is already active for this session. Stop or finish it before starting another.");
     }
     const rawTargets = Array.isArray(payload.targets) ? payload.targets : [];
