@@ -610,6 +610,107 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     return say(chatId, report, { reply_markup: menuKeyboard() });
   }
 
+  function showJoinDraft(chatId, userId, draft) {
+    const active = joinJobs.get(String(userId));
+    const queue = joinQueues.get(String(userId)) || [];
+    const busy = ["running", "paused"].includes(active?.status);
+    return say(chatId, [
+      "⚡ VOID SPAM · JOIN SETUP", "",
+      "Invites: " + draft.links.length,
+      "Delay: " + (draft.delayMs / 1000) + " seconds",
+      "Smart Join: " + (draft.smartJoin ? "ON" : "OFF"),
+      "Minimum members: " + draft.minMembers, "",
+      busy ? "Confirm to add this job to the queue." : "Confirm to start this batch.",
+      "Jobs waiting: " + queue.length
+    ].join("\n"), { reply_markup: { inline_keyboard: [
+      [{ text: "⏱ Set delay", callback_data: "join:delay" }, { text: "🧠 Smart Join " + (draft.smartJoin ? "ON" : "OFF"), callback_data: "join:smart" }],
+      [{ text: "👥 Min members: " + draft.minMembers, callback_data: "join:minimum" }],
+      [{ text: busy ? "📥 Add to Queue" : "▶️ Start Join", callback_data: "confirm_join" }, { text: "Cancel", callback_data: "cancel" }],
+      [{ text: "📋 View queue", callback_data: "join:queue-list" }]
+    ] } });
+  }
+
+  async function showJoinQueue(chatId, userId) {
+    const queue = joinQueues.get(String(userId)) || [];
+    const active = joinJobs.get(String(userId));
+    const rows = queue.map((job, i) => (i + 1) + ". " + job.total + " links · " + (job.delayMs / 1000) + "s · Smart Join " + (job.smartJoin ? "ON ≥" + job.minMembers : "OFF"));
+    const keyboard = queue.map((job, i) => [{ text: "✕ Remove #" + (i + 1), callback_data: "join:remove:" + i }]);
+    keyboard.push([{ text: "↻ Refresh", callback_data: "join:queue-list" }, { text: "⌂ Join Manager", callback_data: "nav:join" }]);
+    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
+  }
+
+  async function startNextJoinJob(userKey) {
+    const queue = joinQueues.get(String(userKey)) || [];
+    if (!queue.length) {
+      const current = joinJobs.get(String(userKey));
+      if (current && !["running", "paused"].includes(current.status)) joinJobs.delete(String(userKey));
+      return;
+    }
+    const next = queue.shift();
+    joinQueues.set(String(userKey), queue);
+    await startJoinJob(next);
+  }
+
+  async function startJoinJob(job) {
+    const userKey = String(job.userId);
+    joinJobs.set(userKey, job);
+    job.status = "running";
+    job.startedAt = Date.now();
+    const entry = getSession(job.sessionId);
+    if (!entry?.sock?.user) {
+      job.status = "failed";
+      job.finishedAt = Date.now();
+      job.current = "WhatsApp session disconnected before this job could start";
+      await updateJoinProgress(job.chatId, job, true).catch(() => {});
+      return startNextJoinJob(userKey);
+    }
+    const initial = await say(job.chatId, "⚡ VOID SPAM · JOIN OPERATION\n\nStarting join job…", { reply_markup: { inline_keyboard: [[{ text: "📈 Monitor", callback_data: "nav:join-monitor" }, { text: "⏸ Pause", callback_data: "pause_join" }, { text: "⏹ Stop", callback_data: "cancel_join" }]] } });
+    job.progressMessageId = initial?.message_id || null;
+    await updateJoinProgress(job.chatId, job, false);
+    void (async () => {
+      for (let i = 0; i < job.links.length; i++) {
+        while (job.status === "paused" && !job.cancelled) await sleep(250);
+        if (job.cancelled) break;
+        const match = String(job.links[i]).match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
+        job.current = "Invite " + (i + 1) + " of " + job.total;
+        if (!match) { job.failed++; continue; }
+        try {
+          if (job.smartJoin) {
+            const info = await entry.sock.groupGetInviteInfo(match[1]);
+            const members = Number(info?.size || 0);
+            if (!members || members < job.minMembers) {
+              job.failed++;
+              job.skipped = (job.skipped || 0) + 1;
+              job.current = "Skipped · " + (info?.subject || "Group") + " · " + (members || "unknown") + " members";
+              await updateJoinProgress(job.chatId, job, false);
+              continue;
+            }
+          }
+          await entry.sock.groupAcceptInvite(match[1]);
+          job.joined++;
+        } catch (error) {
+          job.failed++;
+          job.lastError = String(error?.message || error).slice(0, 180);
+        }
+        await updateJoinProgress(job.chatId, job, false);
+        if (i < job.links.length - 1 && !job.cancelled) await sleep(job.delayMs);
+      }
+      job.status = job.cancelled ? "cancelled" : "completed";
+      job.finishedAt = Date.now();
+      job.current = "";
+      job.elapsedSeconds = ((job.finishedAt - job.startedAt) / 1000).toFixed(1);
+      await updateJoinProgress(job.chatId, job, true);
+      await startNextJoinJob(userKey);
+    })().catch(async (error) => {
+      job.status = "failed";
+      job.finishedAt = Date.now();
+      job.current = "Stopped after an unexpected error";
+      console.error("[TELEGRAM JOIN JOB]", error?.message || error);
+      await updateJoinProgress(job.chatId, job, true).catch(() => {});
+      await startNextJoinJob(userKey);
+    });
+  }
+
   async function handleJoin(chatId, userId) {
     const existingJob = joinJobs.get(String(userId));
     if (["running", "paused"].includes(existingJob?.status)) {
@@ -882,6 +983,22 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
 
+    if (task?.type === "join_setting" && task.expires >= now && !text.startsWith("/")) {
+      const draft = joinDrafts.get(userKey);
+      if (!draft) { pending.delete(userKey); return say(chatId, "Join setup expired. Start again."); }
+      const value = Number(text.trim());
+      if (!Number.isInteger(value)) return say(chatId, "Please send a whole number.");
+      if (task.setting === "delayMs") {
+        if (value < 1 || value > 120) return say(chatId, "Delay must be between 1 and 120 seconds.");
+        draft.delayMs = value * 1000;
+      } else {
+        if (value < 1 || value > 100000) return say(chatId, "Minimum members must be between 1 and 100,000.");
+        draft.minMembers = value;
+      }
+      pending.set(userKey, draft);
+      return showJoinDraft(chatId, user.id, draft);
+    }
+
     if (task?.type === "join" && task.expires >= now && !text.startsWith("/")) {
       const links = [...new Set(text.split(/\s+/).map((v) => {
         const match = v.match(/https?:\/\/chat\.whatsapp\.com\/[A-Za-z0-9]{15,}/i);
@@ -891,11 +1008,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         await say(chatId, "I couldn't find valid WhatsApp invite links. Send one link per line.");
         return;
       }
-      pending.set(userKey, { type: "confirm_join", sessionId: task.sessionId, links, expires: Date.now() + 5 * 60_000 });
-      await say(chatId, `I found ${links.length} unique invite link(s). Confirm to join them in sequence with a delay between attempts.`, {
-        reply_markup: { inline_keyboard: [[{ text: "✅ Confirm join", callback_data: "confirm_join" }, { text: "Cancel", callback_data: "cancel" }]] },
-      });
-      return;
+      const draft = { type: "confirm_join", sessionId: task.sessionId, links, delayMs: 4000, smartJoin: false, minMembers: 500, expires: Date.now() + 10 * 60_000 };
+      joinDrafts.set(userKey, draft);
+      pending.set(userKey, draft);
+      return showJoinDraft(chatId, user.id, draft);
     }
 
     if ((task?.type === "campaign" || task?.type === "schedule_campaign") && task.expires >= now && !text.startsWith("/")) {
@@ -1175,65 +1291,46 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
       }, task.sessionId);
     }
+    if (data === "join:delay" || data === "join:minimum") {
+      const draft = joinDrafts.get(String(userId));
+      if (!draft) return say(chatId, "Join setup expired. Start again.");
+      pending.set(String(userId), { type: "join_setting", setting: data === "join:delay" ? "delayMs" : "minMembers", expires: Date.now() + 5 * 60_000 });
+      return say(chatId, data === "join:delay" ? "Send delay in seconds (1–120). Example: 4" : "Send minimum group members. Example: 500");
+    }
+    if (data === "join:smart") {
+      const draft = joinDrafts.get(String(userId));
+      if (!draft) return say(chatId, "Join setup expired. Start again.");
+      draft.smartJoin = !draft.smartJoin;
+      pending.set(String(userId), draft);
+      return showJoinDraft(chatId, userId, draft);
+    }
+    if (data === "join:queue-list") return showJoinQueue(chatId, userId);
+    if (data.startsWith("join:remove:")) {
+      const index = Number(data.slice("join:remove:".length));
+      const queue = joinQueues.get(String(userId)) || [];
+      if (!Number.isInteger(index) || index < 0 || index >= queue.length) return say(chatId, "That queued job is no longer available.");
+      queue[index].status = "cancelled";
+      queue.splice(index, 1);
+      await say(chatId, "Queued job removed. The active job was not affected.");
+      return showJoinQueue(chatId, userId);
+    }
     if (data === "confirm_join") {
-      const task = pending.get(String(userId));
-      if (!task || task.type !== "confirm_join" || task.expires < Date.now()) return say(chatId, "This confirmation expired. Start again with Join groups.");
-      const activeJob = joinJobs.get(String(userId));
-      if (["running", "paused"].includes(activeJob?.status)) {
-        pending.delete(String(userId));
-        return say(chatId, "A join operation is already running. I kept it safe and did not start a duplicate batch.", {
-          reply_markup: { inline_keyboard: [[{ text: "📈 Open current monitor", callback_data: "nav:join-monitor" }, { text: "⏹ Stop current job", callback_data: "cancel_join" }]] }
-        });
-      }
+      const task = joinDrafts.get(String(userId));
+      if (!task || task.expires < Date.now()) return say(chatId, "This join setup expired. Start again.");
       pending.delete(String(userId));
-      const entry = getSession(task.sessionId);
-      if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
-      const job = { id: "join_" + userId + "_" + Date.now(), userId: String(userId), sessionId: task.sessionId, status: "running", cancelled: false, total: task.links.length, joined: 0, failed: 0, startedAt: Date.now(), current: "" };
-      joinJobs.set(String(userId), job);
-      const initial = await say(chatId, "⚡ VOID SPAM · JOIN OPERATION\n\nPreparing your invited-group queue…", {
-        reply_markup: { inline_keyboard: [[{ text: "📈 Open monitor", callback_data: "nav:join-monitor" }, { text: "⏹ Stop", callback_data: "cancel_join" }]] }
-      });
-      job.progressMessageId = initial?.message_id || null;
-      await updateJoinProgress(chatId, job, false);
-      void (async () => {
-        for (let i = 0; i < task.links.length; i++) {
-          while (job.status === "paused" && !job.cancelled) await sleep(250);
-          if (job.cancelled) break;
-          job.current = "Invite " + (i + 1) + " of " + job.total;
-          const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
-          if (!match) {
-            job.failed++;
-            // Invalid input is counted immediately, but batch UI edits to avoid
-            // flooding Telegram when a submitted list contains many bad links.
-            if ((i + 1) % 5 === 0 || i === task.links.length - 1) {
-              await updateJoinProgress(chatId, job, false);
-            }
-            continue;
-          }
-          try {
-            await entry.sock.groupAcceptInvite(match[1]);
-            job.joined++;
-          } catch {
-            job.failed++;
-          }
-          await updateJoinProgress(chatId, job, false);
-          if (i < task.links.length - 1 && !job.cancelled) await sleep(JOIN_DELAY_MS);
-        }
-        job.status = job.cancelled ? "cancelled" : "completed";
-        job.finishedAt = Date.now();
-        const processed = job.joined + job.failed;
-        const seconds = ((Date.now() - job.startedAt) / 1000).toFixed(1);
-        job.current = "";
-        job.elapsedSeconds = seconds;
-        await updateJoinProgress(chatId, job, true);
-      })().catch((error) => {
-        job.status = "failed";
-        job.finishedAt = Date.now();
-        console.error("[TELEGRAM JOIN JOB]", error?.message || error);
-        job.current = "Stopped after an unexpected error";
-        updateJoinProgress(chatId, job, true).catch((notifyError) => console.error("[TELEGRAM JOIN REPORT]", notifyError?.message || notifyError));
-      });
-      return say(chatId, "Join job " + job.id + " started for " + job.total + " invited groups. Use /canceljoin to stop it.");    }
+      joinDrafts.delete(String(userId));
+      if (!getSession(task.sessionId)?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
+      const job = { id: "join_" + userId + "_" + Date.now(), userId: String(userId), chatId, sessionId: task.sessionId, status: "queued", cancelled: false, links: [...task.links], total: task.links.length, joined: 0, failed: 0, startedAt: null, current: "", delayMs: task.delayMs, smartJoin: task.smartJoin, minMembers: task.minMembers, createdAt: Date.now(), progressMessageId: null };
+      const active = joinJobs.get(String(userId));
+      if (["running", "paused"].includes(active?.status)) {
+        const queue = joinQueues.get(String(userId)) || [];
+        queue.push(job);
+        joinQueues.set(String(userId), queue);
+        return say(chatId, "📥 ADDED TO JOIN QUEUE\n\nPosition: " + queue.length + "\nInvites: " + job.total + "\nDelay: " + (job.delayMs / 1000) + "s\nSmart Join: " + (job.smartJoin ? "ON · minimum " + job.minMembers : "OFF") + "\n\nIt will start automatically when the current job finishes.", { reply_markup: { inline_keyboard: [[{ text: "📋 View queue", callback_data: "join:queue-list" }, { text: "📈 Monitor", callback_data: "nav:join-monitor" }]] } });
+      }
+      await startJoinJob(job);
+      return;
+    }
     if (data === "logout") {
       const sid = sessionIdFor(userId);
       const entry = getSession(sid);
