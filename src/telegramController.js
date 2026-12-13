@@ -11,7 +11,7 @@ import { getCampaignSnapshot } from "./promoBridge.js";
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
 
-export function startTelegramController({ requestPairingForSession, createOrGetSession, getSession, sessions, engine, campaignRoute }) {
+export function startTelegramController({ requestPairingForSession, createOrGetSession, getSession, logoutSession, sessions, engine, campaignRoute }) {
   const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
   if (!token) {
     console.warn("[TELEGRAM] TELEGRAM_BOT_TOKEN is not set; Telegram controller is disabled.");
@@ -342,7 +342,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         [{ text: "⏸ Pause", callback_data: "broadcast:pause" }, { text: "▶️ Resume", callback_data: "broadcast:resume" }, { text: "⏹ Stop", callback_data: "broadcast:stop" }]
       ] : []),
       ...(screen === "sessions" ? ownedSessions(userId).slice(0, 8).map((row) => [{ text: (sectionLabel(row.id, userId) === sectionLabel(sessionIdFor(userId), userId) ? "✓ " : "") + sectionLabel(row.id, userId), callback_data: "nav:session:" + sectionLabel(row.id, userId) }]) : []),
-      ...(screen === "sessions" ? [[{ text: "➕ Add WhatsApp session", callback_data: "sessions:new" }]] : []),
+      ...(screen === "sessions" ? [
+        [{ text: "➕ Add WhatsApp session", callback_data: "sessions:new" }],
+        [{ text: "🔗 Pair selected session", callback_data: "sessions:pair" }, { text: "🚪 Log out selected", callback_data: "sessions:logout" }]
+      ] : []),
       [{ text: "📱 Sessions", callback_data: "nav:sessions" }, { text: "📊 Reports", callback_data: "nav:reports" }],
     ] };
   }
@@ -1468,6 +1471,24 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (data === "dashboard") return handleDashboard(chatId, userId);
     if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
+    if (data === "sessions:pair") return handlePair(chatId, userId);
+    if (data === "sessions:logout") {
+      const sid = sessionIdFor(userId);
+      if (!getSession(sid)) return say(chatId, "The selected session has no saved WhatsApp connection.");
+      return say(chatId, "LOG OUT OF SELECTED SESSION?\n\nSession: " + sectionLabel(sid, userId) + "\n\nThis disconnects WhatsApp and removes its local credentials. You will need to pair this session again. Other sessions will remain untouched.", {
+        reply_markup: { inline_keyboard: [[{ text: "Confirm logout", callback_data: "sessions:logout:confirm" }, { text: "Cancel", callback_data: "cancel" }]] }
+      });
+    }
+    if (data === "sessions:logout:confirm") {
+      const sid = sessionIdFor(userId);
+      if (typeof logoutSession !== "function") return say(chatId, "Session logout is temporarily unavailable.");
+      try {
+        await logoutSession(sid);
+        return renderAppScreen(chatId, userId, "sessions", query.message?.message_id || null, false);
+      } catch (error) {
+        return say(chatId, "Could not log out this session: " + String(error?.message || error).slice(0, 220));
+      }
+    }
     if (data === "sessions:new") {
       pending.set(String(userId), { type: "new_section", expires: Date.now() + 5 * 60_000 });
       return say(chatId, "Name your new WhatsApp session (2–20 letters, numbers, _ or -). I'll switch to it and let you pair it without changing your other sessions.");
