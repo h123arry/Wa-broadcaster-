@@ -526,7 +526,6 @@ const httpServer = http.createServer((req, res) => {
         if (!targets.length || targets.length > 200 || !text.trim() || text.length > 4000) throw new Error("Provide 1–200 explicit recipients and message text up to 4,000 characters.");
         if (targets.some((jid) => !/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid))) throw new Error("All recipients must be valid explicit WhatsApp JIDs.");
         if (!Number.isFinite(delayMs) || delayMs < 3000 || delayMs > 120000) throw new Error("Broadcast pacing must be between 3 and 120 seconds.");
-        if (targets.length > 1 && !String(payload.confirmation || "").trim()) throw new Error("Add a non-empty confirmation field after reviewing the recipient list before sending.");
 
         let sent = 0;
         const errors = [];
