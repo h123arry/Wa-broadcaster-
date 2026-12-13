@@ -543,7 +543,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const filled = Math.round(percent / 10);
     const bar = "█".repeat(filled) + "░".repeat(10 - filled);
     const elapsed = Math.max(0, Math.round(((job.finishedAt || Date.now()) - job.startedAt) / 1000));
-    const heading = job.status === "running" ? "🟢 RUNNING" : job.status === "completed" ? "✅ COMPLETED" : job.status === "cancelled" ? "⏹ CANCELLED" : "⚠️ " + String(job.status || "UNKNOWN").toUpperCase();
+    const heading = job.status === "running" ? "🟢 RUNNING" : job.status === "paused" ? "⏸ PAUSED" : job.status === "completed" ? "✅ COMPLETED" : job.status === "cancelled" ? "⏹ CANCELLED" : "⚠️ " + String(job.status || "UNKNOWN").toUpperCase();
     const body = [
       "⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN OPERATION",
       "",
@@ -560,7 +560,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       final ? "Success rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%" : ""
     ].filter(Boolean).join("\n");
     const keyboard = { inline_keyboard: [
-      [{ text: "📈 Open monitor", callback_data: "nav:join-monitor" }, ...(job.status === "running" ? [{ text: "⏹ Stop", callback_data: "cancel_join" }] : [])],
+      [{ text: "📈 Open monitor", callback_data: "nav:join-monitor" }, ...(job.status === "running" ? [{ text: "⏸ Pause", callback_data: "pause_join" }, { text: "⏹ Stop", callback_data: "cancel_join" }] : job.status === "paused" ? [{ text: "▶️ Resume", callback_data: "resume_join" }, { text: "⏹ Stop", callback_data: "cancel_join" }] : [])],
       [{ text: "⚡ Control centre", callback_data: "app:home" }]
     ] };
     if (job.progressMessageId) {
@@ -591,7 +591,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const filled = Math.round(percent / 10);
     const bar = "█".repeat(filled) + "░".repeat(10 - filled);
     const elapsed = Math.max(0, Math.round(((job.finishedAt || Date.now()) - job.startedAt) / 1000));
-    const state = job.status === "running" ? "🟢 RUNNING" : job.status === "completed" ? "✅ COMPLETED" : job.status === "cancelled" ? "⏹ CANCELLED" : "⚠️ " + String(job.status || "UNKNOWN").toUpperCase();
+    const state = job.status === "running" ? "🟢 RUNNING" : job.status === "paused" ? "⏸ PAUSED" : job.status === "completed" ? "✅ COMPLETED" : job.status === "cancelled" ? "⏹ CANCELLED" : "⚠️ " + String(job.status || "UNKNOWN").toUpperCase();
     const report = [
       "📈 VOID SPAM · JOIN MONITOR",
       "",
@@ -609,7 +609,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   async function handleJoin(chatId, userId) {
     const existingJob = joinJobs.get(String(userId));
-    if (existingJob?.status === "running") {
+    if (["running", "paused"].includes(existingJob?.status)) {
       await say(chatId, "A join operation is already running for your account. Open its live monitor before starting another batch.", {
         reply_markup: { inline_keyboard: [[{ text: "📈 Open current monitor", callback_data: "nav:join-monitor" }, { text: "⏹ Stop current job", callback_data: "cancel_join" }]] }
       });
@@ -1076,9 +1076,25 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "join") return handleJoin(chatId, userId);
     if (data === "joinstatus") return handleJoinStatus(chatId, userId);
     if (data === "join:start") return handleJoin(chatId, userId);
+    if (data === "pause_join") {
+      const job = joinJobs.get(String(userId));
+      if (!job || job.status !== "running") return say(chatId, "There is no running join operation to pause.");
+      job.status = "paused";
+      job.current = "Paused safely between invite attempts";
+      await updateJoinProgress(chatId, job, false);
+      return;
+    }
+    if (data === "resume_join") {
+      const job = joinJobs.get(String(userId));
+      if (!job || job.status !== "paused") return say(chatId, "There is no paused join operation to resume.");
+      job.status = "running";
+      job.current = "Resuming invite queue";
+      await updateJoinProgress(chatId, job, false);
+      return;
+    }
     if (data === "cancel_join") {
       const job = joinJobs.get(String(userId));
-      if (!job || job.status !== "running") return say(chatId, "There is no active join operation to stop.");
+      if (!job || !["running", "paused"].includes(job.status)) return say(chatId, "There is no active join operation to stop.");
       job.cancelled = true;
       job.current = "Cancellation requested";
       await updateJoinProgress(chatId, job, false);
@@ -1148,7 +1164,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const task = pending.get(String(userId));
       if (!task || task.type !== "confirm_join" || task.expires < Date.now()) return say(chatId, "This confirmation expired. Start again with Join groups.");
       const activeJob = joinJobs.get(String(userId));
-      if (activeJob?.status === "running") {
+      if (["running", "paused"].includes(activeJob?.status)) {
         pending.delete(String(userId));
         return say(chatId, "A join operation is already running. I kept it safe and did not start a duplicate batch.", {
           reply_markup: { inline_keyboard: [[{ text: "📈 Open current monitor", callback_data: "nav:join-monitor" }, { text: "⏹ Stop current job", callback_data: "cancel_join" }]] }
@@ -1166,6 +1182,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       await updateJoinProgress(chatId, job, false);
       void (async () => {
         for (let i = 0; i < task.links.length; i++) {
+          while (job.status === "paused" && !job.cancelled) await sleep(250);
           if (job.cancelled) break;
           job.current = "Invite " + (i + 1) + " of " + job.total;
           const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
