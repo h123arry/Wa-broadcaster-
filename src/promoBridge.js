@@ -208,7 +208,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
 
   if (reqUrl === "/campaign/optout" || reqUrl === "/campaign/optin") {
     const target = String(payload.target || "").trim();
-    if (!/^[0-9-]{5,40}@(s\\.whatsapp\\.net|g\\.us)$/.test(target)) throw new Error("Opt-out target must be a valid WhatsApp phone or group JID.");
+    if (!/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target)) throw new Error("Opt-out target must be a valid WhatsApp phone or group JID.");
     const key = sessionId + ":" + target;
     if (reqUrl === "/campaign/optout") campaignOptOuts.add(key);
     else campaignOptOuts.delete(key);
