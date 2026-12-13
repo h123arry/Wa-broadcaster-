@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTelegramApi } from "./telegramApi.js";
-import { addVaultLinks, listVaultLinks } from "./linkVault.js";
+import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVaultLinks } from "./linkVault.js";
 import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { getCampaignSnapshot } from "./promoBridge.js";
@@ -984,6 +984,38 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     });
   }
 
+  async function showCommunityVault(chatId, userId, offset = 0, query = "") {
+    try {
+      const page = await listCommunityVaultLinks({ offset, limit: 8, query });
+      const rows = page.links.map((item) => [{ text: "🔗 " + String(item.label || item.category || "WhatsApp group").slice(0, 28) + " · " + item.code.slice(0, 7) + "…", callback_data: "vault:join:" + item.id }]);
+      const pageIndex = Math.floor(page.offset / page.limit);
+      const buttons = [];
+      if (page.offset > 0) buttons.push({ text: "← Previous", callback_data: "vault:page:" + Math.max(0, page.offset - page.limit) });
+      if (page.offset + page.limit < page.total) buttons.push({ text: "Next →", callback_data: "vault:page:" + (page.offset + page.limit) });
+      if (buttons.length) rows.push(buttons);
+      rows.push([{ text: "🔎 Search vault", callback_data: "vault:search" }, { text: "↻ Refresh", callback_data: "vault:page:" + page.offset }]);
+      rows.push([{ text: "⚡ Control centre", callback_data: "app:home" }]);
+      const title = "⚡ VOID SPAM · COMMUNITY VAULT\n\nShared group directory · " + page.total + " links" + (query ? "\nSearch: " + query : "") + "\n\nChoose a group to send its invite into your Join Manager. Nothing joins automatically.\n\n" +
+        (page.links.map((item, i) => (page.offset + i + 1) + ". " + (item.label || item.category || "WhatsApp group") + " · " + item.status).join("\n") || "No matching links yet.");
+      return say(chatId, title + (page.total > page.limit ? "\n\nPage " + (pageIndex + 1) + " of " + Math.ceil(page.total / page.limit) : ""), { reply_markup: { inline_keyboard: rows } });
+    } catch (error) {
+      return say(chatId, "COMMUNITY VAULT\n\nThe shared directory is temporarily unavailable. No links were changed.\n" + String(error?.message || error).slice(0, 220), { reply_markup: menuKeyboard() });
+    }
+  }
+
+  async function selectCommunityVaultLink(chatId, userId, code) {
+    const sid = sessionIdFor(userId);
+    if (!getSession(sid)?.sock?.user) return say(chatId, "Pair your WhatsApp session first. The selected link has not been submitted.");
+    const page = await listCommunityVaultLinks({ query: code, limit: 3 });
+    const item = page.links.find((row) => row.code === code);
+    if (!item) return say(chatId, "That vault entry is no longer available. Refresh the Community Vault.");
+    const draft = { type: "confirm_join", sessionId: sid, links: [item.url], receivedCount: 1, duplicateCount: 0, omittedCount: 0, delayMs: 5000, smartJoin: true, minMembers: 100, maxMembers: 100000, regionKeywords: [], groupKeywords: [], excludeJoined: true, expires: Date.now() + 10 * 60_000, source: "community-vault" };
+    const key = String(userId);
+    joinDrafts.set(key, draft);
+    pending.set(key, draft);
+    return showJoinDraft(chatId, userId, draft);
+  }
+
   async function handleJoin(chatId, userId) {
     const sid = sessionIdFor(userId);
     const entry = getSession(sid);
@@ -1166,10 +1198,16 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         reply_markup: { inline_keyboard: [[{ text: "Confirm switch", callback_data: "confirm_session_switch" }, { text: "Cancel", callback_data: "cancel" }]] }
       });
     }
-    if (text === "/vault") {
+    if (text === "/vault") return showCommunityVault(chatId, user.id);
+    if (text === "/myvault") {
       const links = await listVaultLinks(user.id);
-      const lines = links.slice(0, 40).map((item, i) => (i + 1) + ". " + item.url + " · " + item.status);
-      return say(chatId, "LINK VAULT · " + links.length + " saved\n\n" + (lines.join("\n") || "No saved links yet.") + (links.length > 40 ? "\n\nShowing first 40." : ""), { reply_markup: menuKeyboard() });
+      const lines = links.slice(0, 30).map((item, i) => (i + 1) + ". " + item.url + " · " + item.status);
+      return say(chatId, "YOUR PRIVATE LINK VAULT · " + links.length + "\n\n" + (lines.join("\n") || "No personal links saved."), { reply_markup: menuKeyboard() });
+    }
+    if (text === "/vaultadd") {
+      if (!isOwner(user.id)) return say(chatId, "Only VOID SPAM owners can add links to the shared Community Vault.");
+      pending.set(userKey, { type: "community_vault_add", expires: Date.now() + 10 * 60_000 });
+      return say(chatId, "Send the WhatsApp invite links for the shared VOID SPAM Community Vault, one per line. Up to 5,000 links per import. Links will be normalized and deduplicated; no group will be joined automatically.");
     }
     if (text === "/joinstatus") return handleJoinStatus(chatId, user.id);
     if (text === "/canceljoin" || text === "/canceljob") {
@@ -1218,6 +1256,18 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         pending.set(userKey, { type: "confirm_dm", sessionId: vaultTask.sessionId, jid: vaultTask.jid, text, expires: Date.now() + 5 * 60_000 });
         return say(chatId, "PRIVATE MESSAGE PREVIEW\nTo: " + vaultTask.jid + "\n\n" + text + "\n\nSend this message?", { reply_markup: { inline_keyboard: [[{ text: "Send message", callback_data: "confirm_dm" }, { text: "Cancel", callback_data: "cancel" }]] } });
       }
+    }
+    if (vaultTask?.type === "community_vault_search" && vaultTask.expires >= now && !text.startsWith("/")) {
+      pending.delete(userKey);
+      return showCommunityVault(chatId, user.id, 0, text.trim().slice(0, 80));
+    }
+    if (vaultTask?.type === "community_vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
+      if (!isOwner(user.id)) { pending.delete(userKey); return say(chatId, "Owner authorization is required for shared vault imports."); }
+      const rawLinks = text.split(/\\s+/).filter(Boolean);
+      if (rawLinks.length > 5000) return say(chatId, "This import contains more than 5,000 entries. Split it into smaller batches; your import prompt is still active.");
+      const result = await addCommunityVaultLinks(rawLinks, "owner:" + user.id);
+      pending.delete(userKey);
+      return say(chatId, "⚡ COMMUNITY VAULT UPDATED\\n\\nAdded: " + result.added + "\\nDuplicates skipped: " + result.duplicates + "\\nRejected: " + result.rejected.length + "\\nShared total: " + result.total + "\\n\\nBrowse with /vault.", { reply_markup: menuKeyboard() });
     }
     if (vaultTask?.type === "vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
       pending.delete(userKey);
@@ -1506,6 +1556,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return say(chatId, "Name your new WhatsApp session (2–20 letters, numbers, _ or -). I'll switch to it and let you pair it without changing your other sessions.");
     }
     if (data === "vault") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/vault" });
+    if (data.startsWith("vault:page:")) return showCommunityVault(chatId, userId, Number(data.slice("vault:page:".length)) || 0);
+    if (data === "vault:search") {
+      pending.set(String(userId), { type: "community_vault_search", expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Send a search term (invite code, label or category).");
+    }
+    if (data.startsWith("vault:join:")) return selectCommunityVaultLink(chatId, userId, data.slice("vault:join:".length));
     if (data === "pair") return handlePair(chatId, userId);
     if (data === "statuspost") return handleStatusPost(chatId, userId);
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
