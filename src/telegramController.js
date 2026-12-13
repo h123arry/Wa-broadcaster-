@@ -566,7 +566,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const lines = links.slice(0, 40).map((item, i) => (i + 1) + ". " + item.url + " · " + item.status);
       return say(chatId, "LINK VAULT · " + links.length + " saved\n\n" + (lines.join("\n") || "No saved links yet.") + (links.length > 40 ? "\n\nShowing first 40." : ""), { reply_markup: menuKeyboard() });
     }
-    if (text === "/joinstatus") return handleJoinStatus(chatId, user.id);\n    if (text === "/canceljoin" || text === "/canceljob") {
+    if (text === "/joinstatus") return handleJoinStatus(chatId, user.id);
+    if (text === "/canceljoin" || text === "/canceljob") {
       const job = joinJobs.get(userKey);
       if (!job || job.status !== "running") return say(chatId, "You have no active join job.");
       job.cancelled = true;
@@ -840,7 +841,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (data === "status") return handleStatus(chatId, userId);
     if (data === "groups") return handleGroups(chatId, userId);
-    if (data === "join") return handleJoin(chatId, userId);\n    if (data === "joinstatus") return handleJoinStatus(chatId, userId);
+    if (data === "join") return handleJoin(chatId, userId);
+    if (data === "joinstatus") return handleJoinStatus(chatId, userId);
     if (data === "campaign") return handleCampaign(chatId, userId);
     if (data === "help") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/help" });
     if (data === "expansion") {
