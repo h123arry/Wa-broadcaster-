@@ -36,6 +36,24 @@ The Telegram private-chat controller registers a native Bot API command menu (th
 - `TG_BRIDGE_KEY`: optional secret for local bridge requests. If omitted, a random per-process key is generated.
 - `DASHBOARD_PASSWORD`: required password for the browser control centre at `/`. The browser receives a secure, HTTP-only session cookie after sign-in; never commit this value.
 
+### Cloudflare D1 durable recovery (Render)
+
+D1 is used to persist campaign schedules, campaign checkpoints, Telegram join queues, and per-user session selections across Render restarts. The application creates the `bot_state` table automatically on its first D1 read or write; no manual SQL migration is required.
+
+Set these three variables on the Render service:
+
+- `CF_ACCOUNT_ID`: your Cloudflare account ID. In the Cloudflare dashboard, open the account and copy the Account ID from the account overview.
+- `CF_D1_DATABASE_ID`: the database UUID. Open **Workers & Pages → D1 SQL Databases**, select the database created for VOID SPAM, and copy its Database ID.
+- `CF_API_TOKEN`: a Cloudflare API token with **Account → D1 → Edit** permission, scoped to the account that owns the database. Do not use the Global API Key. Keep the token private and never commit it.
+
+Useful links:
+- Cloudflare API Tokens: https://dash.cloudflare.com/profile/api-tokens
+- Cloudflare dashboard: https://dash.cloudflare.com/
+- Render service environment variables: https://dashboard.render.com/web/srv-dcbc1b97lnhs73e9lk50/env
+
+After saving all three variables, Render will deploy the service. Check the deploy logs for the D1 initialization and restore messages. A campaign or join job should only be described as durably recoverable after a restart test confirms its state is restored. The application will report exactly which D1 variable is missing when configuration is incomplete.
+
+
 ## Telegram controls
 
 - Pair WhatsApp
@@ -70,7 +88,7 @@ The private Telegram bot can control the currently selected WhatsApp section:
 - `/schedule <minutes>`: schedule an explicitly addressed campaign (1 minute to 30 days).
 - `/cscheduled`, `/ccancel <schedule-id>`, `/cretry`, `/cstatus`, `/cpause`, `/cresume`, `/cstop`: scheduled jobs and campaign controls.
 
-Campaigns never select every group or scrape contacts automatically. Only send promotional content to recipients who have opted in. Scheduled campaigns are persisted in `data/scheduled-campaigns.json`; persistent storage on the hosting service is required for schedules to survive a service replacement or ephemeral filesystem reset.
+Campaigns never select every group or scrape contacts automatically. Only send promotional content to recipients who have opted in. Scheduled campaigns are persisted in Cloudflare D1 when configured; otherwise the service falls back to a local JSON file, which may not survive a Render restart or replacement.
 
 
 ## Expansion modules
