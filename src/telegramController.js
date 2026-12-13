@@ -905,7 +905,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         const candidate = safeCandidates[i];
         job.current = "Joining " + candidate.subject + " · " + (i + 1) + "/" + safeCandidates.length;
         job.inFlightCode = candidate.code;
-        await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
+        await persistJoinState();
         try {
           await entry.sock.groupAcceptInvite(candidate.code);
           job.joined++;
