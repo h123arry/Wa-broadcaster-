@@ -483,9 +483,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const wanted = data.slice("nav:session:".length);
       const owned = ownedSessions(userId).find((row) => sectionLabel(row.id, userId) === wanted);
       if (!owned) return say(chatId, "That session is no longer available. Refresh the session screen.");
-      activeSections.set(String(userId), wanted === "main" ? "main" : wanted);
-      await persistJoinState().catch((error) => console.error("[SESSION STATE SAVE]", error?.message || error));
-      return renderAppScreen(chatId, userId, "sessions", state.messageId, false);
+      if (wanted === sectionLabel(sessionIdFor(userId), userId)) {
+        return renderAppScreen(chatId, userId, "sessions", state.messageId, false);
+      }
+      pending.set(String(userId), { type: "confirm_session_switch", section: wanted, expires: Date.now() + 2 * 60_000 });
+      return say(chatId, "SWITCH ACTIVE WHATSAPP SESSION?\n\nSelected section: " + sectionLabel(sessionIdFor(userId), userId) + "\nNew section: " + wanted + "\n\nExisting sessions and running jobs will remain untouched. Only new actions will use the selected section.", {
+        reply_markup: { inline_keyboard: [[{ text: "Confirm switch", callback_data: "confirm_session_switch" }, { text: "Cancel", callback_data: "cancel" }]] }
+      });
     }
     const target = data.slice(4);
     if (!["join", "broadcast", "sessions", "reports", "join-monitor"].includes(target)) return;
@@ -1389,6 +1393,22 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
     if (data.startsWith("nav:")) return handleAppNavigation(query);
     if (data === "app:home") return renderAppScreen(chatId, userId, "home", query.message?.message_id || null, true);
+    if (data === "confirm_session_switch") {
+      const task = pending.get(String(userId));
+      if (!task || task.type !== "confirm_session_switch" || task.expires < Date.now()) {
+        pending.delete(String(userId));
+        return say(chatId, "That session switch confirmation expired. Open Sessions and try again.");
+      }
+      const owned = ownedSessions(userId).find((row) => sectionLabel(row.id, userId) === task.section);
+      if (!owned) {
+        pending.delete(String(userId));
+        return say(chatId, "That WhatsApp session is no longer available. Refresh Sessions.");
+      }
+      pending.delete(String(userId));
+      activeSections.set(String(userId), task.section === "main" ? "main" : task.section);
+      await persistJoinState().catch((error) => console.error("[SESSION STATE SAVE]", error?.message || error));
+      return renderAppScreen(chatId, userId, "sessions", query.message?.message_id || null, false);
+    }
     if (data === "dashboard") return handleDashboard(chatId, userId);
     if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
     if (data === "sessions:new") {
@@ -1557,7 +1577,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
       }, task.sessionId);
     }
-    if (data === "join:delay" || data === "join:minimum" || data === "join:region") {
+    if (["join:delay", "join:minimum", "join:maximum", "join:region", "join:keywords"].includes(data)) {
       const draft = joinDrafts.get(String(userId));
       if (!draft) return say(chatId, "Join setup expired. Start again.");
       const setting = data === "join:delay" ? "delayMs" : data === "join:minimum" ? "minMembers" : data === "join:maximum" ? "maxMembers" : data === "join:keywords" ? "groupKeywords" : "regionKeywords";
