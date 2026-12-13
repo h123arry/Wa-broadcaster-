@@ -202,6 +202,18 @@ async function persistCampaigns() {
   return true;
 }
 
+async function changeCampaignStatus(state, nextStatus) {
+  const previousStatus = state.status;
+  state.status = nextStatus;
+  try {
+    await persistCampaigns();
+  } catch (error) {
+    state.status = previousStatus;
+    throw new Error("Campaign status was not changed because its checkpoint could not be saved: " + String(error?.message || error).slice(0, 180));
+  }
+  return state.status;
+}
+
 export function isCampaignActive(sessionId) {
   return legacyCampaignSessions.has(String(sessionId)) ||
     ["running", "paused"].includes(campaigns.get(String(sessionId))?.status);
@@ -283,9 +295,16 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const target = String(payload.target || "").trim();
     if (!/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target)) throw new Error("Opt-out target must be a valid WhatsApp phone or group JID.");
     const key = sessionId + ":" + target;
+    const wasOptedOut = campaignOptOuts.has(key);
     if (reqUrl === "/campaign/optout") campaignOptOuts.add(key);
     else campaignOptOuts.delete(key);
-    await persistCampaigns().catch((error) => console.error("[CAMPAIGN OPT-OUT SAVE]", error?.message || error));
+    try {
+      await persistCampaigns();
+    } catch (error) {
+      if (wasOptedOut) campaignOptOuts.add(key);
+      else campaignOptOuts.delete(key);
+      throw new Error("Opt-out change was not saved: " + String(error?.message || error).slice(0, 180));
+    }
     return { ok: true, sessionId, target, optedOut: campaignOptOuts.has(key) };
   }
 
@@ -523,25 +542,22 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
   if (reqUrl === "/campaign/pause") {
     const st = campaigns.get(sessionId);
     if (!st) throw new Error("No active campaign");
-    st.status = "paused";
-    await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
+    await changeCampaignStatus(st, "paused");
     return { ok: true, sessionId, status: st.status };
   }
 
   if (reqUrl === "/campaign/resume") {
     const st = campaigns.get(sessionId);
     if (!st) throw new Error("No active campaign");
-    if (st.status === "interrupted") throw new Error("This campaign was interrupted by a service restart. Review its report and retry only recorded failed recipients; the last in-flight delivery may have an uncertain outcome.");
-    st.status = "running";
-    await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
+    if (st.status === "interrupted" || st.status === "checkpoint_failed") throw new Error("This campaign cannot be resumed because its last delivery checkpoint is uncertain. Review the report and retry only confirmed failed recipients; the last in-flight delivery will not be retried automatically.");
+    await changeCampaignStatus(st, "running");
     return { ok: true, sessionId, status: st.status };
   }
 
   if (reqUrl === "/campaign/stop") {
     const st = campaigns.get(sessionId);
     if (!st) throw new Error("No active campaign");
-    st.status = "stopped";
-    await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
+    await changeCampaignStatus(st, "stopped");
     return { ok: true, sessionId, status: st.status };
   }
 
