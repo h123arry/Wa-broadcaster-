@@ -673,6 +673,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function analyzeJoinDraft(chatId, userId, draft) {
     const entry = getSession(draft.sessionId);
     if (!entry?.sock?.user) return say(chatId, "Your selected WhatsApp session is disconnected. Reconnect it before analyzing invite links.");
+    const joinedGroups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
+    const joinedGroupIds = new Set(Object.keys(joinedGroups || {}));
     const preview = {
       received: Number(draft.receivedCount || draft.links.length),
       duplicates: Math.max(0, Number(draft.duplicateCount || 0)),
@@ -704,11 +706,16 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         const subject = String(info?.subject || "WhatsApp group");
         const details = (subject + " " + String(info?.desc || "")).toLowerCase();
         const regionMatch = !(draft.regionKeywords || []).length || draft.regionKeywords.some((keyword) => details.includes(keyword));
+        const keywordMatch = !(draft.groupKeywords || []).length || draft.groupKeywords.some((keyword) => details.includes(keyword));
         const approvalRequired = info?.requestNeeded === true || info?.approvalMode === true;
+        const alreadyJoined = Boolean(draft.excludeJoined && info?.id && joinedGroupIds.has(String(info.id)));
         let reason = "";
         if (!members) reason = "member count unavailable";
         else if (members < draft.minMembers) reason = "below " + draft.minMembers + " members";
+        else if (members > draft.maxMembers) reason = "above " + draft.maxMembers + " members";
         else if (!regionMatch) reason = "region keyword mismatch";
+        else if (!keywordMatch) reason = "group keyword mismatch";
+        else if (alreadyJoined) reason = "already joined";
         else if (approvalRequired) reason = "join approval required";
         if (reason) {
           preview.filtered++;
@@ -751,16 +758,20 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       "Unique links: " + draft.links.length,
       "Delay: " + (draft.delayMs / 1000) + " seconds",
       "Mode: " + (draft.smartJoin ? "🧠 SMART JOIN" : "NORMAL JOIN"),
-      "Minimum members: " + draft.minMembers,
+      "Member range: " + draft.minMembers + "–" + draft.maxMembers,
       "Region keywords: " + (draft.regionKeywords?.join(", ") || "Any region"),
+      "Group keywords: " + (draft.groupKeywords?.join(", ") || "Any group name"),
+      "Exclude already joined: " + (draft.excludeJoined ? "ON" : "OFF"),
       "Pre-checks: invite validity · duplicates · member threshold · optional region match · approval requirement",
       ...previewLines, "",
       busy ? "Confirm to add this job to the queue." : "Confirm to start this batch.",
       "Jobs waiting: " + queue.length
     ].join("\n"), { reply_markup: { inline_keyboard: [
       [{ text: "⏱ Set delay (min 5s)", callback_data: "join:delay" }, { text: "🧠 Smart Join " + (draft.smartJoin ? "ON" : "OFF"), callback_data: "join:smart" }],
-      [{ text: "👥 Min members: " + draft.minMembers, callback_data: "join:minimum" }],
+      [{ text: "👥 Min: " + draft.minMembers, callback_data: "join:minimum" }, { text: "Max: " + draft.maxMembers, callback_data: "join:maximum" }],
       [{ text: "🌍 Region keywords", callback_data: "join:region" }, { text: "✕ Clear region", callback_data: "join:region-clear" }],
+      [{ text: "🔎 Group keywords", callback_data: "join:keywords" }, { text: "✕ Clear keywords", callback_data: "join:keywords-clear" }],
+      [{ text: "Exclude joined: " + (draft.excludeJoined ? "ON" : "OFF"), callback_data: "join:exclude-joined" }],
       [{ text: preview ? "↻ Re-analyze links" : "🔎 Analyze links", callback_data: "join:analyze" }],
       [{ text: busy ? "📥 Add to Queue" : "▶️ Confirm & Join", callback_data: "confirm_join" }, { text: "Cancel", callback_data: "cancel" }],
       [{ text: "📋 View queue", callback_data: "join:queue-list" }]
@@ -770,7 +781,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function showJoinQueue(chatId, userId) {
     const queue = joinQueues.get(String(userId)) || [];
     const active = joinJobs.get(String(userId));
-    const rows = queue.map((job, i) => (i + 1) + ". " + job.total + " links · " + (job.delayMs / 1000) + "s · " + (job.smartJoin ? "Smart ≥" + job.minMembers : "Normal") + " · " + ((job.regionKeywords || []).join("/") || "Any region") + " · " + sectionLabel(job.sessionId, userId));
+    const rows = queue.map((job, i) => (i + 1) + ". " + job.total + " links · " + (job.delayMs / 1000) + "s · " + (job.smartJoin ? "Smart " + job.minMembers + "–" + (job.maxMembers || 100000) : "Normal") + " · " + ((job.regionKeywords || []).join("/") || "Any region") + " · " + sectionLabel(job.sessionId, userId));
     const keyboard = queue.map((job, i) => [{ text: "✕ Remove #" + (i + 1), callback_data: "join:remove:" + job.id }]);
     if (active?.status === "interrupted") keyboard.unshift([{ text: "↻ Review & re-queue interrupted job", callback_data: "join:recover" }]);
     keyboard.push([{ text: "↻ Refresh", callback_data: "join:queue-list" }, { text: "⌂ Join Manager", callback_data: "nav:join" }]);
@@ -840,6 +851,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
             let reason = "";
             if (!members) reason = "member count unavailable";
             else if (members < job.minMembers) reason = "below " + job.minMembers + " members";
+            else if (members > (job.maxMembers || 100000)) reason = "above " + job.maxMembers + " members";
             else if (!regionMatch) reason = "region keywords did not match";
             else if (approvalRequired) reason = "join approval required";
             if (reason) {
@@ -1189,10 +1201,15 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         draft.minMembers = value;
         draft.preflight = null;
         draft.preflightComplete = false;
-      } else if (task.setting === "regionKeywords") {
+      } else if (task.setting === "maxMembers") {
+        if (value < 1000 || value > 100000 || value <= draft.minMembers) return say(chatId, "Maximum members must be 1,000–100,000 and greater than the minimum.");
+        draft.maxMembers = value;
+        draft.preflight = null;
+        draft.preflightComplete = false;
+      } else if (task.setting === "regionKeywords" || task.setting === "groupKeywords") {
         const keywords = text.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean).slice(0, 12);
-        if (!keywords.length || keywords.some((item) => item.length > 40)) return say(chatId, "Enter 1–12 short country/region keywords, separated by commas.");
-        draft.regionKeywords = [...new Set(keywords)];
+        if (!keywords.length || keywords.some((item) => item.length > 40)) return say(chatId, "Enter 1–12 short keywords, separated by commas.");
+        draft[task.setting] = [...new Set(keywords)];
         draft.preflight = null;
         draft.preflightComplete = false;
       }
@@ -1211,7 +1228,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         await say(chatId, "I couldn't find valid WhatsApp invite links. Send one link per line.");
         return;
       }
-      const draft = { type: "confirm_join", sessionId: task.sessionId, links, receivedCount: extractedLinks.length, duplicateCount: Math.max(0, extractedLinks.length - uniqueLinks.length), omittedCount: Math.max(0, uniqueLinks.length - links.length), delayMs: 5000, smartJoin: true, minMembers: 500, regionKeywords: [], expires: Date.now() + 10 * 60_000 };
+      const draft = { type: "confirm_join", sessionId: task.sessionId, links, receivedCount: extractedLinks.length, duplicateCount: Math.max(0, extractedLinks.length - uniqueLinks.length), omittedCount: Math.max(0, uniqueLinks.length - links.length), delayMs: 5000, smartJoin: true, minMembers: 500, maxMembers: 100000, regionKeywords: [], groupKeywords: [], excludeJoined: true, expires: Date.now() + 10 * 60_000 };
       joinDrafts.set(userKey, draft);
       pending.set(userKey, draft);
       return showJoinDraft(chatId, user.id, draft);
@@ -1543,13 +1560,17 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "join:delay" || data === "join:minimum" || data === "join:region") {
       const draft = joinDrafts.get(String(userId));
       if (!draft) return say(chatId, "Join setup expired. Start again.");
-      const setting = data === "join:delay" ? "delayMs" : data === "join:minimum" ? "minMembers" : "regionKeywords";
+      const setting = data === "join:delay" ? "delayMs" : data === "join:minimum" ? "minMembers" : data === "join:maximum" ? "maxMembers" : data === "join:keywords" ? "groupKeywords" : "regionKeywords";
       pending.set(String(userId), { type: "join_setting", setting, expires: Date.now() + 5 * 60_000 });
       return say(chatId, setting === "delayMs"
         ? "Send your custom delay in seconds. Minimum 5, maximum 120. Example: 8"
         : setting === "minMembers"
-          ? "Send the minimum group size (100–1,000). You can choose any whole number in this range, such as 100, 250, 500, 750 or 1,000."
-          : "Send country/region keywords separated by commas, e.g. Nigeria, Nigerian, NG or Korea, Korean. Smart Join matches these against invite group names/descriptions where available. This is a best-effort text match, not verified group location.");
+          ? "Send the minimum group size (100–1,000)."
+          : setting === "maxMembers"
+            ? "Send the maximum group size (1,000–100,000). It must be greater than your minimum."
+            : setting === "groupKeywords"
+              ? "Send group-name/description keywords separated by commas. A matching keyword must appear in the invite metadata."
+              : "Send country/region keywords separated by commas, e.g. Nigeria, Nigerian, NG or Korea, Korean. This is a best-effort text match, not verified group location.");
     }
     if (data === "join:smart") {
       const draft = joinDrafts.get(String(userId));
@@ -1558,6 +1579,22 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       draft.preflight = null;
       draft.preflightComplete = false;
       pending.set(String(userId), draft);
+      return showJoinDraft(chatId, userId, draft);
+    }
+    if (data === "join:exclude-joined") {
+      const draft = joinDrafts.get(String(userId));
+      if (!draft) return say(chatId, "Join setup expired. Start again.");
+      draft.excludeJoined = !draft.excludeJoined;
+      draft.preflight = null;
+      draft.preflightComplete = false;
+      return showJoinDraft(chatId, userId, draft);
+    }
+    if (data === "join:keywords-clear") {
+      const draft = joinDrafts.get(String(userId));
+      if (!draft) return say(chatId, "Join setup expired. Start again.");
+      draft.groupKeywords = [];
+      draft.preflight = null;
+      draft.preflightComplete = false;
       return showJoinDraft(chatId, userId, draft);
     }
     if (data === "join:region-clear") {
@@ -1609,7 +1646,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       joinDrafts.delete(String(userId));
       if (!getSession(task.sessionId)?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
       if (!task.preflightComplete || !task.preflight) return analyzeJoinDraft(chatId, userId, task);
-      const job = { id: "join_" + userId + "_" + Date.now(), userId: String(userId), chatId, sessionId: task.sessionId, status: "queued", cancelled: false, links: [...task.links], total: Number(task.receivedCount || task.links.length), joined: 0, failed: 0, skipped: 0, startedAt: null, current: "", delayMs: task.delayMs, smartJoin: task.smartJoin, minMembers: task.minMembers, regionKeywords: [...(task.regionKeywords || [])], preflight: task.preflight, preflightComplete: true, createdAt: Date.now(), progressMessageId: null };
+      const job = { id: "join_" + userId + "_" + Date.now(), userId: String(userId), chatId, sessionId: task.sessionId, status: "queued", cancelled: false, links: [...task.links], total: Number(task.receivedCount || task.links.length), joined: 0, failed: 0, skipped: 0, startedAt: null, current: "", delayMs: task.delayMs, smartJoin: task.smartJoin, minMembers: task.minMembers, maxMembers: task.maxMembers || 100000, regionKeywords: [...(task.regionKeywords || [])], groupKeywords: [...(task.groupKeywords || [])], excludeJoined: task.excludeJoined !== false, preflight: task.preflight, preflightComplete: true, createdAt: Date.now(), progressMessageId: null };
       const active = joinJobs.get(String(userId));
       if (["running", "paused", "interrupted"].includes(active?.status)) {
         const queue = joinQueues.get(String(userId)) || [];
