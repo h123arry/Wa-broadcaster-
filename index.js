@@ -414,7 +414,7 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 }
 
 async function restoreSavedTelegramSessions() {
-  if (process.env.RENDER && !process.env.RENDER_DISK_PATH) {
+  if ((process.env.RENDER_SERVICE_ID || process.env.RENDER) && !process.env.RENDER_DISK_PATH) {
     console.warn("[SESSION STORAGE] No Render persistent disk is attached. WhatsApp auth files are on the service filesystem and may be lost on restart or redeploy. Cloudflare D1 protects bot metadata, not Baileys credentials.");
   }
   await fs.mkdir(SESSIONS_ROOT, { recursive: true, mode: 0o700 });
