@@ -50,7 +50,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   async function restoreJoinState() {
     if (!isDurableStateConfigured()) {
-      console.warn("[JOIN QUEUE] Durable recovery is not enabled. Configure Cloudflare D1 environment variables; this Render Free service has no persistent disk.");
+      const missing = [
+        !process.env.CF_ACCOUNT_ID ? "CF_ACCOUNT_ID" : "",
+        !process.env.CF_D1_DATABASE_ID ? "CF_D1_DATABASE_ID" : "",
+        !process.env.CF_API_TOKEN ? "CF_API_TOKEN" : "",
+      ].filter(Boolean);
+      console.warn("[JOIN QUEUE] Durable recovery is not enabled. Missing Render variable(s): " + missing.join(", ") + ". Use a Cloudflare API token with Account D1 Edit permission; this Render Free service has no persistent disk.");
       return;
     }
     const saved = await readDurableState(JOIN_STATE_KEY, null);
