@@ -2,13 +2,20 @@ const ACCOUNT_ID = () => String(process.env.CF_ACCOUNT_ID || "").trim();
 const DATABASE_ID = () => String(process.env.CF_D1_DATABASE_ID || "").trim();
 const API_TOKEN = () => String(process.env.CF_API_TOKEN || "").trim();
 
+let schemaPromise = null;
+
 export function isDurableStateConfigured() {
   return Boolean(ACCOUNT_ID() && DATABASE_ID() && API_TOKEN());
 }
 
-async function query(sql, params = []) {
+async function sendQuery(sql, params = []) {
   if (!isDurableStateConfigured()) {
-    throw new Error("Durable state is not configured. Set CF_ACCOUNT_ID, CF_D1_DATABASE_ID and CF_API_TOKEN.");
+    const missing = [
+      !ACCOUNT_ID() ? "CF_ACCOUNT_ID" : "",
+      !DATABASE_ID() ? "CF_D1_DATABASE_ID" : "",
+      !API_TOKEN() ? "CF_API_TOKEN" : "",
+    ].filter(Boolean);
+    throw new Error("Durable state is not configured. Missing: " + missing.join(", ") + ".");
   }
   const response = await fetch(
     `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID()}/d1/database/${DATABASE_ID()}/query`,
@@ -28,6 +35,26 @@ async function query(sql, params = []) {
     throw new Error(`Cloudflare D1 request failed (${response.status}): ${detail || response.statusText}`);
   }
   return payload?.result?.[0] || null;
+}
+
+async function ensureSchema() {
+  if (!schemaPromise) {
+    schemaPromise = sendQuery(
+      "CREATE TABLE IF NOT EXISTS bot_state (" +
+      "state_key TEXT PRIMARY KEY, " +
+      "state_json TEXT NOT NULL, " +
+      "updated_at TEXT NOT NULL)"
+    ).catch((error) => {
+      schemaPromise = null;
+      throw new Error("Could not initialize the Cloudflare D1 bot_state table: " + String(error?.message || error));
+    });
+  }
+  return schemaPromise;
+}
+
+async function query(sql, params = []) {
+  await ensureSchema();
+  return sendQuery(sql, params);
 }
 
 export async function readDurableState(key, fallback = null) {
