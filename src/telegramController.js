@@ -181,12 +181,20 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
   async function showMenu(chatId) {
-    await api("sendPhoto", {
-      chat_id: chatId,
-      photo: "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png",
-      caption: styleTelegramText("⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌\n𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below."),
-      reply_markup: styleInlineKeyboard(menuKeyboard()),
-    });
+    try {
+      await api("sendPhoto", {
+        chat_id: chatId,
+        photo: "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png",
+        caption: styleTelegramText("⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌\n𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below."),
+        reply_markup: styleInlineKeyboard(menuKeyboard()),
+      });
+    } catch (imageError) {
+      console.warn("[TELEGRAM MENU] Artwork delivery failed; sending text menu:", imageError?.message || imageError);
+      await say(chatId,
+        "⚡⚡ VOID SPAM · CONTROL CENTRE\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below.",
+        { reply_markup: menuKeyboard() }
+      );
+    }
   }
 
   // Telegram's bottom-left Menu button is populated through Bot API commands.
