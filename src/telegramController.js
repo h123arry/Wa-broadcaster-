@@ -973,6 +973,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     const chatId = chat.id;
+    const text = String(message.text || message.caption || "").trim();
     if (ownerIds.size === 0) {
       if (text === "/id") return say(chatId, "Your Telegram numeric ID: " + user.id + "\n\nSend this ID to the bot owner so it can be added to TELEGRAM_OWNER_IDS. Control access is locked until an owner is configured.");
       return say(chatId, "🔒 VOID SPAM access is locked because TELEGRAM_OWNER_IDS is not configured. Send /id to retrieve your numeric Telegram ID, then ask the owner to configure the allowlist.");
@@ -982,7 +983,6 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     const userKey = String(user.id);
-    const text = String(message.text || message.caption || "").trim();
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
     if (!text && !media) return;
 
