@@ -120,7 +120,20 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function loadReminders() {
     let saved;
     if (isDurableStateConfigured()) {
-      saved = await readDurableState("telegram-reminders-v1", { version: 1, reminders: [] });
+      saved = await readDurableState("telegram-reminders-v1", null);
+      if (!saved) {
+        try {
+          const legacy = JSON.parse(await fs.readFile(reminderFile, "utf8"));
+          if (Array.isArray(legacy?.reminders) && legacy.reminders.length) {
+            saved = legacy;
+            await writeDurableState("telegram-reminders-v1", legacy);
+            console.log("[TELEGRAM REMINDERS] Migrated " + legacy.reminders.length + " existing reminder(s) from local storage into Cloudflare D1.");
+          }
+        } catch (error) {
+          if (error?.code !== "ENOENT") throw new Error("Could not migrate existing Telegram reminders: " + String(error?.message || error));
+        }
+      }
+      saved ||= { version: 1, reminders: [] };
     } else {
       try {
         saved = JSON.parse(await fs.readFile(reminderFile, "utf8"));
@@ -131,7 +144,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       console.warn("[TELEGRAM REMINDERS] Cloudflare D1 is not configured; reminders are stored on local disk and may be lost when this host restarts.");
     }
     reminders = Array.isArray(saved?.reminders) ? saved.reminders.filter((row) =>
-      row && typeof row.id === "string" && /^\\d+$/.test(String(row.userId)) &&
+      row && typeof row.id === "string" && /^\d+$/.test(String(row.userId)) &&
       Number.isFinite(Number(row.dueAt)) && typeof row.text === "string" &&
       ["pending", "sending", "sent", "cancelled"].includes(row.status)
     ) : [];
@@ -260,6 +273,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "↻ Reconnect", callback_data: "reconnect" }],
         [{ text: "📡 Connection status", callback_data: "status" }],
+        [{ text: "⏰ Reminder centre", callback_data: "reminders" }],
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
         [{ text: "📈 Join job monitor", callback_data: "joinstatus" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
@@ -361,6 +375,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       ...(screen === "home" ? [] : [back]),
       ...(screen === "home" ? [[{ text: "Get started →", callback_data: "nav:next" }]] : [[{ text: "Continue →", callback_data: "nav:next" }]]),
       [{ text: "⚡ Join Manager", callback_data: "nav:join" }, { text: "📣 Broadcast", callback_data: "nav:broadcast" }],
+      [{ text: "⏰ Reminder centre", callback_data: "nav:reminders" }],
       ...(screen === "join" ? [
         [{ text: "➕ Prepare join job", callback_data: "join:start" }, { text: "📈 Monitor job", callback_data: "nav:join-monitor" }],
         [{ text: "📋 View queue", callback_data: "join:queue-list" }]
@@ -388,6 +403,20 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const job = joinJobs.get(String(userId));
     const processed = job ? Math.min(job.total, job.joined + job.failed + (job.skipped || 0)) : 0;
     const percent = job?.total ? Math.round(processed / job.total * 100) : 0;
+    if (screen === "reminders") {
+      const rows = reminders.filter((row) => row.userId === String(userId) && row.status === "pending").slice(0, 12);
+      return [
+        "⏰ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · REMINDER CENTRE",
+        "",
+        "Your personal reminders · " + rows.length + " shown",
+        "",
+        ...(rows.length ? rows.map((row) => row.id + " · " + new Date(row.dueAt).toLocaleString() + "\n" + row.text) : ["No pending reminders."]),
+        "",
+        "Create reminders with /remind <minutes> | your reminder text.",
+        "Cancel one with /remindcancel <id>.",
+        isDurableStateConfigured() ? "Storage: Cloudflare D1 · restart-safe" : "Storage: local disk · may not survive host restarts."
+      ].join("\n");
+    }
     if (screen === "join") {
       return [
         "⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN MANAGER",
@@ -509,7 +538,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const key = String(userId);
     let state = appScreens.get(key);
     if (!state) state = { messageId: null, stack: ["home"], screen: "home" };
-    const allowed = new Set(["home", "join", "broadcast", "sessions", "reports", "join-monitor"]);
+    const allowed = new Set(["home", "join", "broadcast", "sessions", "reports", "join-monitor", "reminders"]);
     const screen = allowed.has(requestedScreen) ? requestedScreen : "home";
     if (screen === "home" && push) state.stack = ["home"];
     else if (push && state.screen !== screen) state.stack = [...state.stack, screen].slice(-20);
@@ -548,7 +577,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (data === "nav:home") return renderAppScreen(chatId, userId, "home", state.messageId, true);
     if (data === "nav:next") {
-      const order = ["home", "join", "broadcast", "sessions", "reports"];
+      const order = ["home", "join", "broadcast", "sessions", "reports", "reminders"];
       const index = Math.max(0, order.indexOf(state.screen));
       return renderAppScreen(chatId, userId, order[(index + 1) % order.length], state.messageId, true);
     }
@@ -566,7 +595,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       });
     }
     const target = data.slice(4);
-    if (!["join", "broadcast", "sessions", "reports", "join-monitor"].includes(target)) return;
+    if (!["join", "broadcast", "sessions", "reports", "join-monitor", "reminders"].includes(target)) return;
     return renderAppScreen(chatId, userId, target, state.messageId, true);
   }
 
@@ -1581,6 +1610,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return renderAppScreen(chatId, userId, "sessions", query.message?.message_id || null, false);
     }
     if (data === "dashboard") return handleDashboard(chatId, userId);
+    if (data === "reminders") return handleReminder(chatId, userId, "list");
     if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
     if (data === "sessions:pair") return handlePair(chatId, userId);
     if (data === "sessions:logout") {
