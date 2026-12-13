@@ -460,8 +460,16 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         } finally {
           state.inFlightJid = null;
         }
-        await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
-        if (state.status === "rate_limited") break;
+        try {
+          await persistCampaigns();
+        } catch (checkpointError) {
+          state.status = "checkpoint_failed";
+          state.uncertainRecipient = jid;
+          state.lastError = "Campaign stopped because its delivery checkpoint could not be saved. Review the last recipient before retrying: " + String(checkpointError?.message || checkpointError).slice(0, 140);
+          console.error("[CAMPAIGN CHECKPOINT]", state.lastError);
+          break;
+        }
+        if (state.status === "rate_limited" || state.status === "checkpoint_failed") break;
         if (state.index < state.targets.length && state.status === "running") {
           const wait = Math.floor(Math.random() * (state.maxDelay - state.minDelay + 1)) + state.minDelay;
           await sleep(wait);
