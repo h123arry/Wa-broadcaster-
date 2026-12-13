@@ -505,32 +505,39 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/send") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
-        const { jid, text, delayMs = 1500 } = payload;
-        if (!jid || !text) throw new Error("Missing jid or text");
-        if (delayMs > 0) await new Promise((r) => setTimeout(r, Number(delayMs)));
-        await entry.sock.sendMessage(jid, { text: String(text) });
-        res.writeHead(200, { "Content-Type": "application/json" });
+        const jid = String(payload.jid || "").trim();
+        const messageText = String(payload.text || "");
+        const delayMs = Number(payload.delayMs ?? 1500);
+        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) throw new Error("A valid explicit WhatsApp recipient JID is required.");
+        if (!messageText.trim() || messageText.length > 4000) throw new Error("Message text must contain 1–4,000 characters.");
+        if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 120000) throw new Error("Delay must be between 0 and 120 seconds.");
+        if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+        await entry.sock.sendMessage(jid, { text: messageText });
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId }));
       }
 
       if (pathname === "/broadcast") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
-        const targets = Array.isArray(payload.targets) ? payload.targets : [];
+        const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((jid) => String(jid).trim()))];
         const text = String(payload.text || "");
-        const delayMs = Math.max(1200, Number(payload.delayMs || 2500));
-        if (!targets.length || !text) throw new Error("Missing targets or text");
+        const delayMs = Number(payload.delayMs ?? 4000);
+        if (!targets.length || targets.length > 200 || !text.trim() || text.length > 4000) throw new Error("Provide 1–200 explicit recipients and message text up to 4,000 characters.");
+        if (targets.some((jid) => !/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid))) throw new Error("All recipients must be valid explicit WhatsApp JIDs.");
+        if (!Number.isFinite(delayMs) || delayMs < 3000 || delayMs > 120000) throw new Error("Broadcast pacing must be between 3 and 120 seconds.");
+        if (targets.length > 1 && !String(payload.confirmation || "").trim()) throw new Error("Add a non-empty confirmation field after reviewing the recipient list before sending.");
 
         let sent = 0;
         const errors = [];
         for (const jid of targets) {
           try {
-            await entry.sock.sendMessage(String(jid).trim(), { text });
+            await entry.sock.sendMessage(jid, { text });
             sent++;
           } catch (e) {
-            errors.push({ jid, error: e?.message || String(e) });
+            errors.push({ jid, error: String(e?.message || e).slice(0, 180) });
           }
-          await new Promise((r) => setTimeout(r, delayMs));
+          if (jid !== targets[targets.length - 1]) await new Promise((r) => setTimeout(r, delayMs));
         }
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: true, sessionId, total: targets.length, sent, errors }));
@@ -539,7 +546,8 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/join-links") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
-        const links = Array.isArray(payload.links) ? payload.links : [];
+        const links = [...new Set((Array.isArray(payload.links) ? payload.links : []).map((value) => String(value).trim()).filter(Boolean))];
+        if (!links.length || links.length > 200) throw new Error("Submit 1–200 unique invited WhatsApp group links.");
         const results = [];
         for (const raw of links) {
           const match = String(raw).match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/);
@@ -612,7 +620,9 @@ const httpServer = http.createServer((req, res) => {
 });
 const server = httpServer;
 await restoreSavedTelegramSessions();
-await restoreScheduledCampaigns(createOrGetSession);
+await restoreScheduledCampaigns(createOrGetSession).catch((error) => {
+  console.error("[CAMPAIGN SCHEDULE RESTORE] Durable restore failed; service will start without restored schedules:", error?.message || error);
+});
 
 server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
