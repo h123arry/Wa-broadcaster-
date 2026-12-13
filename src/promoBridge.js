@@ -16,7 +16,7 @@ let scheduleWriteSequence = 0;
 async function persistScheduledCampaigns() {
   const write = async () => {
     const rows = [...scheduledCampaigns.values()]
-      .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
+      .slice(-50)
       .map(({ timer, ...item }) => item);
     if (isDurableStateConfigured()) {
       await writeDurableState("scheduled-campaigns-v1", rows);
@@ -74,9 +74,13 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
     if (!row?.scheduleId || !row?.sessionId || !row.payload?.targets?.length) continue;
     const item = { ...row, timer: null };
     if (item.status === "scheduled") armScheduledCampaign(item, createOrGetSession);
-    else if (item.status === "starting") item.status = "needs_review";
-    else continue;
-    scheduledCampaigns.set(item.scheduleId, item);
+    else if (item.status === "starting") {
+      item.status = "needs_review";
+      item.error = "The service restarted while this schedule was starting. Check campaign history before retrying.";
+    }
+    if (["scheduled", "needs_review", "started", "failed", "cancelled"].includes(item.status)) {
+      scheduledCampaigns.set(item.scheduleId, item);
+    }
   }
   await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
   let campaignRows = [];
@@ -235,8 +239,14 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const template = String(payload.text || "").trim();
     const delayMs = Number(payload.scheduleInMs);
     if (!targets.length || targets.length > 200 || !template) throw new Error("Schedule requires a message and 1–200 explicit recipients.");
+    if (template.length > 4000) throw new Error("Scheduled campaign text must be 4,000 characters or fewer.");
     if (!Number.isFinite(delayMs) || delayMs < 60000 || delayMs > 30 * 24 * 60 * 60 * 1000) throw new Error("Schedule time must be between 1 minute and 30 days from now.");
-    if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
+    const minDelay = Number(payload.minDelayMs ?? 4000);
+    const maxDelay = Number(payload.maxDelayMs ?? 8000);
+    if (!Number.isFinite(minDelay) || !Number.isFinite(maxDelay) || minDelay < 3000 || maxDelay < minDelay || maxDelay > 120000) {
+      throw new Error("Campaign pacing must be 3–120 seconds, with maximum delay at least the minimum.");
+    }
+    if (targets.some((target) => !/^[0-9-]{5,40}@(s\\.whatsapp\\.net|g\\.us)$/.test(target))) throw new Error("Scheduled recipients must be explicit WhatsApp JIDs.");
     const scheduleId = "scheduled_" + sessionId + "_" + randomUUID();
     const scheduled = {
       scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets,
@@ -244,13 +254,30 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       payload: { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs }, timer: null,
     };
     scheduledCampaigns.set(scheduleId, scheduled);
+    try {
+      await persistScheduledCampaigns();
+    } catch (error) {
+      scheduledCampaigns.delete(scheduleId);
+      throw new Error("Schedule was not saved, so it was not armed: " + String(error?.message || error).slice(0, 180));
+    }
     armScheduledCampaign(scheduled, createOrGetSession);
-    await persistScheduledCampaigns();
-    return { ok: true, scheduleId, status: scheduled.status, total: targets.length, scheduledFor: scheduled.scheduledFor };
+    return {
+      ok: true, scheduleId, status: scheduled.status, total: targets.length,
+      scheduledFor: scheduled.scheduledFor,
+      persistence: isDurableStateConfigured() ? "durable" : "local_only",
+      warning: isDurableStateConfigured() ? null : "This service has no persistent disk configured. The schedule may be lost on restart.",
+    };
   }
 
   if (reqUrl === "/campaign/scheduled") {
-    return { ok: true, schedules: [...scheduledCampaigns.values()].filter((item) => item.sessionId === sessionId).map(({ timer, ...item }) => item) };
+    return {
+      ok: true,
+      schedules: [...scheduledCampaigns.values()]
+        .filter((item) => item.sessionId === sessionId)
+        .sort((a, b) => String(a.scheduledFor || a.createdAt).localeCompare(String(b.scheduledFor || b.createdAt)))
+        .map(({ timer, ...item }) => item),
+      persistence: isDurableStateConfigured() ? "durable" : "local_only",
+    };
   }
 
   if (reqUrl === "/campaign/cancel-schedule") {
