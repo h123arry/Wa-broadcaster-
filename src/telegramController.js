@@ -1111,10 +1111,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (text.startsWith("/section")) {
       const requested = text.split(/\s+/)[1]?.toLowerCase();
       if (!requested || !/^[a-z0-9_-]{2,20}$/.test(requested)) return say(chatId, "Choose a section name (2–20 letters, numbers, _ or -). Example: /section promo");
-      activeSections.set(userKey, requested);
-      await persistJoinState().catch((error) => console.error("[SESSION STATE SAVE]", error?.message || error));
-      const sid = sessionIdFor(user.id);
-      return say(chatId, `Active section changed to "${requested}".\nSession: ${sid}\nUse /pair to link a WhatsApp account to this section, or /status to inspect it.`, { reply_markup: menuKeyboard() });
+      pending.set(userKey, { type: "confirm_session_switch", section: requested, createIfMissing: true, expires: Date.now() + 2 * 60_000 });
+      return say(chatId, "SWITCH ACTIVE WHATSAPP SECTION?\n\nCurrent: " + sectionLabel(sessionIdFor(user.id), user.id) + "\nNew section: " + requested + "\n\nExisting sessions and running jobs remain untouched. Confirm to use this section for new actions, then pair it if needed.", {
+        reply_markup: { inline_keyboard: [[{ text: "Confirm switch", callback_data: "confirm_session_switch" }, { text: "Cancel", callback_data: "cancel" }]] }
+      });
     }
     if (text === "/vault") {
       const links = await listVaultLinks(user.id);
@@ -1422,7 +1422,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         return say(chatId, "That session switch confirmation expired. Open Sessions and try again.");
       }
       const owned = ownedSessions(userId).find((row) => sectionLabel(row.id, userId) === task.section);
-      if (!owned) {
+      if (!owned && !task.createIfMissing) {
         pending.delete(String(userId));
         return say(chatId, "That WhatsApp session is no longer available. Refresh Sessions.");
       }
