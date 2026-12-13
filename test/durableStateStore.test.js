@@ -42,10 +42,13 @@ test("D1 state store writes and reads JSON using parameterized requests", async 
     await writeDurableState("queue", { ready: true });
     const value = await readDurableState("queue", null);
     assert.deepEqual(value, { ready: true });
-    assert.match(calls[0].body.sql, /CREATE TABLE IF NOT EXISTS bot_state/);
-    assert.deepEqual(calls[1].body.params.slice(0, 2), ["queue", JSON.stringify({ ready: true })]);
-    assert.equal(calls[2].body.sql.includes("?"), true);
-    assert.equal(calls[0].options.headers.authorization, "Bearer test-token");
+    const schemaCall = calls.find((call) => call.body.sql.includes("CREATE TABLE IF NOT EXISTS bot_state"));
+    const writeCall = calls.find((call) => call.body.sql.startsWith("INSERT INTO bot_state"));
+    const readCall = calls.find((call) => call.body.sql.startsWith("SELECT state_json"));
+    assert.ok(schemaCall, "D1 schema should be initialized before the first state operation");
+    assert.deepEqual(writeCall.body.params.slice(0, 2), ["queue", JSON.stringify({ ready: true })]);
+    assert.equal(readCall.body.sql.includes("?"), true);
+    assert.equal(writeCall.options.headers.authorization, "Bearer test-token");
   } finally {
     globalThis.fetch = previous.fetch;
     for (const [key, value] of [["CF_ACCOUNT_ID", previous.account], ["CF_D1_DATABASE_ID", previous.database], ["CF_API_TOKEN", previous.token]]) {
