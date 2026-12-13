@@ -1,4 +1,4 @@
-import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns } from "./src/promoBridge.js";
+import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns, isCampaignOptedOut } from "./src/promoBridge.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import fs from "node:fs/promises";
@@ -527,19 +527,22 @@ const httpServer = http.createServer((req, res) => {
         if (targets.some((jid) => !/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid))) throw new Error("All recipients must be valid explicit WhatsApp JIDs.");
         if (!Number.isFinite(delayMs) || delayMs < 3000 || delayMs > 120000) throw new Error("Broadcast pacing must be between 3 and 120 seconds.");
 
+        const suppressed = targets.filter((jid) => isCampaignOptedOut(sessionId, jid));
+        const eligible = targets.filter((jid) => !isCampaignOptedOut(sessionId, jid));
+        if (!eligible.length) throw new Error("All selected recipients are on the opt-out list. No messages were sent.");
         let sent = 0;
         const errors = [];
-        for (const jid of targets) {
+        for (const jid of eligible) {
           try {
             await entry.sock.sendMessage(jid, { text });
             sent++;
           } catch (e) {
             errors.push({ jid, error: String(e?.message || e).slice(0, 180) });
           }
-          if (jid !== targets[targets.length - 1]) await new Promise((r) => setTimeout(r, delayMs));
+          if (jid !== eligible[eligible.length - 1]) await new Promise((r) => setTimeout(r, delayMs));
         }
-        res.writeHead(200, { "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ ok: true, sessionId, total: targets.length, sent, errors }));
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, requested: targets.length, total: eligible.length, suppressed: suppressed.length, sent, errors }));
       }
 
       if (pathname === "/join-links") {
