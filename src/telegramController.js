@@ -262,6 +262,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     return { inline_keyboard: [
       [{ text: "⌂ Home", callback_data: "nav:home" }, { text: "↻ Refresh", callback_data: "nav:refresh" }],
       ...(screen === "home" ? [] : [back]),
+      ...(screen === "home" ? [[{ text: "Get started →", callback_data: "nav:next" }]] : [[{ text: "Continue →", callback_data: "nav:next" }]]),
       [{ text: "⚡ Join Manager", callback_data: "nav:join" }, { text: "📣 Broadcast", callback_data: "nav:broadcast" }],
       ...(screen === "join" ? [[{ text: "➕ Add invite links", callback_data: "join:start" }, { text: "📈 Monitor job", callback_data: "nav:join-monitor" }]] : []),
       ...(screen === "broadcast" ? [[{ text: "➕ Prepare campaign", callback_data: "broadcast:start" }, { text: "📊 Campaign status", callback_data: "broadcast:status" }]] : []),
@@ -338,6 +339,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         "Processed: " + processed + "/" + job.total,
         "Joined: " + job.joined + " · Failed: " + job.failed,
         "Remaining: " + remaining,
+        job.current ? "Current: " + job.current : "",
         "Job: " + job.id,
         "Session: " + sectionLabel(job.sessionId || sid, userId)
       ].join("\n");
@@ -409,6 +411,11 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return renderAppScreen(chatId, userId, previous, state.messageId, false);
     }
     if (data === "nav:home") return renderAppScreen(chatId, userId, "home", state.messageId, true);
+    if (data === "nav:next") {
+      const order = ["home", "join", "broadcast", "sessions", "reports"];
+      const index = Math.max(0, order.indexOf(state.screen));
+      return renderAppScreen(chatId, userId, order[(index + 1) % order.length], state.messageId, true);
+    }
     if (data === "nav:refresh") return renderAppScreen(chatId, userId, state.screen, state.messageId, false);
     if (data.startsWith("nav:session:")) {
       const wanted = data.slice("nav:session:".length);
