@@ -18,7 +18,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
 const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
-const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || (process.env.RENDER_DISK_PATH ? path.join(process.env.RENDER_DISK_PATH, "wa_sessions") : "./wa_sessions"));
+const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || "./wa_sessions");
 const VOID_SPAM_MENU_IMAGE_URL = "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png";
 
 const engine = new PluginEngine();
@@ -414,9 +414,10 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 }
 
 async function restoreSavedTelegramSessions() {
-  if ((process.env.RENDER_SERVICE_ID || process.env.RENDER) && !process.env.RENDER_DISK_PATH) {
-    console.warn("[SESSION STORAGE] No Render persistent disk is attached. WhatsApp auth files are on the service filesystem and may be lost on restart or redeploy. Cloudflare D1 protects bot metadata, not Baileys credentials.");
+  if ((process.env.RENDER_SERVICE_ID || process.env.RENDER) && !process.env.WA_SESSIONS_DIR) {
+    console.warn("[SESSION STORAGE] WA_SESSIONS_DIR is not configured. WhatsApp auth files use ./wa_sessions on Render's default filesystem and may be lost on restart or redeploy. Cloudflare D1 protects bot metadata, not Baileys credentials.");
   }
+  console.log("[SESSION STORAGE] WhatsApp auth directory:", SESSIONS_ROOT);
   await fs.mkdir(SESSIONS_ROOT, { recursive: true, mode: 0o700 });
   await fs.chmod(SESSIONS_ROOT, 0o700).catch(() => {});
   let entries = [];
