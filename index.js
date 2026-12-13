@@ -19,6 +19,7 @@ const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
 const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
 const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || "./wa_sessions");
+const VOID_SPAM_MENU_IMAGE_URL = "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png";
 
 const engine = new PluginEngine();
 await engine.loadPlugins();
@@ -221,7 +222,12 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
             return;
           }
           if (cmdName === "menu") {
-            await sock.sendMessage(jid, { text: engine.buildMenu(args) });
+            const menuText = engine.buildMenu(args);
+            await sock.sendMessage(jid, {
+              image: { url: VOID_SPAM_MENU_IMAGE_URL },
+              caption: "⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · 𝗪𝗛𝗔𝗧𝗦𝗔𝗣𝗣 𝗖𝗢𝗡𝗧𝗥𝗢𝗟𝗟𝗘𝗥\nOfficial bot menu",
+            });
+            await sock.sendMessage(jid, { text: menuText });
             return;
           }
           const handled = await engine.handleCommand(cmdName?.toLowerCase(), args, ctx).catch((error) => {
