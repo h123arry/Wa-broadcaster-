@@ -353,6 +353,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         job ? (String(job.status).toUpperCase() + " · " + processed + "/" + job.total + " processed · " + percent + "%") : "No active join operation.",
         "WAITING QUEUE",
         String((joinQueues.get(String(userId)) || []).length) + " job(s) waiting",
+        "RECOVERY STORAGE",
+        isDurableStateConfigured() ? "🟢 Cloudflare D1 durable checkpoints enabled" : "⚠️ Not configured · queued work may be lost on restart",
         "",
         "Prepare another batch while one runs. Configure its delay and Smart Join filter, then add it to the queue. It starts automatically when the active job finishes."
       ].join("\n");
@@ -802,7 +804,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const keyboard = queue.map((job, i) => [{ text: "✕ Remove #" + (i + 1), callback_data: "join:remove:" + job.id }]);
     if (active?.status === "interrupted") keyboard.unshift([{ text: "↻ Review & re-queue interrupted job", callback_data: "join:recover" }]);
     keyboard.push([{ text: "↻ Refresh", callback_data: "join:queue-list" }, { text: "⌂ Join Manager", callback_data: "nav:join" }]);
-    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused", "interrupted"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
+    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused", "interrupted"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\nRecovery storage: " + (isDurableStateConfigured() ? "D1 durable" : "VOLATILE · not configured") + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
   }
 
   async function startNextJoinJob(userKey) {
