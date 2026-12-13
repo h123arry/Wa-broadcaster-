@@ -527,6 +527,51 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
   }
 
+
+  async function updateJoinProgress(chatId, job, final = false) {
+    const processed = Math.min(job.total, job.joined + job.failed);
+    const remaining = Math.max(0, job.total - processed);
+    const percent = job.total ? Math.round(processed / job.total * 100) : 0;
+    const filled = Math.round(percent / 10);
+    const bar = "█".repeat(filled) + "░".repeat(10 - filled);
+    const elapsed = Math.max(0, Math.round(((job.finishedAt || Date.now()) - job.startedAt) / 1000));
+    const heading = job.status === "running" ? "🟢 RUNNING" : job.status === "completed" ? "✅ COMPLETED" : job.status === "cancelled" ? "⏹ CANCELLED" : "⚠️ " + String(job.status || "UNKNOWN").toUpperCase();
+    const body = [
+      "⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN OPERATION",
+      "",
+      heading + " · " + percent + "%",
+      bar,
+      "",
+      "Processed: " + processed + "/" + job.total,
+      "Joined: " + job.joined + " · Failed: " + job.failed,
+      "Remaining: " + remaining,
+      job.current ? "Current: " + job.current : "",
+      "Session: " + sectionLabel(job.sessionId, job.userId),
+      "Elapsed: " + elapsed + "s",
+      "Job: " + job.id,
+      final ? "Success rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%" : ""
+    ].filter(Boolean).join("\n");
+    const keyboard = { inline_keyboard: [
+      [{ text: "📈 Open monitor", callback_data: "nav:join-monitor" }, ...(job.status === "running" ? [{ text: "⏹ Stop", callback_data: "cancel_join" }] : [])],
+      [{ text: "⚡ Control centre", callback_data: "app:home" }]
+    ] };
+    if (job.progressMessageId) {
+      try {
+        await api("editMessageText", {
+          chat_id: chatId, message_id: job.progressMessageId,
+          text: styleTelegramText(body).slice(0, 3900),
+          disable_web_page_preview: true,
+          reply_markup: styleInlineKeyboard(keyboard),
+        });
+        return;
+      } catch (error) {
+        if (/message is not modified/i.test(String(error?.message || error))) return;
+      }
+    }
+    const sent = await say(chatId, body, { reply_markup: keyboard });
+    if (sent?.message_id) job.progressMessageId = sent.message_id;
+  }
+
   async function handleJoinStatus(chatId, userId) {
     const job = joinJobs.get(String(userId));
     if (!job) {
@@ -1016,6 +1061,14 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "join") return handleJoin(chatId, userId);
     if (data === "joinstatus") return handleJoinStatus(chatId, userId);
     if (data === "join:start") return handleJoin(chatId, userId);
+    if (data === "cancel_join") {
+      const job = joinJobs.get(String(userId));
+      if (!job || job.status !== "running") return say(chatId, "There is no active join operation to stop.");
+      job.cancelled = true;
+      job.current = "Cancellation requested";
+      await updateJoinProgress(chatId, job, false);
+      return;
+    }
     if (data === "broadcast:start") return handleCampaign(chatId, userId);
     if (data === "broadcast:status") return runCampaignRoute("/campaign/status", chatId, userId);
     if (data === "campaign") return handleCampaign(chatId, userId);
@@ -1082,35 +1135,45 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       pending.delete(String(userId));
       const entry = getSession(task.sessionId);
       if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
-      const job = { id: "join_" + userId + "_" + Date.now(), status: "running", cancelled: false, total: task.links.length, joined: 0, failed: 0, startedAt: Date.now() };
+      const job = { id: "join_" + userId + "_" + Date.now(), userId: String(userId), sessionId: task.sessionId, status: "running", cancelled: false, total: task.links.length, joined: 0, failed: 0, startedAt: Date.now(), current: "" };
       joinJobs.set(String(userId), job);
+      const initial = await say(chatId, "⚡ VOID SPAM · JOIN OPERATION\n\nPreparing your invited-group queue…", {
+        reply_markup: { inline_keyboard: [[{ text: "📈 Open monitor", callback_data: "nav:join-monitor" }, { text: "⏹ Stop", callback_data: "cancel_join" }]] }
+      });
+      job.progressMessageId = initial?.message_id || null;
+      await updateJoinProgress(chatId, job, false);
       void (async () => {
         for (let i = 0; i < task.links.length; i++) {
           if (job.cancelled) break;
+          job.current = "Invite " + (i + 1) + " of " + job.total;
           const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
-          if (!match) { job.failed++; continue; }
+          if (!match) {
+            job.failed++;
+            await updateJoinProgress(chatId, job, false);
+            continue;
+          }
           try {
             await entry.sock.groupAcceptInvite(match[1]);
             job.joined++;
           } catch {
             job.failed++;
           }
-          const processedNow = job.joined + job.failed;
-          if (processedNow > 0 && (processedNow % 5 === 0 || processedNow === job.total)) {
-            await say(chatId, "JOIN JOB PROGRESS\nJob: " + job.id + "\nProcessed: " + processedNow + "/" + job.total + "\nJoined: " + job.joined + " · Failed: " + job.failed + "\nRemaining: " + Math.max(0, job.total - processedNow));
-          }
+          await updateJoinProgress(chatId, job, false);
           if (i < task.links.length - 1 && !job.cancelled) await sleep(JOIN_DELAY_MS);
         }
         job.status = job.cancelled ? "cancelled" : "completed";
         job.finishedAt = Date.now();
         const processed = job.joined + job.failed;
         const seconds = ((Date.now() - job.startedAt) / 1000).toFixed(1);
-        await say(chatId, "JOIN JOB " + job.status.toUpperCase() + "\nJob: " + job.id + "\nProcessed: " + processed + "/" + job.total + "\nJoined: " + job.joined + "\nFailed: " + job.failed + "\nSuccess rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%\nTime: " + seconds + "s", { reply_markup: menuKeyboard() });
+        job.current = "";
+        job.elapsedSeconds = seconds;
+        await updateJoinProgress(chatId, job, true);
       })().catch((error) => {
         job.status = "failed";
         job.finishedAt = Date.now();
         console.error("[TELEGRAM JOIN JOB]", error?.message || error);
-        say(chatId, "Join job failed: " + String(error?.message || error).slice(0, 300));
+        job.current = "Stopped after an unexpected error";
+        updateJoinProgress(chatId, job, true).catch((notifyError) => console.error("[TELEGRAM JOIN REPORT]", notifyError?.message || notifyError));
       });
       return say(chatId, "Join job " + job.id + " started for " + job.total + " invited groups. Use /canceljoin to stop it.");    }
     if (data === "logout") {
