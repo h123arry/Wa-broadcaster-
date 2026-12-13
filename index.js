@@ -226,7 +226,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
             try {
               await sock.sendMessage(jid, {
                 image: { url: VOID_SPAM_MENU_IMAGE_URL },
-                caption: "⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐠 𝗪𝗛𝗔𝗧𝗦𝗔𝗣𝗣 𝗖𝗢𝗡𝗧𝗥𝗢𝗟𝗟𝗘𝗥\nOfficial bot menu",
+                caption: "⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · 𝗪𝗛𝗔𝗧𝗦𝗔𝗣𝗣 𝗖𝗢𝗡𝗧𝗥𝗢𝗟𝗟𝗘𝗥\nOfficial bot menu",
               });
             } catch (imageError) {
               console.warn("[VOID SPAM MENU] WhatsApp artwork delivery failed; sending text menu:", imageError?.message || imageError);
