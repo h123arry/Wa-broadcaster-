@@ -70,7 +70,8 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
     await fs.rm(authDir, { recursive: true, force: true });
     console.warn(`[${sessionId}] Removed stale logged-out WhatsApp credentials before fresh pairing.`);
   }
-  await fs.mkdir(authDir, { recursive: true });
+  await fs.mkdir(authDir, { recursive: true, mode: 0o700 });
+  await fs.chmod(authDir, 0o700).catch(() => {});
 
   const entry = {
     id: sessionId,
@@ -336,7 +337,8 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
 }
 
 async function restoreSavedTelegramSessions() {
-  await fs.mkdir(SESSIONS_ROOT, { recursive: true });
+  await fs.mkdir(SESSIONS_ROOT, { recursive: true, mode: 0o700 });
+  await fs.chmod(SESSIONS_ROOT, 0o700).catch(() => {});
   let entries = [];
   try {
     entries = await fs.readdir(SESSIONS_ROOT, { withFileTypes: true });
