@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { styleInlineKeyboard, styleTelegramText } from "../src/telegramPresentation.js";
 
 test("styles VOID SPAM branding and headings while preserving normal copy", () => {
-  const result = styleTelegramText("VOID SPAM\\nSYSTEM STATUS\\nYour WhatsApp session is connected.");
-  assert.equal(result, "𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌\\n𝗦𝗬𝗦𝗧𝗘𝗠 𝗦𝗧𝗔𝗧𝗨𝗦\\nYour WhatsApp session is connected.");
+  const result = styleTelegramText("VOID SPAM\nSYSTEM STATUS\nYour WhatsApp session is connected.");
+  assert.equal(result, "𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌\n𝗦𝗬𝗦𝗧𝗘𝗠 𝗦𝗧𝗔𝗧𝗨𝗦\nYour WhatsApp session is connected.");
 });
 
 test("styles the legacy control-centre title as VOID SPAM", () => {
