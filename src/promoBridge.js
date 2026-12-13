@@ -372,16 +372,15 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           const category = classifyDeliveryError(err);
           state.errorSummary[category]++;
           state.errors.push({ jid, category, retryable: category !== "connection", error: err?.message || String(err) });
-        } finally {
-          state.inFlightJid = null;
-        }
           if (category === "rate_limited") {
             state.rateLimitStreak++;
             await sleep(Math.min(60000, 15000 * state.rateLimitStreak));
-            if (state.rateLimitStreak >= 3) { state.status = "rate_limited"; break; }
+            if (state.rateLimitStreak >= 3) state.status = "rate_limited";
           } else {
             state.rateLimitStreak = 0;
           }
+        } finally {
+          state.inFlightJid = null;
         }
         await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
         if (state.index < state.targets.length && state.status === "running") {
