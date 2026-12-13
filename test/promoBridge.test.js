@@ -82,6 +82,18 @@ test("legacy dashboard broadcasts share the campaign concurrency guard", () => {
   assert.equal(promo.isCampaignActive(sessionId), false);
 });
 
+test("session logout is blocked only while that session has an active campaign", () => {
+  const sessionId = "tg_10001";
+  assert.equal(promo.assertSessionNotCampaignActive(sessionId, "log out"), true);
+  promo.setLegacyCampaignActive(sessionId, true);
+  assert.throws(
+    () => promo.assertSessionNotCampaignActive(sessionId, "log out"),
+    /Cannot log out while a campaign is active/
+  );
+  assert.equal(promo.assertSessionNotCampaignActive("tg_20002", "log out"), true);
+  promo.setLegacyCampaignActive(sessionId, false);
+});
+
 test("campaign opt-outs are scoped to the selected WhatsApp session", async () => {
   const { ctx } = makeContext();
   const target = "2348012345678@s.whatsapp.net";
