@@ -42,7 +42,14 @@ function armScheduledCampaign(item, createOrGetSession) {
   const delay = Math.max(0, Date.parse(item.scheduledFor) - Date.now());
   item.timer = setTimeout(async () => {
     item.status = "starting";
-    await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+    try {
+      await persistScheduledCampaigns();
+    } catch (error) {
+      item.status = "needs_review";
+      item.error = "Schedule paused because its durable checkpoint could not be saved: " + String(error?.message || error).slice(0, 160);
+      console.error("[SCHEDULE CHECKPOINT]", error?.message || error);
+      return;
+    }
     try {
       await handlePromoRoute("/campaign/start", item.payload, { sessionId: item.sessionId, createOrGetSession });
       item.status = "started";
@@ -359,7 +366,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       completedAt: null,
     };
     campaigns.set(sessionId, state);
-    await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
+    await persistCampaigns();
 
     (async () => {
       while (state.index < state.targets.length) {
@@ -371,7 +378,14 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         const jid = state.targets[state.index];
         state.index++;
         state.inFlightJid = jid;
-        await persistCampaigns().catch((error) => console.error("[CAMPAIGN CHECKPOINT]", error?.message || error));
+        try {
+          await persistCampaigns();
+        } catch (checkpointError) {
+          state.inFlightJid = null;
+          state.status = "checkpoint_failed";
+          state.lastError = "Delivery paused because the next recipient checkpoint could not be saved: " + String(checkpointError?.message || checkpointError).slice(0, 160);
+          break;
+        }
         try {
           const msgText = applySpintax(state.template);
           await entry.sock.sendMessage(jid, { text: msgText });
@@ -399,7 +413,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         }
       }
       if (state.status === "running") state.status = "completed";
-      if (["completed", "stopped", "rate_limited"].includes(state.status)) {
+      if (["completed", "stopped", "rate_limited", "checkpoint_failed"].includes(state.status)) {
         state.completedAt = new Date().toISOString();
         campaignHistory.push({ ...state, targets: [...state.targets], errors: [...state.errors] });
         if (campaignHistory.length > 50) campaignHistory.splice(0, campaignHistory.length - 50);
