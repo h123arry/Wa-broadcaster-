@@ -201,6 +201,10 @@ async function persistCampaigns() {
   return true;
 }
 
+export function isCampaignActive(sessionId) {
+  return ["running", "paused"].includes(campaigns.get(String(sessionId))?.status);
+}
+
 export function isCampaignOptedOut(sessionId, jid) {
   return campaignOptOuts.has(String(sessionId) + ":" + String(jid));
 }
