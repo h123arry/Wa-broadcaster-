@@ -296,6 +296,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "cpause", description: "Pause your active campaign" },
       { command: "cresume", description: "Resume your paused campaign" },
       { command: "cstop", description: "Stop your active campaign" },
+      { command: "chistory", description: "View recent campaign reports" },
+      { command: "optout", description: "Suppress a recipient from future campaigns" },
+      { command: "optin", description: "Remove a recipient from the opt-out list" },
+      { command: "optouts", description: "List suppressed recipients" },
       { command: "help", description: "Show command help" }
     ];
     await api("setMyCommands", { commands, scope: { type: "all_private_chats" } });
@@ -1233,16 +1237,37 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         await say(chatId, "Recipients must be valid WhatsApp JIDs or phone numbers. Maximum 200 unique recipients. Automatic ALL_GROUPS targeting is disabled.");
         return;
       }
+      const duplicateCount = Math.max(0, rawTargets.length - targets.length);
+      const pacing = campaignSettings.get(userKey) || { minDelayMs: 4000, maxDelayMs: 8000 };
+      const minSeconds = Math.ceil(Math.max(0, targets.length - 1) * pacing.minDelayMs / 1000);
+      const maxSeconds = Math.ceil(Math.max(0, targets.length - 1) * pacing.maxDelayMs / 1000);
       pending.set(userKey, {
         type: task.type === "schedule_campaign" ? "confirm_schedule" : "confirm_campaign",
         sessionId: task.sessionId,
         targets,
         text: campaignText,
+        duplicateCount,
         scheduleInMs: task.scheduleInMs,
         expires: Date.now() + 5 * 60_000,
       });
       const scheduled = task.type === "schedule_campaign";
-      await say(chatId, `Ready to ${scheduled ? "schedule" : "send"} your message to ${targets.length} explicitly listed recipient(s). Review the target list carefully.`, {
+      const preview = targets.slice(0, 8).map((target, index) => (index + 1) + ". " + target).join("\n");
+      await say(chatId, [
+        "📣 VOID SPAM · CAMPAIGN REVIEW",
+        "",
+        "Action: " + (scheduled ? "Schedule" : "Send now"),
+        "Session: " + sectionLabel(task.sessionId, user.id),
+        "Unique recipients: " + targets.length,
+        "Duplicates removed: " + duplicateCount,
+        "Pacing: " + (pacing.minDelayMs / 1000) + "–" + (pacing.maxDelayMs / 1000) + " seconds",
+        "Estimated delivery window: " + minSeconds + "–" + maxSeconds + " seconds",
+        "",
+        "RECIPIENT PREVIEW",
+        preview,
+        targets.length > 8 ? "...and " + (targets.length - 8) + " more recipient(s)." : "",
+        "",
+        "Review the recipients and message carefully before confirming."
+      ].filter(Boolean).join("\n"), {
         reply_markup: { inline_keyboard: [[{ text: scheduled ? "🕒 Confirm schedule" : "✅ Confirm campaign", callback_data: scheduled ? "confirm_schedule" : "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] },
       });
       return;
@@ -1257,6 +1282,27 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (text === "/cpause") return runCampaignRoute("/campaign/pause", chatId, user.id);
     if (text === "/cresume") return runCampaignRoute("/campaign/resume", chatId, user.id);
     if (text === "/cstop") return runCampaignRoute("/campaign/stop", chatId, user.id);
+    if (text === "/chistory") {
+      const result = await runCampaignRoute("/campaign/history", chatId, user.id);
+      const rows = result?.history || [];
+      return say(chatId, "📊 CAMPAIGN HISTORY · " + rows.length + "\n\n" + (rows.map((row, index) => (index + 1) + ". " + String(row.status).toUpperCase() + " · " + row.sent + "/" + row.total + " sent · " + row.failed + " failed · " + (row.suppressed || 0) + " opted out").join("\n") || "No completed campaigns yet."));
+    }
+    if (text.startsWith("/optout ")) {
+      const raw = text.slice(8).trim();
+      const target = /^[1-9][0-9]{7,14}$/.test(raw) ? raw + "@s.whatsapp.net" : raw;
+      const result = await runCampaignRoute("/campaign/optout", chatId, user.id, { target });
+      return say(chatId, "Recipient added to the opt-out list. Future campaigns for this WhatsApp session will skip " + target + ".");
+    }
+    if (text.startsWith("/optin ")) {
+      const raw = text.slice(7).trim();
+      const target = /^[1-9][0-9]{7,14}$/.test(raw) ? raw + "@s.whatsapp.net" : raw;
+      await runCampaignRoute("/campaign/optin", chatId, user.id, { target });
+      return say(chatId, "Recipient removed from the opt-out list: " + target);
+    }
+    if (text === "/optouts") {
+      const result = await runCampaignRoute("/campaign/optouts", chatId, user.id);
+      return say(chatId, "OPT-OUT LIST · " + (result?.targets?.length || 0) + "\n\n" + ((result?.targets || []).join("\n") || "No suppressed recipients for this session."));
+    }
     await say(chatId, "Use the menu below to control your WhatsApp session.", { reply_markup: menuKeyboard() });
   }
 
