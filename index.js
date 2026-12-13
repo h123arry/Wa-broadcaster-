@@ -1,4 +1,4 @@
-import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns, isCampaignOptedOut, isCampaignActive, setLegacyCampaignActive } from "./src/promoBridge.js";
+import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns, isCampaignOptedOut, isCampaignActive, setLegacyCampaignActive, assertSessionNotCampaignActive } from "./src/promoBridge.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import fs from "node:fs/promises";
@@ -476,6 +476,7 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/logout") {
         const entry = getSession(sessionId);
         if (!entry) throw new Error(`Session '${sessionId}' not found`);
+        assertSessionNotCampaignActive(sessionId, "log out");
         try {
           await entry.sock?.logout?.();
         } catch {}
