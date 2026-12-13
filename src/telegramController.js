@@ -376,7 +376,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!state) state = { messageId: null, stack: ["home"], screen: "home" };
     const allowed = new Set(["home", "join", "broadcast", "sessions", "reports", "join-monitor"]);
     const screen = allowed.has(requestedScreen) ? requestedScreen : "home";
-    if (push && state.screen !== screen) state.stack = [...state.stack, screen].slice(-20);
+    if (screen === "home" && push) state.stack = ["home"];
+    else if (push && state.screen !== screen) state.stack = [...state.stack, screen].slice(-20);
     state.screen = screen;
     if (messageId) state.messageId = messageId;
     const text = styleTelegramText(appScreenContent(userId, screen)).slice(0, 3900);
@@ -607,6 +608,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
   async function handleJoin(chatId, userId) {
+    const existingJob = joinJobs.get(String(userId));
+    if (existingJob?.status === "running") {
+      await say(chatId, "A join operation is already running for your account. Open its live monitor before starting another batch.", {
+        reply_markup: { inline_keyboard: [[{ text: "📈 Open current monitor", callback_data: "nav:join-monitor" }, { text: "⏹ Stop current job", callback_data: "cancel_join" }]] }
+      });
+      return;
+    }
     const sid = sessionIdFor(userId);
     const entry = getSession(sid);
     if (!entry?.sock?.user) {
@@ -1139,6 +1147,13 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "confirm_join") {
       const task = pending.get(String(userId));
       if (!task || task.type !== "confirm_join" || task.expires < Date.now()) return say(chatId, "This confirmation expired. Start again with Join groups.");
+      const activeJob = joinJobs.get(String(userId));
+      if (activeJob?.status === "running") {
+        pending.delete(String(userId));
+        return say(chatId, "A join operation is already running. I kept it safe and did not start a duplicate batch.", {
+          reply_markup: { inline_keyboard: [[{ text: "📈 Open current monitor", callback_data: "nav:join-monitor" }, { text: "⏹ Stop current job", callback_data: "cancel_join" }]] }
+        });
+      }
       pending.delete(String(userId));
       const entry = getSession(task.sessionId);
       if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
@@ -1156,7 +1171,11 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
           const match = task.links[i].match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
           if (!match) {
             job.failed++;
-            await updateJoinProgress(chatId, job, false);
+            // Invalid input is counted immediately, but batch UI edits to avoid
+            // flooding Telegram when a submitted list contains many bad links.
+            if ((i + 1) % 5 === 0 || i === task.links.length - 1) {
+              await updateJoinProgress(chatId, job, false);
+            }
             continue;
           }
           try {
