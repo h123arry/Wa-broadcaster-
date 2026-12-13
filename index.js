@@ -1,4 +1,4 @@
-import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns, isCampaignOptedOut, isCampaignActive } from "./src/promoBridge.js";
+import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns, isCampaignOptedOut, isCampaignActive, setLegacyCampaignActive } from "./src/promoBridge.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import fs from "node:fs/promises";
@@ -547,6 +547,7 @@ const httpServer = http.createServer((req, res) => {
         const eligible = targets.filter((jid) => !isCampaignOptedOut(sessionId, jid));
         if (!eligible.length) throw new Error("All selected recipients are on the opt-out list. No messages were sent.");
         activeLegacyBroadcasts.add(sessionId);
+        setLegacyCampaignActive(sessionId, true);
         try {
           let sent = 0;
           const errors = [];
@@ -563,6 +564,7 @@ const httpServer = http.createServer((req, res) => {
           return res.end(JSON.stringify({ ok: true, sessionId, requested: targets.length, total: eligible.length, suppressed: suppressed.length, sent, errors }));
         } finally {
           activeLegacyBroadcasts.delete(sessionId);
+          setLegacyCampaignActive(sessionId, false);
         }
       }
 
