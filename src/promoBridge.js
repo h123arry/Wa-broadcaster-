@@ -17,7 +17,19 @@ async function persistScheduledCampaigns() {
   const write = async () => {
     const rows = [...scheduledCampaigns.values()]
       .slice(-50)
-      .map(({ timer, ...item }) => item);
+      .map(({ timer, ...item }) => {
+        if (["scheduled", "starting", "needs_review"].includes(item.status)) return item;
+        return {
+          scheduleId: item.scheduleId,
+          sessionId: item.sessionId,
+          status: item.status,
+          total: item.total,
+          scheduledFor: item.scheduledFor,
+          createdAt: item.createdAt,
+          completedAt: item.completedAt || null,
+          error: item.error || null,
+        };
+      });
     if (isDurableStateConfigured()) {
       await writeDurableState("scheduled-campaigns-v1", rows);
       return;
@@ -78,7 +90,8 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
     }
   }
   for (const row of Array.isArray(rows) ? rows : []) {
-    if (!row?.scheduleId || !row?.sessionId || !row.payload?.targets?.length) continue;
+    if (!row?.scheduleId || !row?.sessionId) continue;
+    if (row.status === "scheduled" && !row.payload?.targets?.length) continue;
     const item = { ...row, timer: null };
     if (item.status === "scheduled") armScheduledCampaign(item, createOrGetSession);
     else if (item.status === "starting") {
@@ -166,9 +179,23 @@ export function attachPromoWelcome(sock, sessionId) {
 async function persistCampaigns() {
   if (!isDurableStateConfigured()) return false;
   const rows = [...campaigns.values()].map((state) => ({ ...state }));
+  const history = campaignHistory.slice(-50).map((item) => ({
+    sessionId: item.sessionId,
+    status: item.status,
+    total: item.total,
+    requestedTotal: item.requestedTotal ?? item.total,
+    sent: item.sent,
+    failed: item.failed,
+    suppressed: item.suppressed || 0,
+    startedAt: item.startedAt,
+    completedAt: item.completedAt,
+    errorSummary: { ...(item.errorSummary || {}) },
+    retryableFailures: (item.errors || []).filter((error) => error.retryable !== false).length,
+    uncertainFailures: (item.errors || []).filter((error) => error.retryable === false).length,
+  }));
   await writeDurableState("campaign-state-v1", {
     campaigns: rows,
-    history: campaignHistory.slice(-50),
+    history,
     optOuts: [...campaignOptOuts],
   });
   return true;
@@ -310,6 +337,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     if (scheduled.status !== "scheduled") throw new Error("This scheduled campaign has already started or finished.");
     clearTimeout(scheduled.timer);
     scheduled.status = "cancelled";
+    scheduled.completedAt = new Date().toISOString();
     await persistScheduledCampaigns();
     return { ok: true, scheduleId, status: scheduled.status };
   }
