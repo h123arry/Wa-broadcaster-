@@ -447,8 +447,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         "CURRENT CAMPAIGN",
         String(campaign.status || "idle").toUpperCase() + " · " + (campaign.sent || 0) + "/" + (campaign.total || 0) + " sent",
         "Failed: " + (campaign.failed || 0) + " · Remaining: " + (campaign.remaining || 0),
+        "Retryable failures: " + (campaign.retryableFailures || 0) + " · Uncertain outcomes: " + (campaign.uncertainFailures || 0),
         "Progress: " + (campaign.progressPercent || 0) + "% · Success rate: " + (campaign.successRate || 0) + "%",
         "State storage: " + (campaign.persistence === "durable" ? "Saved and recoverable" : "Not saved · progress may be lost if the bot restarts"),
+        ...(campaign.recentErrors?.length ? ["RECENT DELIVERY ISSUES", ...campaign.recentErrors.map((item) => String(item.category || "other").toUpperCase() + " · " + item.jid + " · " + (item.retryable === false ? "uncertain, do not auto-retry" : "eligible for retry"))] : []),
         campaign.uncertainRecipient ? "Uncertain in-flight recipient: " + campaign.uncertainRecipient : "",
         "",
         "Campaign sending requires recipient review and explicit confirmation. Use Scheduled & history to inspect queued work and completed reports."
@@ -481,9 +483,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         "CAMPAIGN REPORT",
         String(campaign.status || "idle").toUpperCase() + " · " + (campaign.sent || 0) + "/" + (campaign.total || 0) + " sent",
         "Failed: " + (campaign.failed || 0) + " · Remaining: " + (campaign.remaining || 0),
+        "Retryable failures: " + (campaign.retryableFailures || 0) + " · Uncertain outcomes: " + (campaign.uncertainFailures || 0),
         "Success rate: " + (campaign.successRate || 0) + "%",
         "Campaign storage: " + (campaign.persistence === "durable" ? "Saved and recoverable" : "Not saved"),
-        campaign.uncertainRecipient ? "Uncertain recipient: " + campaign.uncertainRecipient : ""
+        campaign.uncertainRecipient ? "Uncertain recipient: " + campaign.uncertainRecipient : "",
+        ...(campaign.recentErrors?.length ? ["RECENT DELIVERY ISSUES", ...campaign.recentErrors.map((item) => String(item.category || "other").toUpperCase() + " · " + item.jid + " · " + (item.retryable === false ? "uncertain, do not auto-retry" : "eligible for retry"))] : [])
       ];
       if (!job) return [
         "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS",
