@@ -22,10 +22,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     String(process.env.TELEGRAM_OWNER_IDS || "")
       .split(",")
       .map((v) => v.trim())
-      .filter(Boolean)
+      .filter((v) => /^\\d{5,20}$/.test(v))
   );
   if (ownerIds.size === 0) {
-    console.error("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS is empty. All controller actions are locked until the owner allowlist is configured.");
+    console.error("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS contains no valid numeric Telegram IDs. All controller actions are locked until the owner allowlist is configured.");
   }
   const pending = new Map();
   const joinJobs = new Map();
@@ -929,6 +929,14 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function startJoinJob(job) {
     const userKey = String(job.userId);
     joinJobs.set(userKey, job);
+    if (process.env.RENDER && !isDurableStateConfigured()) {
+      job.status = "blocked_storage";
+      job.finishedAt = Date.now();
+      job.current = "Join operation blocked: Cloudflare D1 durable recovery is not configured. No groups were joined.";
+      await updateJoinProgress(job.chatId, job, true).catch(() => {});
+      await startNextJoinJob(userKey);
+      return;
+    }
     job.status = "running";
     job.startedAt = Date.now();
     job.delayMs = Math.max(5000, Number(job.delayMs) || 5000);
