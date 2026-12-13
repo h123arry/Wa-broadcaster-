@@ -136,12 +136,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
           console.error(`[${sessionId}] WhatsApp disconnected`, JSON.stringify({
             statusCode,
             errorName: disconnectError?.name || null,
-            errorMessage: disconnectError?.message || null,
-            errorData: disconnectError?.data || null,
-            errorOutput: disconnectError?.output ? {
-              statusCode: disconnectError.output.statusCode || null,
-              payload: disconnectError.output.payload || null,
-            } : null,
+            errorMessage: String(disconnectError?.message || "").slice(0, 180),
             reconnect: shouldReconnect,
           }));
           if (shouldReconnect) {
@@ -160,7 +155,7 @@ async function createOrGetSession(rawSessionId = "default", { autoPromptCli = fa
           entry.lastDisconnectCode = null;
           entry.pairingCodeIssuedAt = 0;
           telegramController?.notifyConnection?.(sessionId, "connected", { user: sock.user || null });
-          console.log(`[${sessionId}] WhatsApp connected:`, sock.user?.id || "active");
+          console.log(`[${sessionId}] WhatsApp connected.`);
         }
       });
 
@@ -328,7 +323,7 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
       payload: err?.output?.payload ?? null,
       cause: err?.cause?.message ?? null,
     };
-    console.error(`[${sessionId}] Pairing request failed:`, JSON.stringify(details));
+    console.error(`[${sessionId}] Pairing request failed:`, JSON.stringify({ name: details.name, statusCode: details.statusCode, message: String(details.message || "").slice(0, 180) }));
     const hint = details.statusCode === 401
       ? "WhatsApp rejected the current session (401). Run /pair again; the bot will clear that logged-out session and start a fresh link."
       : details.statusCode
