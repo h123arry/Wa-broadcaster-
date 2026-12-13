@@ -347,7 +347,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         bar,
         "",
         "Processed: " + processed + "/" + job.total,
-        "Joined: " + job.joined + " · Failed: " + job.failed,
+        "Joined: " + job.joined + " · Failed: " + job.failed + " · Skipped: " + (job.skipped || 0),
         "Remaining: " + remaining,
         job.current ? "Current: " + job.current : "",
         "Job: " + job.id,
@@ -675,7 +675,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
     // The worker must start even if Telegram cannot send the first status message.
     try {
-      const initial = await say(job.chatId, "⚡ VOID SPAM · JOIN OPERATION\\n\\nStarting join job…", { reply_markup: { inline_keyboard: [[{ text: "📈 Monitor", callback_data: "nav:join-monitor" }, { text: "⏸ Pause", callback_data: "pause_join" }, { text: "⏹ Stop", callback_data: "cancel_join" }]] } });
+      const initial = await say(job.chatId, "⚡ VOID SPAM · JOIN OPERATION\n\nStarting join job…", { reply_markup: { inline_keyboard: [[{ text: "📈 Monitor", callback_data: "nav:join-monitor" }, { text: "⏸ Pause", callback_data: "pause_join" }, { text: "⏹ Stop", callback_data: "cancel_join" }]] } });
       job.progressMessageId = initial?.message_id || null;
     } catch (error) {
       console.warn("[TELEGRAM JOIN] Initial progress message failed:", error?.message || error);
@@ -690,7 +690,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         for (let i = 0; i < job.links.length; i++) {
           while (job.status === "paused" && !job.cancelled) await sleep(250);
           if (job.cancelled) break;
-          const match = String(job.links[i]).match(/chat\\.whatsapp\\.com\\/([A-Za-z0-9]{15,})/i);
+          const match = String(job.links[i]).match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
           if (!match) {
             job.failed++;
             job.skipped = (job.skipped || 0) + 1;
@@ -726,7 +726,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         }
       } else {
         for (const raw of job.links) {
-          const match = String(raw).match(/chat\\.whatsapp\\.com\\/([A-Za-z0-9]{15,})/i);
+          const match = String(raw).match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
           if (match) candidates.push({ code: match[1], subject: "WhatsApp group" });
           else {
             job.failed++;
