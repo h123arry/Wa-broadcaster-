@@ -167,6 +167,10 @@ async function persistCampaigns() {
   return true;
 }
 
+export function isCampaignOptedOut(sessionId, jid) {
+  return campaignOptOuts.has(String(sessionId) + ":" + String(jid));
+}
+
 export function getCampaignSnapshot(sessionId) {
   const st = campaigns.get(sessionId);
   if (!st) return {
