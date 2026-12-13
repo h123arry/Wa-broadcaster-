@@ -285,7 +285,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const connected = Boolean(entry?.status === "connected" && entry?.sock?.user &&
       (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1));
     const job = joinJobs.get(String(userId));
-    const processed = job ? Math.min(job.total, job.joined + job.failed) : 0;
+    const processed = job ? Math.min(job.total, job.joined + job.failed + (job.skipped || 0)) : 0;
     const percent = job?.total ? Math.round(processed / job.total * 100) : 0;
     if (screen === "join") {
       return [
@@ -547,7 +547,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
 
   async function updateJoinProgress(chatId, job, final = false) {
-    const processed = Math.min(job.total, job.joined + job.failed);
+    const processed = Math.min(job.total, job.joined + job.failed + (job.skipped || 0));
     const remaining = Math.max(0, job.total - processed);
     const percent = job.total ? Math.round(processed / job.total * 100) : 0;
     const filled = Math.round(percent / 10);
@@ -595,7 +595,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!job) {
       return say(chatId, "📈 JOIN JOB MONITOR\n\nNo join job has been started in this session yet.", { reply_markup: menuKeyboard() });
     }
-    const processed = Math.min(job.total, job.joined + job.failed);
+    const processed = Math.min(job.total, job.joined + job.failed + (job.skipped || 0));
     const remaining = Math.max(0, job.total - processed);
     const percent = job.total ? Math.round(processed / job.total * 100) : 0;
     const filled = Math.round(percent / 10);
@@ -692,7 +692,6 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
           if (job.cancelled) break;
           const match = String(job.links[i]).match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
           if (!match) {
-            job.failed++;
             job.skipped = (job.skipped || 0) + 1;
             job.current = "Removed invalid invite format · " + (i + 1) + "/" + job.total;
             await updateJoinProgress(job.chatId, job, false).catch(() => {});
@@ -710,7 +709,6 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
             else if (!regionMatch) reason = "region keywords did not match";
             else if (approvalRequired) reason = "join approval required";
             if (reason) {
-              job.failed++;
               job.skipped = (job.skipped || 0) + 1;
               job.current = "Filtered · " + (info?.subject || "Group") + " · " + reason;
             } else {
@@ -718,7 +716,6 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
               job.current = "Eligible · " + (info?.subject || "Group") + " · " + members + " members";
             }
           } catch (error) {
-            job.failed++;
             job.skipped = (job.skipped || 0) + 1;
             job.current = "Removed dead, expired or inaccessible invite · " + (i + 1) + "/" + job.total;
           }
@@ -729,7 +726,6 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
           const match = String(raw).match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
           if (match) candidates.push({ code: match[1], subject: "WhatsApp group" });
           else {
-            job.failed++;
             job.skipped = (job.skipped || 0) + 1;
           }
         }
