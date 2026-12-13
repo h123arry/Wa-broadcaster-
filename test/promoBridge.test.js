@@ -104,6 +104,22 @@ test("campaign opt-outs are scoped to the selected WhatsApp session", async () =
   assert.equal(promo.isCampaignOptedOut(ctx.sessionId, target), false);
 });
 
+test("immediate campaigns reject pacing outside safe bounds", async () => {
+  const { ctx } = makeContext();
+  const original = ctx.createOrGetSession;
+  ctx.createOrGetSession = async (...args) => {
+    const session = await original(...args);
+    session.sock.ev = { on() {} };
+    return session;
+  };
+  await assert.rejects(promo.handlePromoRoute("/campaign/start", {
+    targets: ["2348012345678@s.whatsapp.net"],
+    text: "Opt-in update",
+    minDelayMs: 1000,
+    maxDelayMs: 5000,
+  }, ctx), /pacing must be 3–120 seconds/);
+});
+
 test("scheduled campaigns reject unsafe pacing and oversized message text", async () => {
   const { ctx } = makeContext();
   await assert.rejects(promo.handlePromoRoute("/campaign/schedule", {
