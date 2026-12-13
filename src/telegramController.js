@@ -169,6 +169,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "📡 Connection status", callback_data: "status" }],
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
+        [{ text: "📈 Join job monitor", callback_data: "joinstatus" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
         [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
         [{ text: "📥 Inbox ON", callback_data: "inbox_on" }, { text: "📴 Inbox OFF", callback_data: "inbox_off" }],
@@ -229,6 +230,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "link", description: "Save WhatsApp invite links to your vault" },
       { command: "vault", description: "Browse your saved invite links" },
       { command: "canceljoin", description: "Cancel your active group join job" },
+      { command: "joinstatus", description: "View live join job progress" },
       { command: "campaign", description: "Prepare a confirmed recipient campaign" },
       { command: "gcast", description: "Send a confirmed message to selected groups" },
       { command: "delay", description: "Set campaign delivery delay" },
@@ -354,6 +356,33 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     } catch (error) {
       await say(chatId, `Campaign action failed: ${String(error.message || error).slice(0, 500)}`);
     }
+  }
+
+  async function handleJoinStatus(chatId, userId) {
+    const job = joinJobs.get(String(userId));
+    if (!job) {
+      return say(chatId, "📈 JOIN JOB MONITOR\\n\\nNo join job has been started in this session yet.", { reply_markup: menuKeyboard() });
+    }
+    const processed = Math.min(job.total, job.joined + job.failed);
+    const remaining = Math.max(0, job.total - processed);
+    const percent = job.total ? Math.round(processed / job.total * 100) : 0;
+    const filled = Math.round(percent / 10);
+    const bar = "█".repeat(filled) + "░".repeat(10 - filled);
+    const elapsed = Math.max(0, Math.round(((job.finishedAt || Date.now()) - job.startedAt) / 1000));
+    const state = job.status === "running" ? "🟢 RUNNING" : job.status === "completed" ? "✅ COMPLETED" : job.status === "cancelled" ? "⏹ CANCELLED" : "⚠️ " + String(job.status || "UNKNOWN").toUpperCase();
+    const report = [
+      "📈 VOID SPAM · JOIN MONITOR",
+      "",
+      state + " · " + percent + "%",
+      bar,
+      "Processed: " + processed + "/" + job.total,
+      "Joined: " + job.joined + " · Failed: " + job.failed,
+      "Remaining: " + remaining,
+      "Elapsed: " + elapsed + "s",
+      "Job: " + job.id,
+      job.status === "running" ? "" : "Success rate: " + (processed ? Math.round(job.joined / processed * 100) : 0) + "%"
+    ].filter(Boolean).join("\\n");
+    return say(chatId, report, { reply_markup: menuKeyboard() });
   }
 
   async function handleJoin(chatId, userId) {
@@ -537,7 +566,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const lines = links.slice(0, 40).map((item, i) => (i + 1) + ". " + item.url + " · " + item.status);
       return say(chatId, "LINK VAULT · " + links.length + " saved\n\n" + (lines.join("\n") || "No saved links yet.") + (links.length > 40 ? "\n\nShowing first 40." : ""), { reply_markup: menuKeyboard() });
     }
-    if (text === "/canceljoin" || text === "/canceljob") {
+    if (text === "/joinstatus") return handleJoinStatus(chatId, user.id);\n    if (text === "/canceljoin" || text === "/canceljob") {
       const job = joinJobs.get(userKey);
       if (!job || job.status !== "running") return say(chatId, "You have no active join job.");
       job.cancelled = true;
@@ -811,7 +840,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (data === "status") return handleStatus(chatId, userId);
     if (data === "groups") return handleGroups(chatId, userId);
-    if (data === "join") return handleJoin(chatId, userId);
+    if (data === "join") return handleJoin(chatId, userId);\n    if (data === "joinstatus") return handleJoinStatus(chatId, userId);
     if (data === "campaign") return handleCampaign(chatId, userId);
     if (data === "help") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/help" });
     if (data === "expansion") {
