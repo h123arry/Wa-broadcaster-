@@ -643,8 +643,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function showJoinQueue(chatId, userId) {
     const queue = joinQueues.get(String(userId)) || [];
     const active = joinJobs.get(String(userId));
-    const rows = queue.map((job, i) => (i + 1) + ". " + job.total + " links · " + (job.delayMs / 1000) + "s · Smart Join " + (job.smartJoin ? "ON ≥" + job.minMembers : "OFF"));
-    const keyboard = queue.map((job, i) => [{ text: "✕ Remove #" + (i + 1), callback_data: "join:remove:" + i }]);
+    const rows = queue.map((job, i) => (i + 1) + ". " + job.total + " links · " + (job.delayMs / 1000) + "s · " + (job.smartJoin ? "Smart ≥" + job.minMembers : "Normal") + " · " + ((job.regionKeywords || []).join("/") || "Any region") + " · " + sectionLabel(job.sessionId, userId));
+    const keyboard = queue.map((job, i) => [{ text: "✕ Remove #" + (i + 1), callback_data: "join:remove:" + job.id }]);
     keyboard.push([{ text: "↻ Refresh", callback_data: "join:queue-list" }, { text: "⌂ Join Manager", callback_data: "nav:join" }]);
     return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
   }
@@ -1369,9 +1369,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (data === "join:queue-list") return showJoinQueue(chatId, userId);
     if (data.startsWith("join:remove:")) {
-      const index = Number(data.slice("join:remove:".length));
+      const jobId = data.slice("join:remove:".length);
       const queue = joinQueues.get(String(userId)) || [];
-      if (!Number.isInteger(index) || index < 0 || index >= queue.length) return say(chatId, "That queued job is no longer available.");
+      const index = queue.findIndex((item) => item.id === jobId);
+      if (index < 0) return say(chatId, "That queued job is no longer available.");
       queue[index].status = "cancelled";
       queue.splice(index, 1);
       await say(chatId, "Queued job removed. The active job was not affected.");
