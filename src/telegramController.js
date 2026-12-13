@@ -656,7 +656,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
 
   async function updateJoinProgress(chatId, job, final = false) {
-    await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
+    await persistJoinState();
     const processed = Math.min(job.total, job.joined + job.failed + (job.skipped || 0));
     const remaining = Math.max(0, job.total - processed);
     const percent = job.total ? Math.round(processed / job.total * 100) : 0;
@@ -798,7 +798,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   function showJoinDraft(chatId, userId, draft) {
     const active = joinJobs.get(String(userId));
     const queue = joinQueues.get(String(userId)) || [];
-    const busy = ["running", "paused", "interrupted"].includes(active?.status);
+    const busy = ["running", "paused", "interrupted", "checkpoint_failed"].includes(active?.status);
     const preview = draft.preflight;
     const previewLines = preview ? [
       "",
@@ -840,9 +840,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const active = joinJobs.get(String(userId));
     const rows = queue.map((job, i) => (i + 1) + ". " + job.total + " links · " + (job.delayMs / 1000) + "s · " + (job.smartJoin ? "Smart " + job.minMembers + "–" + (job.maxMembers || 100000) : "Normal") + " · " + ((job.regionKeywords || []).join("/") || "Any region") + " · " + sectionLabel(job.sessionId, userId));
     const keyboard = queue.map((job, i) => [{ text: "✕ Remove #" + (i + 1), callback_data: "join:remove:" + job.id }]);
-    if (active?.status === "interrupted") keyboard.unshift([{ text: "↻ Review & re-queue interrupted job", callback_data: "join:recover" }]);
+    if (["interrupted", "checkpoint_failed"].includes(active?.status)) keyboard.unshift([{ text: "↻ Review & re-queue interrupted job", callback_data: "join:recover" }]);
     keyboard.push([{ text: "↻ Refresh", callback_data: "join:queue-list" }, { text: "⌂ Join Manager", callback_data: "nav:join" }]);
-    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused", "interrupted"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\nRecovery storage: " + (isDurableStateConfigured() ? "D1 durable" : "VOLATILE · not configured") + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
+    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused", "interrupted", "checkpoint_failed"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\nRecovery storage: " + (isDurableStateConfigured() ? "D1 durable" : "VOLATILE · not configured") + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
   }
 
   async function startNextJoinJob(userKey) {
@@ -953,15 +953,27 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         } finally {
           job.inFlightCode = null;
         }
-        await updateJoinProgress(job.chatId, job, false).catch(() => {});
+        try {
+          await updateJoinProgress(job.chatId, job, false);
+        } catch (checkpointError) {
+          job.status = "checkpoint_failed";
+          job.uncertainCodes = [...new Set([...(job.uncertainCodes || []), candidate.code])];
+          job.finishedAt = Date.now();
+          job.current = "Stopped because the post-join checkpoint could not be saved. Review this invite before retrying.";
+          job.lastError = String(checkpointError?.message || checkpointError).slice(0, 180);
+          console.error("[JOIN CHECKPOINT]", job.lastError);
+          break;
+        }
         if (i < candidates.length - 1 && !job.cancelled) await sleep(job.delayMs);
       }
-      job.status = job.cancelled ? "cancelled" : "completed";
-      job.finishedAt = Date.now();
-      job.current = job.cancelled ? "Stopped by user" : "Pre-check and join process complete";
+      if (job.status !== "checkpoint_failed") {
+        job.status = job.cancelled ? "cancelled" : "completed";
+        job.finishedAt = Date.now();
+        job.current = job.cancelled ? "Stopped by user" : "Pre-check and join process complete";
+      }
       job.elapsedSeconds = ((job.finishedAt - job.startedAt) / 1000).toFixed(1);
-      await updateJoinProgress(job.chatId, job, true).catch(() => {});
-      await startNextJoinJob(userKey);
+      await updateJoinProgress(job.chatId, job, true).catch((error) => console.error("[JOIN FINAL CHECKPOINT]", error?.message || error));
+      if (job.status !== "checkpoint_failed") await startNextJoinJob(userKey);
     })().catch(async (error) => {
       job.status = "failed";
       job.finishedAt = Date.now();
