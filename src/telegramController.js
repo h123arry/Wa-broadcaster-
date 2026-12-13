@@ -686,8 +686,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const active = joinJobs.get(String(userId));
     const rows = queue.map((job, i) => (i + 1) + ". " + job.total + " links · " + (job.delayMs / 1000) + "s · " + (job.smartJoin ? "Smart ≥" + job.minMembers : "Normal") + " · " + ((job.regionKeywords || []).join("/") || "Any region") + " · " + sectionLabel(job.sessionId, userId));
     const keyboard = queue.map((job, i) => [{ text: "✕ Remove #" + (i + 1), callback_data: "join:remove:" + job.id }]);
+    if (active?.status === "interrupted") keyboard.unshift([{ text: "↻ Review & re-queue interrupted job", callback_data: "join:recover" }]);
     keyboard.push([{ text: "↻ Refresh", callback_data: "join:queue-list" }, { text: "⌂ Join Manager", callback_data: "nav:join" }]);
-    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
+    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused", "interrupted"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
   }
 
   async function startNextJoinJob(userKey) {
@@ -695,6 +696,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (!queue.length) return;
     const next = queue.shift();
     joinQueues.set(String(userKey), queue);
+    await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
     await startJoinJob(next);
   }
 
@@ -1429,6 +1431,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (index < 0) return say(chatId, "That queued job is no longer available.");
       queue[index].status = "cancelled";
       queue.splice(index, 1);
+      await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
       await say(chatId, "Queued job removed. The active job was not affected.");
       return showJoinQueue(chatId, userId);
     }
@@ -1440,11 +1443,12 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (!getSession(task.sessionId)?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
       const job = { id: "join_" + userId + "_" + Date.now(), userId: String(userId), chatId, sessionId: task.sessionId, status: "queued", cancelled: false, links: [...task.links], total: task.links.length, joined: 0, failed: 0, skipped: 0, startedAt: null, current: "", delayMs: task.delayMs, smartJoin: task.smartJoin, minMembers: task.minMembers, regionKeywords: [...(task.regionKeywords || [])], createdAt: Date.now(), progressMessageId: null };
       const active = joinJobs.get(String(userId));
-      if (["running", "paused"].includes(active?.status)) {
+      if (["running", "paused", "interrupted"].includes(active?.status)) {
         const queue = joinQueues.get(String(userId)) || [];
         if (queue.length >= 20) return say(chatId, "Your join queue is full (20 waiting jobs). Wait for one to start or remove a queued job.");
         queue.push(job);
         joinQueues.set(String(userId), queue);
+        await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
         return say(chatId, "📥 ADDED TO JOIN QUEUE\n\nPosition: " + queue.length + "\nInvites: " + job.total + "\nDelay: " + (job.delayMs / 1000) + "s\nSmart Join: " + (job.smartJoin ? "ON · minimum " + job.minMembers : "OFF") + "\n\nIt will start automatically when the current job finishes.", { reply_markup: { inline_keyboard: [[{ text: "📋 View queue", callback_data: "join:queue-list" }, { text: "📈 Monitor", callback_data: "nav:join-monitor" }]] } });
       }
       await startJoinJob(job);
@@ -1542,6 +1546,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
     if (stopped) return;
     await loadReminders();
+    await restoreJoinState().catch((error) => console.error("[JOIN STATE RESTORE]", error?.message || error));
     reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
     stateCleanupTimer = setInterval(() => {
       const now = Date.now();
