@@ -586,7 +586,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   }
 
 
-  async function updateJoinProgress(chatId, job, final = false) {\n    void persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
+  async function updateJoinProgress(chatId, job, final = false) {
+    void persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
     const processed = Math.min(job.total, job.joined + job.failed + (job.skipped || 0));
     const remaining = Math.max(0, job.total - processed);
     const percent = job.total ? Math.round(processed / job.total * 100) : 0;
@@ -1403,7 +1404,24 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       draft.regionKeywords = [];
       return showJoinDraft(chatId, userId, draft);
     }
-    if (data === "join:queue-list") return showJoinQueue(chatId, userId);\n    if (data === "join:recover") {\n      const interrupted = joinJobs.get(String(userId));\n      if (!interrupted || interrupted.status !== "interrupted") return say(chatId, "There is no interrupted join job to recover.");\n      const queue = joinQueues.get(String(userId)) || [];\n      if (queue.length >= 20) return say(chatId, "Your join queue is full. Remove a waiting job before recovering this one.");\n      interrupted.status = "queued";\n      interrupted.startedAt = null;\n      interrupted.finishedAt = null;\n      interrupted.current = "Recovered after restart. A group may already have been joined immediately before the restart; WhatsApp will decide whether each invite is still joinable.";\n      joinJobs.delete(String(userId));\n      queue.unshift(interrupted);\n      joinQueues.set(String(userId), queue);\n      await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));\n      const activeNow = joinJobs.get(String(userId));\n      if (!["running", "paused"].includes(activeNow?.status)) await startNextJoinJob(String(userId));\n      return showJoinQueue(chatId, userId);\n    }
+    if (data === "join:queue-list") return showJoinQueue(chatId, userId);
+    if (data === "join:recover") {
+      const interrupted = joinJobs.get(String(userId));
+      if (!interrupted || interrupted.status !== "interrupted") return say(chatId, "There is no interrupted join job to recover.");
+      const queue = joinQueues.get(String(userId)) || [];
+      if (queue.length >= 20) return say(chatId, "Your join queue is full. Remove a waiting job before recovering this one.");
+      interrupted.status = "queued";
+      interrupted.startedAt = null;
+      interrupted.finishedAt = null;
+      interrupted.current = "Recovered after restart. A group may already have been joined immediately before the restart; WhatsApp will decide whether each invite is still joinable.";
+      joinJobs.delete(String(userId));
+      queue.unshift(interrupted);
+      joinQueues.set(String(userId), queue);
+      await persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
+      const activeNow = joinJobs.get(String(userId));
+      if (!["running", "paused"].includes(activeNow?.status)) await startNextJoinJob(String(userId));
+      return showJoinQueue(chatId, userId);
+    }
     if (data.startsWith("join:remove:")) {
       const jobId = data.slice("join:remove:".length);
       const queue = joinQueues.get(String(userId)) || [];
@@ -1529,7 +1547,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const now = Date.now();
       for (const [key, task] of pending) if (!task || Number(task.expires) <= now) pending.delete(key);
       for (const [key, timestamp] of lastAction) if (now - timestamp > 60 * 60 * 1000) lastAction.delete(key);
-      let joinStateChanged = false;\n      for (const [key, job] of joinJobs) if (job.finishedAt && now - job.finishedAt > 60 * 60 * 1000) { joinJobs.delete(key); joinStateChanged = true; }\n      if (joinStateChanged) void persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
+      let joinStateChanged = false;
+      for (const [key, job] of joinJobs) if (job.finishedAt && now - job.finishedAt > 60 * 60 * 1000) { joinJobs.delete(key); joinStateChanged = true; }
+      if (joinStateChanged) void persistJoinState().catch((error) => console.error("[JOIN STATE SAVE]", error?.message || error));
     }, 60_000);
     stateCleanupTimer.unref?.();
     reminderTimer.unref?.();
