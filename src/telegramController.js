@@ -889,6 +889,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
           } catch {
             job.failed++;
           }
+          const processedNow = job.joined + job.failed;
+          if (processedNow > 0 && (processedNow % 5 === 0 || processedNow === job.total)) {
+            await say(chatId, "JOIN JOB PROGRESS\nJob: " + job.id + "\nProcessed: " + processedNow + "/" + job.total + "\nJoined: " + job.joined + " · Failed: " + job.failed + "\nRemaining: " + Math.max(0, job.total - processedNow));
+          }
           if (i < task.links.length - 1 && !job.cancelled) await sleep(JOIN_DELAY_MS);
         }
         job.status = job.cancelled ? "cancelled" : "completed";
