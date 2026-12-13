@@ -73,6 +73,28 @@ test("direct messaging rejects group JIDs", async () => {
   );
 });
 
+test("campaign opt-outs are scoped to the selected WhatsApp session", async () => {
+  const { ctx } = makeContext();
+  const target = "2348012345678@s.whatsapp.net";
+  await promo.handlePromoRoute("/campaign/optout", { target }, ctx);
+  assert.equal(promo.isCampaignOptedOut(ctx.sessionId, target), true);
+  assert.equal(promo.isCampaignOptedOut("tg_20002", target), false);
+  await promo.handlePromoRoute("/campaign/optin", { target }, ctx);
+  assert.equal(promo.isCampaignOptedOut(ctx.sessionId, target), false);
+});
+
+test("scheduled campaigns reject unsafe pacing and oversized message text", async () => {
+  const { ctx } = makeContext();
+  await assert.rejects(promo.handlePromoRoute("/campaign/schedule", {
+    targets: ["2348012345678@s.whatsapp.net"], text: "Hello",
+    scheduleInMs: 60_000, minDelayMs: 1000, maxDelayMs: 5000,
+  }, ctx), /pacing must be 3–120 seconds/);
+  await assert.rejects(promo.handlePromoRoute("/campaign/schedule", {
+    targets: ["2348012345678@s.whatsapp.net"], text: "x".repeat(4001),
+    scheduleInMs: 60_000,
+  }, ctx), /4,000 characters or fewer/);
+});
+
 test("cancelled scheduled campaign remains in history but is not pending", async () => {
   const { ctx } = makeContext();
   const created = await promo.handlePromoRoute("/campaign/schedule", {
