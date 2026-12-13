@@ -36,6 +36,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       version: 1,
       active: [...joinJobs.entries()].map(([userId, job]) => [userId, job]),
       queues: [...joinQueues.entries()],
+      sections: [...activeSections.entries()],
       savedAt: new Date().toISOString(),
     };
     const operation = joinStateWriteQueue.then(() => writeDurableState(JOIN_STATE_KEY, snapshot));
@@ -63,7 +64,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       if (!userId || !Array.isArray(jobs)) continue;
       joinQueues.set(String(userId), jobs.filter((job) => job && job.status === "queued").slice(0, 20));
     }
-    console.log("[JOIN QUEUE] Restored " + [...joinQueues.values()].reduce((sum, jobs) => sum + jobs.length, 0) + " waiting job(s) and " + joinJobs.size + " job record(s) from D1.");
+    for (const [userId, section] of Array.isArray(saved.sections) ? saved.sections : []) {
+      if (userId && typeof section === "string" && /^[a-z0-9_-]{2,20}$/.test(section)) activeSections.set(String(userId), section);
+    }
+    console.log("[JOIN QUEUE] Restored  + [...joinQueues.values()].reduce((sum, jobs) => sum + jobs.length, 0) + " waiting job(s) and " + joinJobs.size + " job record(s) from D1.");
     await persistJoinState();
   }
   const activeSections = new Map();
@@ -315,6 +319,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         [{ text: "⏸ Pause", callback_data: "broadcast:pause" }, { text: "▶️ Resume", callback_data: "broadcast:resume" }, { text: "⏹ Stop", callback_data: "broadcast:stop" }]
       ] : []),
       ...(screen === "sessions" ? ownedSessions(userId).slice(0, 8).map((row) => [{ text: (sectionLabel(row.id, userId) === sectionLabel(sessionIdFor(userId), userId) ? "✓ " : "") + sectionLabel(row.id, userId), callback_data: "nav:session:" + sectionLabel(row.id, userId) }]) : []),
+      ...(screen === "sessions" ? [[{ text: "➕ Add WhatsApp session", callback_data: "sessions:new" }]] : []),
       [{ text: "📱 Sessions", callback_data: "nav:sessions" }, { text: "📊 Reports", callback_data: "nav:reports" }],
     ] };
   }
@@ -372,7 +377,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
         ...(rows.length ? rows.map((row) => {
           const live = row.status === "connected" && Boolean(row.sock?.user) &&
             (row.sock.ws?.isOpen === true || row.sock.ws?.readyState === 1);
-          return (live ? "🟢 " : "⚪ ") + sectionLabel(row.id, userId) + " · " + String(row.status || "offline").toUpperCase();
+          const health = live ? "CONNECTED" : String(row.status || "").startsWith("reconnecting") ? "RECONNECTING" : String(row.status || "offline").toUpperCase();
+          const issue = row.lastDisconnectCode ? " · last code " + row.lastDisconnectCode : "";
+          return (live ? "🟢 " : health === "RECONNECTING" ? "🟡 " : "⚪ ") + sectionLabel(row.id, userId) + " · " + health + issue;
         }) : ["No linked sessions found."])
       ].join("\n");
     }
@@ -473,6 +480,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const owned = ownedSessions(userId).find((row) => sectionLabel(row.id, userId) === wanted);
       if (!owned) return say(chatId, "That session is no longer available. Refresh the session screen.");
       activeSections.set(String(userId), wanted === "main" ? "main" : wanted);
+      await persistJoinState().catch((error) => console.error("[SESSION STATE SAVE]", error?.message || error));
       return renderAppScreen(chatId, userId, "sessions", state.messageId, false);
     }
     const target = data.slice(4);
@@ -965,7 +973,11 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
     const chatId = chat.id;
-    if (ownerIds.size > 0 && !isOwner(user.id)) {
+    if (ownerIds.size === 0) {
+      if (text === "/id") return say(chatId, "Your Telegram numeric ID: " + user.id + "\n\nSend this ID to the bot owner so it can be added to TELEGRAM_OWNER_IDS. Control access is locked until an owner is configured.");
+      return say(chatId, "🔒 VOID SPAM access is locked because TELEGRAM_OWNER_IDS is not configured. Send /id to retrieve your numeric Telegram ID, then ask the owner to configure the allowlist.");
+    }
+    if (!isOwner(user.id)) {
       await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
       return;
     }
@@ -1058,6 +1070,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const requested = text.split(/\s+/)[1]?.toLowerCase();
       if (!requested || !/^[a-z0-9_-]{2,20}$/.test(requested)) return say(chatId, "Choose a section name (2–20 letters, numbers, _ or -). Example: /section promo");
       activeSections.set(userKey, requested);
+      await persistJoinState().catch((error) => console.error("[SESSION STATE SAVE]", error?.message || error));
       const sid = sessionIdFor(user.id);
       return say(chatId, `Active section changed to "${requested}".\nSession: ${sid}\nUse /pair to link a WhatsApp account to this section, or /status to inspect it.`, { reply_markup: menuKeyboard() });
     }
@@ -1131,6 +1144,15 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
     const task = pending.get(userKey);
     if (task && task.expires < now) pending.delete(userKey);
+
+    if (task?.type === "new_section" && task.expires >= now && !text.startsWith("/")) {
+      const requested = text.trim().toLowerCase();
+      if (!/^[a-z0-9_-]{2,20}$/.test(requested)) return say(chatId, "Use 2–20 letters, numbers, _ or -. Try another session name.");
+      pending.delete(userKey);
+      activeSections.set(userKey, requested);
+      await persistJoinState().catch((error) => console.error("[SESSION STATE SAVE]", error?.message || error));
+      return say(chatId, "New WhatsApp session section created: " + requested + "\nYour existing sessions remain untouched. Use /pair to link this section.", { reply_markup: menuKeyboard() });
+    }
 
     if (task?.type === "pair" && task.expires >= now && !text.startsWith("/")) {
       const phone = text.replace(/\D/g, "");
@@ -1297,8 +1319,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const data = query.data;
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
-    if (ownerIds.size > 0 && !isOwner(userId)) {
-      await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
+    if (ownerIds.size === 0 || !isOwner(userId)) {
+      await say(chatId, "🔒 Access is restricted. Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID.");
       return;
     }
 
@@ -1306,6 +1328,10 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "app:home") return renderAppScreen(chatId, userId, "home", query.message?.message_id || null, true);
     if (data === "dashboard") return handleDashboard(chatId, userId);
     if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
+    if (data === "sessions:new") {
+      pending.set(String(userId), { type: "new_section", expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "Name your new WhatsApp session (2–20 letters, numbers, _ or -). I'll switch to it and let you pair it without changing your other sessions.");
+    }
     if (data === "vault") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/vault" });
     if (data === "pair") return handlePair(chatId, userId);
     if (data === "statuspost") return handleStatusPost(chatId, userId);
