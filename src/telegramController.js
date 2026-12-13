@@ -662,6 +662,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     joinJobs.set(userKey, job);
     job.status = "running";
     job.startedAt = Date.now();
+    job.delayMs = Math.max(5000, Number(job.delayMs) || 5000);
+    job.regionKeywords = Array.isArray(job.regionKeywords) ? job.regionKeywords : [];
     const entry = getSession(job.sessionId);
     if (!entry?.sock?.user) {
       job.status = "failed";
@@ -670,42 +672,89 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       await updateJoinProgress(job.chatId, job, true).catch(() => {});
       return startNextJoinJob(userKey);
     }
-    const initial = await say(job.chatId, "⚡ VOID SPAM · JOIN OPERATION\n\nStarting join job…", { reply_markup: { inline_keyboard: [[{ text: "📈 Monitor", callback_data: "nav:join-monitor" }, { text: "⏸ Pause", callback_data: "pause_join" }, { text: "⏹ Stop", callback_data: "cancel_join" }]] } });
-    job.progressMessageId = initial?.message_id || null;
-    await updateJoinProgress(job.chatId, job, false);
+
+    // The worker must start even if Telegram cannot send the first status message.
+    try {
+      const initial = await say(job.chatId, "⚡ VOID SPAM · JOIN OPERATION\\n\\nStarting join job…", { reply_markup: { inline_keyboard: [[{ text: "📈 Monitor", callback_data: "nav:join-monitor" }, { text: "⏸ Pause", callback_data: "pause_join" }, { text: "⏹ Stop", callback_data: "cancel_join" }]] } });
+      job.progressMessageId = initial?.message_id || null;
+    } catch (error) {
+      console.warn("[TELEGRAM JOIN] Initial progress message failed:", error?.message || error);
+    }
+    await updateJoinProgress(job.chatId, job, false).catch(() => {});
+
     void (async () => {
-      for (let i = 0; i < job.links.length; i++) {
-        while (job.status === "paused" && !job.cancelled) await sleep(250);
-        if (job.cancelled) break;
-        const match = String(job.links[i]).match(/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
-        job.current = "Invite " + (i + 1) + " of " + job.total;
-        if (!match) { job.failed++; continue; }
-        try {
-          if (job.smartJoin) {
+      const candidates = [];
+      if (job.smartJoin) {
+        job.current = "Smart Join · checking invite links and group eligibility";
+        await updateJoinProgress(job.chatId, job, false).catch(() => {});
+        for (let i = 0; i < job.links.length; i++) {
+          while (job.status === "paused" && !job.cancelled) await sleep(250);
+          if (job.cancelled) break;
+          const match = String(job.links[i]).match(/chat\\.whatsapp\\.com\\/([A-Za-z0-9]{15,})/i);
+          if (!match) {
+            job.failed++;
+            job.skipped = (job.skipped || 0) + 1;
+            job.current = "Removed invalid invite format · " + (i + 1) + "/" + job.total;
+            await updateJoinProgress(job.chatId, job, false).catch(() => {});
+            continue;
+          }
+          try {
             const info = await entry.sock.groupGetInviteInfo(match[1]);
             const members = Number(info?.size || 0);
-            if (!members || members < job.minMembers) {
+            const titleAndDescription = (String(info?.subject || "") + " " + String(info?.desc || "")).toLowerCase();
+            const regionMatch = !job.regionKeywords.length || job.regionKeywords.some((keyword) => titleAndDescription.includes(keyword));
+            const approvalRequired = info?.requestNeeded === true || info?.approvalMode === true;
+            let reason = "";
+            if (!members) reason = "member count unavailable";
+            else if (members < job.minMembers) reason = "below " + job.minMembers + " members";
+            else if (!regionMatch) reason = "region keywords did not match";
+            else if (approvalRequired) reason = "join approval required";
+            if (reason) {
               job.failed++;
               job.skipped = (job.skipped || 0) + 1;
-              job.current = "Skipped · " + (info?.subject || "Group") + " · " + (members || "unknown") + " members";
-              await updateJoinProgress(job.chatId, job, false);
-              continue;
+              job.current = "Filtered · " + (info?.subject || "Group") + " · " + reason;
+            } else {
+              candidates.push({ code: match[1], subject: info?.subject || "WhatsApp group" });
+              job.current = "Eligible · " + (info?.subject || "Group") + " · " + members + " members";
             }
+          } catch (error) {
+            job.failed++;
+            job.skipped = (job.skipped || 0) + 1;
+            job.current = "Removed dead, expired or inaccessible invite · " + (i + 1) + "/" + job.total;
           }
-          await entry.sock.groupAcceptInvite(match[1]);
+          await updateJoinProgress(job.chatId, job, false).catch(() => {});
+        }
+      } else {
+        for (const raw of job.links) {
+          const match = String(raw).match(/chat\\.whatsapp\\.com\\/([A-Za-z0-9]{15,})/i);
+          if (match) candidates.push({ code: match[1], subject: "WhatsApp group" });
+          else {
+            job.failed++;
+            job.skipped = (job.skipped || 0) + 1;
+          }
+        }
+      }
+
+      for (let i = 0; i < candidates.length; i++) {
+        while (job.status === "paused" && !job.cancelled) await sleep(250);
+        if (job.cancelled) break;
+        const candidate = candidates[i];
+        job.current = "Joining " + candidate.subject + " · " + (i + 1) + "/" + candidates.length;
+        try {
+          await entry.sock.groupAcceptInvite(candidate.code);
           job.joined++;
         } catch (error) {
           job.failed++;
           job.lastError = String(error?.message || error).slice(0, 180);
         }
-        await updateJoinProgress(job.chatId, job, false);
-        if (i < job.links.length - 1 && !job.cancelled) await sleep(job.delayMs);
+        await updateJoinProgress(job.chatId, job, false).catch(() => {});
+        if (i < candidates.length - 1 && !job.cancelled) await sleep(job.delayMs);
       }
       job.status = job.cancelled ? "cancelled" : "completed";
       job.finishedAt = Date.now();
-      job.current = "";
+      job.current = job.cancelled ? "Stopped by user" : "Pre-check and join process complete";
       job.elapsedSeconds = ((job.finishedAt - job.startedAt) / 1000).toFixed(1);
-      await updateJoinProgress(job.chatId, job, true);
+      await updateJoinProgress(job.chatId, job, true).catch(() => {});
       await startNextJoinJob(userKey);
     })().catch(async (error) => {
       job.status = "failed";
