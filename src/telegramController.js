@@ -591,10 +591,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       });
       if (route === "/campaign/scheduled") {
         const rows = result.schedules || [];
-        await say(chatId, "SCHEDULED CAMPAIGNS\n\n" + (rows.map((item) => `${item.scheduleId} · ${item.status} · ${item.total} recipients · ${item.scheduledFor}`).join("\n") || "No scheduled campaigns."), { reply_markup: menuKeyboard() });
+        const summary = rows.map((item) => [
+          item.scheduleId,
+          String(item.status || "unknown").toUpperCase(),
+          (item.total || 0) + " recipients",
+          item.scheduledFor || item.completedAt || item.createdAt || "time unavailable",
+          item.error ? "Note: " + String(item.error).slice(0, 140) : ""
+        ].filter(Boolean).join(" · " )).join("\n\n");
+        await say(chatId, "SCHEDULED CAMPAIGNS & HISTORY\n\n" + (summary || "No scheduled campaigns.") +
+          "\n\nPersistence: " + (result.persistence === "durable" ? "D1 durable storage" : "local-only; restart may clear schedules") +
+          "\nCancel a pending item with /ccancel <schedule_id>.", { reply_markup: menuKeyboard() });
       } else if (route === "/campaign/status") {
         await say(chatId,
-          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\n") || "None"}`,
+          `Campaign status: ${result.status}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\nUncertain delivery: ${result.uncertainRecipient || "none recorded"}\nRetryable failures: ${result.retryableFailures || 0}\nUncertain failures: ${result.uncertainFailures || 0}\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\n") || "None"}`,
           { reply_markup: menuKeyboard() }
         );
       } else {
