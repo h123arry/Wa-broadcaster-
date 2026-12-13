@@ -22,7 +22,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     String(process.env.TELEGRAM_OWNER_IDS || "")
       .split(",")
       .map((v) => v.trim())
-      .filter((v) => /^\\d{5,20}$/.test(v))
+      .filter((v) => /^\d{5,20}$/.test(v))
   );
   if (ownerIds.size === 0) {
     console.error("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS contains no valid numeric Telegram IDs. All controller actions are locked until the owner allowlist is configured.");
