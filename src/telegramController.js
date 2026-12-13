@@ -377,8 +377,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         job ? (String(job.status).toUpperCase() + " · " + processed + "/" + job.total + " processed · " + percent + "%") : "No active join operation.",
         "WAITING QUEUE",
         String((joinQueues.get(String(userId)) || []).length) + " job(s) waiting",
-        "RECOVERY STORAGE",
-        isDurableStateConfigured() ? "🟢 Cloudflare D1 durable checkpoints enabled" : "⚠️ Not configured · queued work may be lost on restart",
+        "SAVED PROGRESS",
+        isDurableStateConfigured() ? "🟢 Progress is saved and can be restored" : "⚠️ Progress is not being saved yet · queued work may be lost if the bot restarts",
         "",
         "Prepare another batch while one runs. Configure its delay and Smart Join filter, then add it to the queue. It starts automatically when the active job finishes."
       ].join("\n");
@@ -395,7 +395,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         String(campaign.status || "idle").toUpperCase() + " · " + (campaign.sent || 0) + "/" + (campaign.total || 0) + " sent",
         "Failed: " + (campaign.failed || 0) + " · Remaining: " + (campaign.remaining || 0),
         "Progress: " + (campaign.progressPercent || 0) + "% · Success rate: " + (campaign.successRate || 0) + "%",
-        "State storage: " + (campaign.persistence === "durable" ? "D1 durable" : "VOLATILE · restart recovery unavailable"),
+        "State storage: " + (campaign.persistence === "durable" ? "Saved and recoverable" : "Not saved · progress may be lost if the bot restarts"),
         campaign.uncertainRecipient ? "Uncertain in-flight recipient: " + campaign.uncertainRecipient : "",
         "",
         "Campaign sending requires recipient review and explicit confirmation. Use Scheduled & history to inspect queued work and completed reports."
@@ -429,7 +429,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         String(campaign.status || "idle").toUpperCase() + " · " + (campaign.sent || 0) + "/" + (campaign.total || 0) + " sent",
         "Failed: " + (campaign.failed || 0) + " · Remaining: " + (campaign.remaining || 0),
         "Success rate: " + (campaign.successRate || 0) + "%",
-        "Campaign storage: " + (campaign.persistence === "durable" ? "D1 durable" : "volatile"),
+        "Campaign storage: " + (campaign.persistence === "durable" ? "Saved and recoverable" : "Not saved"),
         campaign.uncertainRecipient ? "Uncertain recipient: " + campaign.uncertainRecipient : ""
       ];
       if (!job) return [
@@ -658,11 +658,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           item.error ? "Note: " + String(item.error).slice(0, 140) : ""
         ].filter(Boolean).join(" · " )).join("\n\n");
         await say(chatId, "SCHEDULED CAMPAIGNS & HISTORY\n\n" + (summary || "No scheduled campaigns.") +
-          "\n\nPersistence: " + (result.persistence === "durable" ? "D1 durable storage" : "local-only; restart may clear schedules") +
+          "\n\nPersistence: " + (result.persistence === "durable" ? "Saved schedules can be restored" : "Schedules are only saved temporarily and may clear if the bot restarts") +
           "\nCancel a pending item with /ccancel <schedule_id>.", { reply_markup: menuKeyboard() });
       } else if (route === "/campaign/status") {
         await say(chatId,
-          `Campaign status: ${result.status}\nState storage: ${result.persistence === "durable" ? "D1 durable" : "VOLATILE · restart recovery unavailable"}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\nUncertain delivery: ${result.uncertainRecipient || "none recorded"}\nRetryable failures: ${result.retryableFailures || 0}\nUncertain failures: ${result.uncertainFailures || 0}\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\n") || "None"}`,
+          `Campaign status: ${result.status}\nState storage: ${result.persistence === "durable" ? "Saved and recoverable" : "Not saved · progress may be lost if the bot restarts"}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\nUncertain delivery: ${result.uncertainRecipient || "none recorded"}\nRetryable failures: ${result.retryableFailures || 0}\nUncertain failures: ${result.uncertainFailures || 0}\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\n") || "None"}`,
           { reply_markup: menuKeyboard() }
         );
       } else {
@@ -861,7 +861,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const keyboard = queue.map((job, i) => [{ text: "✕ Remove #" + (i + 1), callback_data: "join:remove:" + job.id }]);
     if (["interrupted", "checkpoint_failed"].includes(active?.status)) keyboard.unshift([{ text: "↻ Review & re-queue interrupted job", callback_data: "join:recover" }]);
     keyboard.push([{ text: "↻ Refresh", callback_data: "join:queue-list" }, { text: "⌂ Join Manager", callback_data: "nav:join" }]);
-    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused", "interrupted", "checkpoint_failed"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\nRecovery storage: " + (isDurableStateConfigured() ? "D1 durable" : "VOLATILE · not configured") + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
+    return say(chatId, "📋 VOID SPAM · JOIN QUEUE\n\nActive: " + (active && ["running", "paused", "interrupted", "checkpoint_failed"].includes(active.status) ? active.status.toUpperCase() : "None") + "\nWaiting: " + queue.length + "\nRecovery storage: " + (isDurableStateConfigured() ? "Saved and recoverable" : "Not saved · restart recovery is not ready") + "\n\n" + (rows.join("\n") || "No jobs waiting."), { reply_markup: { inline_keyboard: keyboard } });
   }
 
   async function startNextJoinJob(userKey) {
