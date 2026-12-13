@@ -366,7 +366,14 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       completedAt: null,
     };
     campaigns.set(sessionId, state);
-    await persistCampaigns();
+    try {
+      await persistCampaigns();
+    } catch (checkpointError) {
+      state.status = "checkpoint_failed";
+      state.completedAt = new Date().toISOString();
+      state.lastError = "Campaign was not started because its initial checkpoint could not be saved: " + String(checkpointError?.message || checkpointError).slice(0, 160);
+      throw new Error(state.lastError);
+    }
 
     (async () => {
       while (state.index < state.targets.length) {
