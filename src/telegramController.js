@@ -929,8 +929,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function startJoinJob(job) {
     const userKey = String(job.userId);
     joinJobs.set(userKey, job);
-    if (process.env.RENDER && !isDurableStateConfigured()) {
+    if ((process.env.RENDER_SERVICE_ID || process.env.RENDER) && !isDurableStateConfigured()) {
       job.status = "blocked_storage";
+      job.startedAt = Date.now();
       job.finishedAt = Date.now();
       job.current = "Join operation blocked: Cloudflare D1 durable recovery is not configured. No groups were joined.";
       await updateJoinProgress(job.chatId, job, true).catch(() => {});
