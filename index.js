@@ -508,7 +508,7 @@ const httpServer = http.createServer((req, res) => {
         const jid = String(payload.jid || "").trim();
         const messageText = String(payload.text || "");
         const delayMs = Number(payload.delayMs ?? 1500);
-        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) throw new Error("A valid explicit WhatsApp recipient JID is required.");
+        if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid explicit WhatsApp recipient JID is required.");
         if (!messageText.trim() || messageText.length > 4000) throw new Error("Message text must contain 1–4,000 characters.");
         if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 120000) throw new Error("Delay must be between 0 and 120 seconds.");
         if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
@@ -524,7 +524,7 @@ const httpServer = http.createServer((req, res) => {
         const text = String(payload.text || "");
         const delayMs = Number(payload.delayMs ?? 4000);
         if (!targets.length || targets.length > 200 || !text.trim() || text.length > 4000) throw new Error("Provide 1–200 explicit recipients and message text up to 4,000 characters.");
-        if (targets.some((jid) => !/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid))) throw new Error("All recipients must be valid explicit WhatsApp JIDs.");
+        if (targets.some((jid) => !/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid))) throw new Error("All recipients must be valid explicit WhatsApp JIDs.");
         if (!Number.isFinite(delayMs) || delayMs < 3000 || delayMs > 120000) throw new Error("Broadcast pacing must be between 3 and 120 seconds.");
 
         const suppressed = targets.filter((jid) => isCampaignOptedOut(sessionId, jid));
