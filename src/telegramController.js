@@ -253,7 +253,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
 
   async function handleDashboard(chatId, userId) {
     const own = getSession(sessionIdFor(userId));
-    const all = [...sessions.values()];
+    const all = ownedSessions(userId);
     const online = all.filter((entry) => entry.status === "connected" && Boolean(entry.sock?.user) &&
       (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1)).length;
     const offline = Math.max(0, all.length - online);
@@ -820,10 +820,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       const body = rows.map((command) => `• !${command.name} — ${command.desc}`).join("\n");
       return say(chatId, `🧠 *SEVEN-AREA EXPANSION*\n\n${body}\n\nRun these commands in the WhatsApp chat. Owner-only controls require BOT_OWNER_JIDS.`, { reply_markup: menuKeyboard() });
     }
-    if (data === "commands") {
-      const count = engine.uniqueCommands().length;
-      return say(chatId, `WhatsApp command library currently has ${count} active commands. Prefix: !\nSend !menu in WhatsApp to browse available commands.`, { reply_markup: menuKeyboard() });
-    }
+    if (data === "commands") return listWhatsAppCommands(chatId);
     if (data === "cancel") {
       pending.delete(String(userId));
       return say(chatId, "Cancelled.", { reply_markup: menuKeyboard() });
@@ -927,6 +924,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       }
       return say(chatId, "WhatsApp session disconnected and local credentials removed.", { reply_markup: menuKeyboard() });
     }
+    // Every visible inline button must produce a useful response, even if an old
+    // Telegram message contains a callback from a menu version no longer active.
+    return say(chatId, "That control is no longer available. I've refreshed the control centre below.", { reply_markup: menuKeyboard() });
   }
 
   async function poll() {
