@@ -294,8 +294,40 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
     }
   }
 
+  entry.reconnectNow = async () => {
+    if (entry.status === "logged_out") throw new Error("WhatsApp has revoked this session. A fresh pairing is required; reconnect cannot restore revoked credentials.");
+    if (entry.reconnectPromise) return entry.reconnectPromise;
+    entry.reconnectPromise = (async () => {
+      entry.manualStop = true;
+      try { entry.sock?.end?.(new Error("Manual reconnect requested")); } catch {}
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      entry.manualStop = false;
+      entry.restarting = false;
+      await bootSocket();
+      return entry;
+    })();
+    try { return await entry.reconnectPromise; }
+    finally { entry.reconnectPromise = null; }
+  };
+
   await bootSocket();
   return entry;
+}
+
+async function reconnectWhatsAppSession(rawSessionId) {
+  const sessionId = sanitizeSessionId(rawSessionId || defaultSessionId);
+  assertSessionNotCampaignActive(sessionId, "reconnect");
+  let entry = getSession(sessionId);
+  if (!entry) {
+    const authDir = path.join(SESSIONS_ROOT, sessionId);
+    try { await fs.access(path.join(authDir, "creds.json")); }
+    catch { throw new Error("No saved WhatsApp credentials were found for this session. Pair it once before using reconnect."); }
+    entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+  }
+  if (entry.status === "logged_out") throw new Error("WhatsApp has revoked this session. Reconnect cannot restore revoked credentials; pair this session again.");
+  if (typeof entry.reconnectNow !== "function") throw new Error("Reconnect is not ready for this session yet. Wait a few seconds and try again.");
+  await entry.reconnectNow();
+  return { ok: true, sessionId, status: entry.status };
 }
 
 async function logoutWhatsAppSession(rawSessionId) {
@@ -660,7 +692,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
 
-telegramController = startTelegramController({ requestPairingForSession, createOrGetSession, getSession, logoutSession: logoutWhatsAppSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
+telegramController = startTelegramController({ requestPairingForSession, reconnectSession: reconnectWhatsAppSession, createOrGetSession, getSession, logoutSession: logoutWhatsAppSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
 
 let shuttingDown = false;
 function shutdown(signal) {
