@@ -11,7 +11,7 @@ import { getCampaignSnapshot } from "./promoBridge.js";
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
 
-export function startTelegramController({ requestPairingForSession, createOrGetSession, getSession, logoutSession, sessions, engine, campaignRoute }) {
+export function startTelegramController({ requestPairingForSession, reconnectSession, createOrGetSession, getSession, logoutSession, sessions, engine, campaignRoute }) {
   const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
   if (!token) {
     console.warn("[TELEGRAM] TELEGRAM_BOT_TOKEN is not set; Telegram controller is disabled.");
@@ -234,7 +234,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       inline_keyboard: [
         [{ text: "⚡ Open VOID SPAM app", callback_data: "app:home" }],
         [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
-        [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "📡 Connection status", callback_data: "status" }],
+        [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "↻ Reconnect", callback_data: "reconnect" }],
+        [{ text: "📡 Connection status", callback_data: "status" }],
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
         [{ text: "📈 Join job monitor", callback_data: "joinstatus" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
@@ -292,6 +293,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       { command: "sessions", description: "List your linked WhatsApp sessions" },
       { command: "section", description: "Switch the active WhatsApp section" },
       { command: "pair", description: "Pair your WhatsApp account" },
+      { command: "reconnect", description: "Reconnect using your saved WhatsApp session" },
       { command: "status", description: "Check your WhatsApp connection" },
       { command: "groups", description: "Count and list your groups" },
       { command: "join", description: "Join groups using invited links" },
@@ -347,6 +349,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       ...(screen === "sessions" ? ownedSessions(userId).slice(0, 8).map((row) => [{ text: (sectionLabel(row.id, userId) === sectionLabel(sessionIdFor(userId), userId) ? "✓ " : "") + sectionLabel(row.id, userId), callback_data: "nav:session:" + sectionLabel(row.id, userId) }]) : []),
       ...(screen === "sessions" ? [
         [{ text: "➕ Add WhatsApp session", callback_data: "sessions:new" }],
+        [{ text: "↻ Reconnect selected", callback_data: "sessions:reconnect" }],
         [{ text: "🔗 Pair selected session", callback_data: "sessions:pair" }, { text: "🚪 Log out selected", callback_data: "sessions:logout" }]
       ] : []),
       [{ text: "📱 Sessions", callback_data: "nav:sessions" }, { text: "📊 Reports", callback_data: "nav:reports" }],
@@ -568,6 +571,19 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       "Use the buttons below to manage your own linked account.",
       { reply_markup: menuKeyboard() }
     );
+  }
+
+  async function handleReconnect(chatId, userId, forcedSessionId = null) {
+    const sid = forcedSessionId || sessionIdFor(userId);
+    const entry = getSession(sid);
+    if (!entry) return say(chatId, "No saved session is loaded for " + sectionLabel(sid, userId) + ". If it was paired before, check session storage; otherwise use Pair WhatsApp once.");
+    if (entry.status === "logged_out") return say(chatId, "WhatsApp has revoked this linked session. Reconnect cannot revive revoked credentials. Use Pair WhatsApp only for this session to create a new link.");
+    if (typeof reconnectSession !== "function") return say(chatId, "Reconnect is temporarily unavailable.");
+    await say(chatId, "↻ Reconnecting your saved WhatsApp session… Existing credentials will be reused; no new pairing code will be requested.");
+    try {
+      const result = await reconnectSession(sid);
+      return say(chatId, "Reconnect started for " + sectionLabel(sid, userId) + ". Current state: " + String(result.status || "connecting").toUpperCase() + ". Use /status to confirm when WhatsApp is online.", { reply_markup: menuKeyboard() });
+    } catch (error) { return say(chatId, "Reconnect could not start: " + String(error?.message || error).slice(0, 300), { reply_markup: menuKeyboard() }); }
   }
 
   async function handlePair(chatId, userId) {
@@ -1425,6 +1441,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     }
 
     if (text === "/pair") return handlePair(chatId, user.id);
+    if (text === "/reconnect") return handleReconnect(chatId, user.id);
     if (text === "/status") return handleStatus(chatId, user.id);
     if (text === "/groups") return handleGroups(chatId, user.id);
     if (text === "/join") return handleJoin(chatId, user.id);
@@ -1581,6 +1598,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "vault:submit") return submitCommunityVaultSelection(chatId, userId);
     if (data === "vault:clear") { communityVaultSelections.delete(String(userId)); return showCommunityVault(chatId, userId); }
     if (data === "pair") return handlePair(chatId, userId);
+    if (data === "reconnect" || data === "sessions:reconnect") return handleReconnect(chatId, userId);
     if (data === "statuspost") return handleStatusPost(chatId, userId);
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
     if (data === "message") return handleDirectMessage(chatId, userId);
