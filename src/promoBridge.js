@@ -383,6 +383,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           state.inFlightJid = null;
         }
         await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
+        if (state.status === "rate_limited") break;
         if (state.index < state.targets.length && state.status === "running") {
           const wait = Math.floor(Math.random() * (state.maxDelay - state.minDelay + 1)) + state.minDelay;
           await sleep(wait);
