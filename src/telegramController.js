@@ -405,22 +405,38 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       ].join("\n");
     }
     if (screen === "reports" || screen === "join-monitor") {
-      if (!job) return "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS\n\nNo join operation has been started in this controller session yet.";
+      const campaign = getCampaignSnapshot(sid);
+      const campaignLines = [
+        "",
+        "CAMPAIGN REPORT",
+        String(campaign.status || "idle").toUpperCase() + " · " + (campaign.sent || 0) + "/" + (campaign.total || 0) + " sent",
+        "Failed: " + (campaign.failed || 0) + " · Remaining: " + (campaign.remaining || 0),
+        "Success rate: " + (campaign.successRate || 0) + "%",
+        "Campaign storage: " + (campaign.persistence === "durable" ? "D1 durable" : "volatile"),
+        campaign.uncertainRecipient ? "Uncertain recipient: " + campaign.uncertainRecipient : ""
+      ];
+      if (!job) return [
+        "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS",
+        "",
+        "No join operation has been started in this controller session yet.",
+        ...campaignLines
+      ].filter(Boolean).join("\n");
       const remaining = Math.max(0, job.total - processed);
       const bar = "█".repeat(Math.round(percent / 10)) + "░".repeat(10 - Math.round(percent / 10));
       return [
-        "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN OPERATION",
+        "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS",
         "",
+        "JOIN OPERATION",
         String(job.status).toUpperCase() + " · " + percent + "%",
         bar,
-        "",
         "Processed: " + processed + "/" + job.total,
         "Joined: " + job.joined + " · Failed: " + job.failed + " · Skipped: " + (job.skipped || 0),
         "Remaining: " + remaining,
         job.current ? "Current: " + job.current : "",
         "Job: " + job.id,
-        "Session: " + sectionLabel(job.sessionId || sid, userId)
-      ].join("\n");
+        "Session: " + sectionLabel(job.sessionId || sid, userId),
+        ...campaignLines
+      ].filter(Boolean).join("\n");
     }
     const all = ownedSessions(userId);
     const online = all.filter((row) => row.status === "connected" && Boolean(row.sock?.user) &&
