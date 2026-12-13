@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTelegramApi } from "./telegramApi.js";
-import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVaultLinks } from "./linkVault.js";
+import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVaultLinks, getCommunityVaultLinksByCodes } from "./linkVault.js";
 import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { getCampaignSnapshot } from "./promoBridge.js";
@@ -1011,12 +1011,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     const selected = communityVaultSelections.get(key) || new Set();
     const codes = [...selected].slice(0, MAX_JOIN_BATCH);
     if (!codes.length) return say(chatId, "Select at least one group first.");
-    const found = [];
-    for (const code of codes) {
-      const page = await listCommunityVaultLinks({ query: code, limit: 2 });
-      const item = page.links.find((row) => row.code === code);
-      if (item) found.push(item);
-    }
+    const found = await getCommunityVaultLinksByCodes(codes);
     if (!found.length) return say(chatId, "Those vault entries are no longer available. Refresh the Community Vault.");
     const sid = sessionIdFor(userId);
     if (!getSession(sid)?.sock?.user) return say(chatId, "Pair your WhatsApp session first. Nothing has been submitted.");
