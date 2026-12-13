@@ -5,6 +5,8 @@ import { randomUUID } from "node:crypto";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 
 const campaigns = new Map();
+const campaignHistory = [];
+const campaignOptOuts = new Set();
 const scheduledCampaigns = new Map();
 const welcomeConfigs = new Map();
 const SCHEDULE_FILE = path.resolve(process.env.WA_SCHEDULE_FILE || "./data/scheduled-campaigns.json");
@@ -79,7 +81,10 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
   await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
   let campaignRows = [];
   if (isDurableStateConfigured()) {
-    campaignRows = await readDurableState("campaign-state-v1", []);
+    const savedCampaignState = await readDurableState("campaign-state-v1", []);
+    campaignRows = Array.isArray(savedCampaignState) ? savedCampaignState : (savedCampaignState?.campaigns || []);
+    for (const row of Array.isArray(savedCampaignState?.history) ? savedCampaignState.history : []) campaignHistory.push(row);
+    for (const key of Array.isArray(savedCampaignState?.optOuts) ? savedCampaignState.optOuts : []) campaignOptOuts.add(String(key));
   }
   for (const row of Array.isArray(campaignRows) ? campaignRows : []) {
     if (!row?.sessionId) continue;
@@ -146,7 +151,11 @@ export function attachPromoWelcome(sock, sessionId) {
 async function persistCampaigns() {
   if (!isDurableStateConfigured()) return false;
   const rows = [...campaigns.values()].map((state) => ({ ...state }));
-  await writeDurableState("campaign-state-v1", rows);
+  await writeDurableState("campaign-state-v1", {
+    campaigns: rows,
+    history: campaignHistory.slice(-50),
+    optOuts: [...campaignOptOuts],
+  });
   return true;
 }
 
@@ -166,6 +175,8 @@ export function getCampaignSnapshot(sessionId) {
     successRate: processed ? Math.round((st.sent / processed) * 100) : 0,
     startedAt: st.startedAt,
     completedAt: st.completedAt,
+    requestedTotal: st.requestedTotal ?? st.total,
+    suppressed: st.suppressed || 0,
     errorSummary: { ...(st.errorSummary || {}) },
     recentErrors: (st.errors || []).slice(-5),
   };
@@ -193,6 +204,28 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       });
 
     return { ok: true, sessionId, count: groups.length, groups };
+  }
+
+  if (reqUrl === "/campaign/optout" || reqUrl === "/campaign/optin") {
+    const target = String(payload.target || "").trim();
+    if (!/^[0-9-]{5,40}@(s\\.whatsapp\\.net|g\\.us)$/.test(target)) throw new Error("Opt-out target must be a valid WhatsApp phone or group JID.");
+    const key = sessionId + ":" + target;
+    if (reqUrl === "/campaign/optout") campaignOptOuts.add(key);
+    else campaignOptOuts.delete(key);
+    await persistCampaigns().catch((error) => console.error("[CAMPAIGN OPT-OUT SAVE]", error?.message || error));
+    return { ok: true, sessionId, target, optedOut: campaignOptOuts.has(key) };
+  }
+
+  if (reqUrl === "/campaign/optouts") {
+    const prefix = sessionId + ":";
+    return { ok: true, sessionId, targets: [...campaignOptOuts].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length)) };
+  }
+
+  if (reqUrl === "/campaign/history") {
+    return { ok: true, sessionId, history: campaignHistory.filter((item) => item.sessionId === sessionId).slice(-20).reverse().map((item) => ({
+      status: item.status, total: item.total, sent: item.sent, failed: item.failed,
+      suppressed: item.suppressed || 0, startedAt: item.startedAt, completedAt: item.completedAt,
+    })) };
   }
 
   if (reqUrl === "/campaign/schedule") {
@@ -250,11 +283,13 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       throw new Error("A campaign is already active for this session. Stop or finish it before starting another.");
     }
     const rawTargets = Array.isArray(payload.targets) ? payload.targets : [];
-    const targets = [...new Set(rawTargets.map((t) => String(t).trim()).filter(Boolean))];
+    const requestedTargets = [...new Set(rawTargets.map((t) => String(t).trim()).filter(Boolean))];
+    const suppressedTargets = requestedTargets.filter((target) => campaignOptOuts.has(sessionId + ":" + target));
+    const targets = requestedTargets.filter((target) => !campaignOptOuts.has(sessionId + ":" + target));
     const template = String(payload.text || "").trim();
     const minDelay = Math.max(3000, Number(payload.minDelayMs || 4000));
     const maxDelay = Math.max(minDelay, Number(payload.maxDelayMs || 8000));
-    if (!targets.length || !template) throw new Error("Missing targets or text");
+    if (!targets.length || !template) throw new Error(suppressedTargets.length ? "All selected recipients are on your opt-out list. No messages were sent." : "Missing targets or text");
     if (targets.length > 200) throw new Error("A campaign is limited to 200 explicitly supplied targets.");
     if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) {
       throw new Error("Campaign recipients must be explicit WhatsApp phone or group JIDs.");
@@ -265,6 +300,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       sessionId,
       status: "running",
       total: targets.length,
+      requestedTotal: requestedTargets.length,
+      suppressed: suppressedTargets.length,
       sent: 0,
       failed: 0,
       index: 0,
@@ -314,11 +351,15 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         }
       }
       if (state.status === "running") state.status = "completed";
-      if (["completed", "stopped", "rate_limited"].includes(state.status)) state.completedAt = new Date().toISOString();
+      if (["completed", "stopped", "rate_limited"].includes(state.status)) {
+        state.completedAt = new Date().toISOString();
+        campaignHistory.push({ ...state, targets: [...state.targets], errors: [...state.errors] });
+        if (campaignHistory.length > 50) campaignHistory.splice(0, campaignHistory.length - 50);
+      }
       await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
     })();
 
-    return { ok: true, sessionId, status: "running", total: targets.length };
+    return { ok: true, sessionId, status: "running", total: targets.length, suppressed: suppressedTargets.length, requestedTotal: requestedTargets.length };
   }
 
   if (reqUrl === "/campaign/status") {
@@ -331,6 +372,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       sent: st.sent,
       failed: st.failed,
       total: st.total,
+      requestedTotal: st.requestedTotal ?? st.total,
+      suppressed: st.suppressed || 0,
       remaining: Math.max(0, st.total - st.index),
       processed: st.sent + st.failed,
       progressPercent: st.total ? Math.round(((st.sent + st.failed) / st.total) * 100) : 0,
