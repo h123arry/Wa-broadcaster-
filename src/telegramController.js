@@ -25,6 +25,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   const pending = new Map();
   const joinJobs = new Map();
   const activeSections = new Map();
+  const appScreens = new Map();
   const campaignSettings = new Map();
   const inboxEnabled = new Set();
   const replyTargets = new Map();
@@ -166,6 +167,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   function menuKeyboard() {
     return {
       inline_keyboard: [
+        [{ text: "⚡ Open VOID SPAM app", callback_data: "app:home" }],
         [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "📡 Connection status", callback_data: "status" }],
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
@@ -203,6 +205,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
   async function registerTelegramMenu() {
     const commands = [
       { command: "start", description: "Open the control centre" },
+      { command: "app", description: "Open the interactive app experience" },
       { command: "ping", description: "Check controller response speed" },
       { command: "dashboard", description: "Live sessions and system overview" },
       { command: "commands", description: "Browse active WhatsApp commands" },
@@ -251,6 +254,172 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     ];
     await api("setMyCommands", { commands, scope: { type: "all_private_chats" } });
     await api("setChatMenuButton", { menu_button: { type: "commands" } });
+  }
+
+
+  function appNavigationKeyboard(userId, screen) {
+    const back = screen === "home" ? [] : [{ text: "‹ Back", callback_data: "nav:back" }];
+    return { inline_keyboard: [
+      [{ text: "⌂ Home", callback_data: "nav:home" }, { text: "↻ Refresh", callback_data: "nav:refresh" }],
+      ...(screen === "home" ? [] : [back]),
+      [{ text: "⚡ Join Manager", callback_data: "nav:join" }, { text: "📣 Broadcast", callback_data: "nav:broadcast" }],
+      ...(screen === "join" ? [[{ text: "➕ Add invite links", callback_data: "join:start" }, { text: "📈 Monitor job", callback_data: "nav:join-monitor" }]] : []),
+      ...(screen === "broadcast" ? [[{ text: "➕ Prepare campaign", callback_data: "broadcast:start" }, { text: "📊 Campaign status", callback_data: "broadcast:status" }]] : []),
+      ...(screen === "sessions" ? ownedSessions(userId).slice(0, 8).map((row) => [{ text: (sectionLabel(row.id, userId) === sectionLabel(sessionIdFor(userId), userId) ? "✓ " : "") + sectionLabel(row.id, userId), callback_data: "nav:session:" + sectionLabel(row.id, userId) }]) : []),
+      [{ text: "📱 Sessions", callback_data: "nav:sessions" }, { text: "📊 Reports", callback_data: "nav:reports" }],
+    ] };
+  }
+
+  function appScreenContent(userId, screen) {
+    const sid = sessionIdFor(userId);
+    const entry = getSession(sid);
+    const connected = Boolean(entry?.status === "connected" && entry?.sock?.user &&
+      (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1));
+    const job = joinJobs.get(String(userId));
+    const processed = job ? Math.min(job.total, job.joined + job.failed) : 0;
+    const percent = job?.total ? Math.round(processed / job.total * 100) : 0;
+    if (screen === "join") {
+      return [
+        "⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN MANAGER",
+        "",
+        "A guided workspace for invited WhatsApp groups.",
+        "",
+        "SELECTED SESSION",
+        sectionLabel(sid, userId) + " · " + (connected ? "🟢 CONNECTED" : "🔴 NOT CONNECTED"),
+        "",
+        "CURRENT OPERATION",
+        job ? (String(job.status).toUpperCase() + " · " + processed + "/" + job.total + " processed · " + percent + "%") : "No join operation yet.",
+        "",
+        "Choose an action below. Your existing join engine and confirmation step remain in place."
+      ].join("\n");
+    }
+    if (screen === "broadcast") {
+      return [
+        "📣 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · BROADCAST CENTRE",
+        "",
+        "Prepare a campaign for explicitly selected recipients.",
+        "",
+        "SELECTED SESSION",
+        sectionLabel(sid, userId) + " · " + (connected ? "🟢 CONNECTED" : "🔴 NOT CONNECTED"),
+        "",
+        "Campaign sending still requires recipient review and explicit confirmation.",
+        "",
+        "Use the controls below to prepare a campaign or inspect its status."
+      ].join("\n");
+    }
+    if (screen === "sessions") {
+      const rows = ownedSessions(userId);
+      return [
+        "📱 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · SESSION MANAGER",
+        "",
+        "Each WhatsApp connection belongs to this Telegram account.",
+        "",
+        "ACTIVE SECTION",
+        sectionLabel(sid, userId),
+        "",
+        "YOUR SESSIONS",
+        ...(rows.length ? rows.map((row) => {
+          const live = row.status === "connected" && Boolean(row.sock?.user) &&
+            (row.sock.ws?.isOpen === true || row.sock.ws?.readyState === 1);
+          return (live ? "🟢 " : "⚪ ") + sectionLabel(row.id, userId) + " · " + String(row.status || "offline").toUpperCase();
+        }) : ["No linked sessions found."])
+      ].join("\n");
+    }
+    if (screen === "reports" || screen === "join-monitor") {
+      if (!job) return "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS\n\nNo join operation has been started in this controller session yet.";
+      const remaining = Math.max(0, job.total - processed);
+      const bar = "█".repeat(Math.round(percent / 10)) + "░".repeat(10 - Math.round(percent / 10));
+      return [
+        "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN OPERATION",
+        "",
+        String(job.status).toUpperCase() + " · " + percent + "%",
+        bar,
+        "",
+        "Processed: " + processed + "/" + job.total,
+        "Joined: " + job.joined + " · Failed: " + job.failed,
+        "Remaining: " + remaining,
+        "Job: " + job.id,
+        "Session: " + sectionLabel(job.sessionId || sid, userId)
+      ].join("\n");
+    }
+    const all = ownedSessions(userId);
+    const online = all.filter((row) => row.status === "connected" && Boolean(row.sock?.user) &&
+      (row.sock.ws?.isOpen === true || row.sock.ws?.readyState === 1)).length;
+    return [
+      "⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌",
+      "𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘",
+      "",
+      "YOUR OPERATIONS AT A GLANCE",
+      "",
+      "📱 Selected session: " + sectionLabel(sid, userId),
+      (connected ? "🟢" : "🔴") + " WhatsApp: " + (connected ? "CONNECTED" : "NOT CONNECTED"),
+      "📡 Online sessions: " + online + "/" + all.length,
+      "",
+      "⚡ JOIN MANAGER",
+      job ? String(job.status).toUpperCase() + " · " + processed + "/" + job.total + " · " + percent + "%" : "Ready · No active join job",
+      "",
+      "📣 BROADCAST CENTRE",
+      "Prepare, confirm and monitor recipient campaigns.",
+      "",
+      "📊 REPORTS & HISTORY",
+      "Reopen operation summaries and inspect progress.",
+      "",
+      "Choose a workspace below. Active WhatsApp operations continue independently of this navigation."
+    ].join("\n");
+  }
+
+  async function renderAppScreen(chatId, userId, requestedScreen, messageId = null, push = true) {
+    const key = String(userId);
+    let state = appScreens.get(key);
+    if (!state) state = { messageId: null, stack: ["home"], screen: "home" };
+    const allowed = new Set(["home", "join", "broadcast", "sessions", "reports", "join-monitor"]);
+    const screen = allowed.has(requestedScreen) ? requestedScreen : "home";
+    if (push && state.screen !== screen) state.stack = [...state.stack, screen].slice(-20);
+    state.screen = screen;
+    if (messageId) state.messageId = messageId;
+    const text = styleTelegramText(appScreenContent(userId, screen)).slice(0, 3900);
+    const reply_markup = styleInlineKeyboard(appNavigationKeyboard(userId, screen));
+    if (state.messageId) {
+      try {
+        await api("editMessageText", { chat_id: chatId, message_id: state.messageId, text, disable_web_page_preview: true, reply_markup });
+      } catch (error) {
+        if (!/message is not modified/i.test(String(error?.message || error))) {
+          const sent = await api("sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, reply_markup });
+          state.messageId = sent?.message_id || null;
+        }
+      }
+    } else {
+      const sent = await api("sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, reply_markup });
+      state.messageId = sent?.message_id || null;
+    }
+    appScreens.set(key, state);
+    return state;
+  }
+
+  async function handleAppNavigation(query) {
+    const userId = query.from?.id;
+    const chatId = query.message?.chat?.id;
+    if (!userId || !chatId) return;
+    const data = String(query.data || "");
+    let state = appScreens.get(String(userId)) || { messageId: query.message?.message_id || null, stack: ["home"], screen: "home" };
+    state.messageId = query.message?.message_id || state.messageId;
+    if (data === "nav:back") {
+      if (state.stack.length > 1) state.stack.pop();
+      const previous = state.stack[state.stack.length - 1] || "home";
+      return renderAppScreen(chatId, userId, previous, state.messageId, false);
+    }
+    if (data === "nav:home") return renderAppScreen(chatId, userId, "home", state.messageId, true);
+    if (data === "nav:refresh") return renderAppScreen(chatId, userId, state.screen, state.messageId, false);
+    if (data.startsWith("nav:session:")) {
+      const wanted = data.slice("nav:session:".length);
+      const owned = ownedSessions(userId).find((row) => sectionLabel(row.id, userId) === wanted);
+      if (!owned) return say(chatId, "That session is no longer available. Refresh the session screen.");
+      activeSections.set(String(userId), wanted === "main" ? "main" : wanted);
+      return renderAppScreen(chatId, userId, "sessions", state.messageId, false);
+    }
+    const target = data.slice(4);
+    if (!["join", "broadcast", "sessions", "reports", "join-monitor"].includes(target)) return;
+    return renderAppScreen(chatId, userId, target, state.messageId, true);
   }
 
   async function handleDashboard(chatId, userId) {
@@ -511,6 +680,7 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       await saveReminders();
       return say(chatId, "Reminder cancelled.");
     }
+    if (text === "/app") return renderAppScreen(chatId, user.id, "home");
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
     if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
@@ -776,6 +946,8 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
       return;
     }
 
+    if (data.startsWith("nav:")) return handleAppNavigation(query);
+    if (data === "app:home") return renderAppScreen(chatId, userId, "home", query.message?.message_id || null, true);
     if (data === "dashboard") return handleDashboard(chatId, userId);
     if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
     if (data === "vault") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/vault" });
@@ -843,6 +1015,9 @@ export function startTelegramController({ requestPairingForSession, createOrGetS
     if (data === "groups") return handleGroups(chatId, userId);
     if (data === "join") return handleJoin(chatId, userId);
     if (data === "joinstatus") return handleJoinStatus(chatId, userId);
+    if (data === "join:start") return handleJoin(chatId, userId);
+    if (data === "broadcast:start") return handleCampaign(chatId, userId);
+    if (data === "broadcast:status") return runCampaignRoute("/campaign/status", chatId, userId);
     if (data === "campaign") return handleCampaign(chatId, userId);
     if (data === "help") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/help" });
     if (data === "expansion") {
