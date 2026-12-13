@@ -2,6 +2,7 @@ import { generateWAMessageFromContent, prepareWAMessageMedia } from "@whiskeysoc
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 
 const campaigns = new Map();
 const scheduledCampaigns = new Map();
@@ -15,6 +16,10 @@ async function persistScheduledCampaigns() {
     const rows = [...scheduledCampaigns.values()]
       .filter((item) => ["scheduled", "starting", "needs_review"].includes(item.status))
       .map(({ timer, ...item }) => item);
+    if (isDurableStateConfigured()) {
+      await writeDurableState("scheduled-campaigns-v1", rows);
+      return;
+    }
     await fs.mkdir(path.dirname(SCHEDULE_FILE), { recursive: true });
     const temp = `${SCHEDULE_FILE}.${process.pid}.${++scheduleWriteSequence}.tmp`;
     try {
@@ -51,12 +56,16 @@ function armScheduledCampaign(item, createOrGetSession) {
 
 export async function restoreScheduledCampaigns(createOrGetSession) {
   let rows = [];
-  try {
-    rows = JSON.parse(await fs.readFile(SCHEDULE_FILE, "utf8"));
-  } catch (error) {
-    if (error?.code !== "ENOENT") {
-      console.error("[SCHEDULE RESTORE]", error?.message || error);
-      return;
+  if (isDurableStateConfigured()) {
+    rows = await readDurableState("scheduled-campaigns-v1", []);
+  } else {
+    try {
+      rows = JSON.parse(await fs.readFile(SCHEDULE_FILE, "utf8"));
+    } catch (error) {
+      if (error?.code !== "ENOENT") {
+        console.error("[SCHEDULE RESTORE]", error?.message || error);
+        return;
+      }
     }
   }
   for (const row of Array.isArray(rows) ? rows : []) {
@@ -68,6 +77,20 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
     scheduledCampaigns.set(item.scheduleId, item);
   }
   await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+  let campaignRows = [];
+  if (isDurableStateConfigured()) {
+    campaignRows = await readDurableState("campaign-state-v1", []);
+  }
+  for (const row of Array.isArray(campaignRows) ? campaignRows : []) {
+    if (!row?.sessionId) continue;
+    const state = { ...row };
+    if (["running", "paused"].includes(state.status)) {
+      state.status = "interrupted";
+      state.interruptedAt = new Date().toISOString();
+      state.lastNotice = "Service restarted during campaign. Review delivery history before starting another campaign.";
+    }
+    campaigns.set(state.sessionId, state);
+  }
 }
 
 function applySpintax(text) {
@@ -118,6 +141,13 @@ export function attachPromoWelcome(sock, sessionId) {
       console.error(`[${sessionId}] Welcome error:`, err?.message || err);
     }
   });
+}
+
+async function persistCampaigns() {
+  if (!isDurableStateConfigured()) return false;
+  const rows = [...campaigns.values()].map((state) => ({ ...state }));
+  await writeDurableState("campaign-state-v1", rows);
+  return true;
 }
 
 export function getCampaignSnapshot(sessionId) {
@@ -249,6 +279,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       completedAt: null,
     };
     campaigns.set(sessionId, state);
+    await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
 
     (async () => {
       while (state.index < state.targets.length) {
@@ -276,6 +307,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
             state.rateLimitStreak = 0;
           }
         }
+        await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
         if (state.index < state.targets.length && state.status === "running") {
           const wait = Math.floor(Math.random() * (state.maxDelay - state.minDelay + 1)) + state.minDelay;
           await sleep(wait);
@@ -283,6 +315,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       }
       if (state.status === "running") state.status = "completed";
       if (["completed", "stopped", "rate_limited"].includes(state.status)) state.completedAt = new Date().toISOString();
+      await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
     })();
 
     return { ok: true, sessionId, status: "running", total: targets.length };
@@ -314,13 +347,16 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const st = campaigns.get(sessionId);
     if (!st) throw new Error("No active campaign");
     st.status = "paused";
+    await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
     return { ok: true, sessionId, status: st.status };
   }
 
   if (reqUrl === "/campaign/resume") {
     const st = campaigns.get(sessionId);
     if (!st) throw new Error("No active campaign");
+    if (st.status === "interrupted") throw new Error("This campaign was interrupted by a service restart. Review its report and retry only recorded failed recipients; the last in-flight delivery may have an uncertain outcome.");
     st.status = "running";
+    await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
     return { ok: true, sessionId, status: st.status };
   }
 
@@ -328,6 +364,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const st = campaigns.get(sessionId);
     if (!st) throw new Error("No active campaign");
     st.status = "stopped";
+    await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
     return { ok: true, sessionId, status: st.status };
   }
 
