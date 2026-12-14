@@ -656,6 +656,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           item.scheduleId,
           String(item.status || "unknown").toUpperCase(),
           (item.total || 0) + " recipients",
+          item.repeatEveryDays ? "Repeats every " + item.repeatEveryDays + " day(s) · runs: " + Number(item.runCount || 0) : "One-time schedule",
           item.scheduledFor || item.completedAt || item.createdAt || "time unavailable",
           item.error ? "Note: " + String(item.error).slice(0, 140) : ""
         ].filter(Boolean).join(" · " )).join("\n\n");
