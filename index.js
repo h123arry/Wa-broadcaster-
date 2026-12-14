@@ -549,7 +549,7 @@ const httpServer = http.createServer((req, res) => {
 
       if (pathname === "/session/create") {
         const requested = String(payload.newSessionId || "").trim();
-        if (!/^[a-zA-Z0-9_-]{2,24}$/.test(requested)) throw new Error("Session names must be 2–24 letters, numbers, underscores or hyphens.");
+        if (!/^[a-zA-Z0-9_-]{2,24}$/.test(requested) || /^tg_/i.test(requested)) throw new Error("Choose a 2–24 character session name. The tg_ prefix is reserved for Telegram-owned sessions.");
         if (sessions.has(requested)) throw new Error("That session already exists. Select it from the session switcher.");
         const entry = await createOrGetSession(requested, { autoPromptCli: false });
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -559,6 +559,7 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/sessions") {
         const list = [];
         for (const [id, s] of sessions.entries()) {
+          if (/^tg_/i.test(id)) continue;
           list.push({
             id,
             status: s.status,
@@ -579,6 +580,7 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/logout") {
+        if (/^tg_/i.test(sessionId)) throw new Error("Telegram-owned WhatsApp sessions cannot be disconnected from the browser workspace.");
         const result = await logoutWhatsAppSession(sessionId);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify(result));
@@ -639,7 +641,8 @@ const httpServer = http.createServer((req, res) => {
         const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
         if (!Object.prototype.hasOwnProperty.call(groups || {}, groupJid)) throw new Error("This group is not part of the selected WhatsApp account.");
         const metadata = await entry.sock.groupMetadata(groupJid);
-        const participants = (metadata.participants || []).map((participant) => ({
+        const allParticipants = metadata.participants || [];
+        const participants = allParticipants.slice(0, 500).map((participant) => ({
           id: String(participant.id || ""),
           admin: participant.admin || null,
           isAdmin: Boolean(participant.admin),
@@ -649,9 +652,9 @@ const httpServer = http.createServer((req, res) => {
           ok: true, sessionId, group: {
             id: metadata.id, subject: metadata.subject || groups[groupJid]?.subject || "WhatsApp group",
             description: metadata.desc || "", owner: metadata.owner || null,
-            creation: metadata.creation || null, size: participants.length,
+            creation: metadata.creation || null, size: allParticipants.length,
             announce: Boolean(metadata.announce), restrict: Boolean(metadata.restrict),
-            participants,
+            participants, participantsTruncated: allParticipants.length > participants.length,
           }
         }));
       }
