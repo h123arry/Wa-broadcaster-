@@ -302,9 +302,12 @@ export function getCampaignSnapshot(sessionId) {
   };
 }
 
-async function startNextQueuedCampaign(sessionId, createOrGetSession) {
+async function startNextQueuedCampaign(sessionId, createOrGetSession, force = false) {
   const queue = campaignQueues.get(String(sessionId)) || [];
-  if (!queue.length || isCampaignActive(sessionId)) return null;
+  if (!queue.length) return null;
+  if (isCampaignActive(sessionId)) return { blocked: true, reason: "A campaign is still active." };
+  const previous = campaigns.get(String(sessionId));
+  if (!force && ["rate_limited", "checkpoint_failed", "interrupted"].includes(previous?.status)) return { blocked: true, reason: "The previous campaign needs review before the queue can continue." };
   const next = queue.shift();
   campaignQueues.set(String(sessionId), queue);
   await persistCampaigns();
@@ -480,8 +483,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
   }
 
   if (reqUrl === "/campaign/queue/start") {
-    const result = await startNextQueuedCampaign(sessionId, createOrGetSession);
-    if (!result) return { ok: true, status: "empty", queue: (campaignQueues.get(String(sessionId)) || []).length };
+    const result = await startNextQueuedCampaign(sessionId, createOrGetSession, true);
+    if (!result) return { ok: true, status: "empty", queue: 0 };
+    if (result.blocked) return { ok: true, status: "waiting", reason: result.reason, queue: (campaignQueues.get(String(sessionId)) || []).length };
     if (!result.ok) throw new Error("Queued campaign " + result.jobId + " could not start: " + result.error);
     return { ok: true, status: "started", jobId: result.jobId, remaining: (campaignQueues.get(String(sessionId)) || []).length };
   }
