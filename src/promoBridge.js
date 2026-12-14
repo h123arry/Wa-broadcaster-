@@ -213,6 +213,8 @@ async function persistCampaigns() {
     sent: item.sent,
     failed: item.failed,
     suppressed: item.suppressed || 0,
+    skippedOptOut: item.skippedOptOut || 0,
+    mediaType: item.mediaType || "text",
     startedAt: item.startedAt,
     completedAt: item.completedAt,
     errorSummary: { ...(item.errorSummary || {}) },
@@ -271,6 +273,7 @@ export function getCampaignSnapshot(sessionId) {
   return {
     sessionId,
     status: st.status,
+    mediaType: st.mediaType || "text",
     persistence: isDurableStateConfigured() ? "durable" : "volatile",
     sent: st.sent,
     failed: st.failed,
@@ -530,7 +533,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         try {
           const contactResult = await handleCampaignStudioRoute("/studio/audience/contact", { jid }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) }).catch(() => null);
           const recipientName = String(contactResult?.contact?.name || "there").slice(0, 80);
-          const msgText = applySpintax(state.template).replace(/\{name\}/gi, recipientName);
+          const msgText = applySpintax(state.template.replace(/\{name\}/gi, recipientName));
           if (isCampaignOptedOut(sessionId, jid)) {
             state.skippedOptOut = Number(state.skippedOptOut || 0) + 1;
             continue;
