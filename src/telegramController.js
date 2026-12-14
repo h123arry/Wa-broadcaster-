@@ -2148,8 +2148,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   });
 
   async function runDashboardCommand(rawText) {
-    const userId = [...ownerIds][0];
-    if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS before using Telegram controls in the web app.");
+    const userId = [...ownerIds].find((id) => /^\d+$/.test(id));
+    if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID before using Telegram controls in the web app.");
     const text = String(rawText || "").trim();
     if (!text || text.length > 4000) throw new Error("Enter a Telegram bot command or reply up to 4,000 characters.");
     const context = { userId, messages: [] };
