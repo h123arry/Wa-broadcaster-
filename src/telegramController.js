@@ -1533,9 +1533,14 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (text.startsWith("/optin ")) {
       const raw = text.slice(7).trim();
-      const target = /^[1-9][0-9]{7,14}$/.test(raw) ? raw + "@s.whatsapp.net" : raw;
-      await runCampaignRoute("/campaign/optin", chatId, user.id, { target });
-      return say(chatId, "Recipient removed from the opt-out list: " + target);
+      const split = raw.indexOf("|");
+      if (split < 0) return say(chatId, "Use /optin <phone-or-jid> | renewed consent source. Example: /optin 2348012345678 | New website opt-in recorded on 2026-12-14");
+      const recipient = raw.slice(0, split).trim();
+      const consentSource = raw.slice(split + 1).trim();
+      const target = /^[1-9][0-9]{7,14}$/.test(recipient) ? recipient + "@s.whatsapp.net" : recipient;
+      const result = await runCampaignRoute("/campaign/optin", chatId, user.id, { target, consentSource });
+      if (!result?.ok) return;
+      return say(chatId, "Recipient reactivated only after renewed consent was recorded: " + target);
     }
     if (text === "/optouts") {
       const result = await runCampaignRoute("/campaign/optouts", chatId, user.id);
