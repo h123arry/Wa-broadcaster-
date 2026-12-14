@@ -115,7 +115,7 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
   await restoreCampaignStudio().catch((error) => console.error("[CAMPAIGN STUDIO RESTORE]", error?.message || error));
   for (const row of Array.isArray(campaignRows) ? campaignRows : []) {
     if (!row?.sessionId) continue;
-    const state = { ...row };
+    const state = { ...row, sentJids: Array.isArray(row.sentJids) ? row.sentJids : [] };
     if (["running", "paused"].includes(state.status)) {
       state.status = "interrupted";
       state.interruptedAt = new Date().toISOString();
@@ -471,7 +471,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           break;
         }
         try {
-          const msgText = applySpintax(state.template);
+          const contactResult = await handleCampaignStudioRoute("/studio/audience/contact", { jid }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) }).catch(() => null);
+          const recipientName = String(contactResult?.contact?.name || "there").slice(0, 80);
+          const msgText = applySpintax(state.template).replace(/\\{name\\}/gi, recipientName);
           await entry.sock.sendMessage(jid, { text: msgText });
           state.sent++;
           state.sentJids.push(jid);
