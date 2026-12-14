@@ -1,6 +1,7 @@
 import { appendAudit, readExpansionState, updateExpansionState, isConfiguredOwner } from "../../expansionStore.js";
 
 const lastAiRequest = new Map();
+const lastAutoReply = new Map();
 const MAX_TEXT = 3500;
 
 async function askModel(prompt, history = []) {
@@ -95,7 +96,7 @@ export default {
           state.aiAutoReply ||= {};
           state.aiAutoReply[sessionId || "default"] = action === "on";
         });
-        await sock.sendMessage(jid, { text: action === "on" ? "🧠 Private-chat AI auto-replies are ON for this WhatsApp session. Use !autopilot off to stop." : "🛑 AI auto-replies are OFF for this WhatsApp session." });
+        await sock.sendMessage(jid, { text: action === "on" ? "🧠 Private-chat AI auto-replies are enabled for contacts who individually opted in with !aioptin. Use !autopilot off to stop all auto-replies." : "🛑 AI auto-replies are OFF for this WhatsApp session." });
       },
     },
     {
@@ -128,6 +129,9 @@ export default {
         const consentState = await readExpansionState();
         if (!consentState.aiAutoReplyConsent?.[consentKey]?.consent) return;
         const key = `auto:${ctx.sessionId || "default"}:${ctx.sender}`;
+        const now = Date.now();
+        if (now - (lastAutoReply.get(key) || 0) < 15000) return;
+        lastAutoReply.set(key, now);
         const state = await readExpansionState();
         const history = (state.aiHistory?.[key] || []).slice(-6);
         try {
