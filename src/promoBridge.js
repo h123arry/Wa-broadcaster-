@@ -72,6 +72,27 @@ function armScheduledCampaign(item, createOrGetSession) {
       item.status = "failed";
       item.error = String(error?.message || error).slice(0, 300);
     }
+    if (item.status === "started" && item.repeatEveryDays) {
+      let waitedMs = 0;
+      while (isCampaignActive(item.sessionId) && waitedMs < 12 * 60 * 60 * 1000) {
+        await sleep(5000);
+        waitedMs += 5000;
+      }
+      if (isCampaignActive(item.sessionId)) {
+        item.status = "needs_review";
+        item.error = "Recurring campaign paused because the previous delivery run remained active for 12 hours. Review the campaign before restarting the schedule.";
+        item.completedAt = new Date().toISOString();
+        await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+        return;
+      }
+      item.runCount = Number(item.runCount || 0) + 1;
+      item.lastRunAt = new Date().toISOString();
+      item.status = "scheduled";
+      item.scheduledFor = new Date(Date.now() + item.repeatEveryDays * 86400000).toISOString();
+      await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+      armScheduledCampaign(item, createOrGetSession);
+      return;
+    }
     item.completedAt = new Date().toISOString();
     await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
   }, delay);
@@ -336,6 +357,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((v) => String(v).trim()).filter(Boolean))];
     const template = String(payload.text || "").trim();
     const delayMs = Number(payload.scheduleInMs);
+    const repeatEveryDays = Number(payload.repeatEveryDays || 0);
+    if (![0, 1, 7, 30].includes(repeatEveryDays)) throw new Error("Recurring campaigns can repeat daily, weekly or every 30 days.");
     if (!targets.length || targets.length > 200 || !template) throw new Error("Schedule requires a message and 1–200 explicit recipients.");
     if (template.length > 4000) throw new Error("Scheduled campaign text must be 4,000 characters or fewer.");
     if (!Number.isFinite(delayMs) || delayMs < 60000 || delayMs > 30 * 24 * 60 * 60 * 1000) throw new Error("Schedule time must be between 1 minute and 30 days from now.");
@@ -349,7 +372,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const scheduled = {
       scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets,
       scheduledFor: new Date(Date.now() + delayMs).toISOString(), createdAt: new Date().toISOString(),
-      payload: { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs }, timer: null,
+      payload: { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs },
+      repeatEveryDays, runCount: 0, lastRunAt: null, timer: null,
     };
     scheduledCampaigns.set(scheduleId, scheduled);
     try {
