@@ -1281,6 +1281,17 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         pending.set(userKey, { type: "confirm_campaign", sessionId: vaultTask.sessionId, targets, text: campaignText, audienceTag: vaultTask.tag, ...(media || {}), expires: Date.now() + 5 * 60_000 });
         return say(chatId, "VOID SPAM · CAMPAIGN REVIEW\\n\\nAudience tag: " + vaultTask.tag + "\\nConsent-eligible recipients: " + targets.length + "\\nFrequency cap: 7 days\\nMedia: " + (media?.mediaType || "text") + "\\nPacing: " + (pacing.minDelayMs / 1000) + "–" + (pacing.maxDelayMs / 1000) + " seconds\\n\\nMessage preview:\\n" + campaignText.slice(0, 1800) + "\\n\\n{name} will be personalized from the audience record. Confirm this exact audience and message?", { reply_markup: { inline_keyboard: [[{ text: "Confirm campaign", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] } });
       }
+      if (vaultTask.type === "schedule_audience_content") {
+        if (media) return say(chatId, "Scheduled campaigns currently support text only. Use /gcast for an immediate image or video campaign.");
+        let campaignText = text;
+        if (text.startsWith("@template:")) {
+          const result = await runCampaignRoute("/studio/template/get", chatId, user.id, { name: text.slice(10).trim() });
+          campaignText = result.template.text;
+        }
+        if (!campaignText || campaignText.length > 4000) return say(chatId, "Campaign message must contain 1–4,000 characters.");
+        pending.set(userKey, { type: "confirm_schedule", sessionId: vaultTask.sessionId, targets: vaultTask.targets, text: campaignText, audienceTag: vaultTask.audienceTag, scheduleInMs: vaultTask.scheduleInMs, repeatEveryDays: vaultTask.repeatEveryDays, expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "RECURRING CAMPAIGN REVIEW\\n\\nAudience: " + vaultTask.audienceTag + "\\nEligible now: " + vaultTask.targets.length + "\\nFirst run: " + new Date(Date.now() + vaultTask.scheduleInMs).toLocaleString() + "\\nRepeat: " + (vaultTask.repeatEveryDays === 1 ? "daily" : vaultTask.repeatEveryDays === 7 ? "weekly" : "monthly") + "\\nFrequency cap: 7 days per recipient.\\n\\n" + campaignText.slice(0, 1600) + "\\n\\nConfirm this recurring campaign?", { reply_markup: { inline_keyboard: [[{ text: "Confirm recurring schedule", callback_data: "confirm_schedule" }, { text: "Cancel", callback_data: "cancel" }]] } });
+      }
       if (vaultTask.type === "template_audience_tag") {
         const tag = text.trim().toLowerCase();
         const result = await runCampaignRoute("/studio/audience/resolve", chatId, user.id, { tag, cooldownDays: 7 });
@@ -1346,7 +1357,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> [daily|weekly|monthly] - schedule a confirmed or recurring campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> [daily|weekly|monthly] - schedule a confirmed or recurring campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
@@ -1531,6 +1542,18 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       if (!result.targets.length) return say(chatId, "No eligible recipients in tag '" + tag + "'. Contacts may be opted out or inside the 7-day frequency cap.");
       pending.set(userKey, { type: "campaign_from_audience", sessionId: sessionIdFor(user.id), targets: result.targets, tag, expires: Date.now() + 10 * 60_000 });
       return say(chatId, "AUDIENCE SEGMENT READY\\nTag: " + tag + "\\nEligible: " + result.total + "\\nExcluded by 7-day frequency cap: " + result.excludedByFrequencyCap + "\\n\\nSend the campaign message now, or use @template:name. Personalization token: {name}. A final recipient and message review is required.");
+    }
+    if (text.startsWith("/audienceschedule ")) {
+      const parts = text.split(/\\s+/);
+      const minutes = Number(parts[1]);
+      const repeat = String(parts[2] || "").toLowerCase();
+      const tag = String(parts[3] || "").toLowerCase();
+      const repeatEveryDays = repeat === "daily" ? 1 : repeat === "weekly" ? 7 : repeat === "monthly" ? 30 : 0;
+      if (!Number.isFinite(minutes) || minutes < 1 || minutes > 43200 || !repeatEveryDays || !/^[a-z0-9_-]{1,32}$/.test(tag)) return say(chatId, "Use /audienceschedule <minutes> <daily|weekly|monthly> <tag>. Example: /audienceschedule 30 weekly launch");
+      const result = await runCampaignRoute("/studio/audience/resolve", chatId, user.id, { tag, cooldownDays: 7 });
+      if (!result.targets.length) return say(chatId, "No eligible contacts in that audience tag.");
+      pending.set(userKey, { type: "schedule_audience_content", sessionId: sessionIdFor(user.id), targets: result.targets, audienceTag: tag, scheduleInMs: minutes * 60000, repeatEveryDays, expires: Date.now() + 10 * 60_000 });
+      return say(chatId, "Recurring audience campaign prepared.\\nTag: " + tag + "\\nEligible recipients: " + result.total + "\\nFirst run: in " + minutes + " minute(s)\\nRepeat: " + repeat + "\\nFrequency cap: 7 days per recipient.\\n\\nSend the campaign text or @template:name. Text only for scheduled runs.");
     }
     if (text === "/templates") {
       const result = await runCampaignRoute("/studio/template/list", chatId, user.id);
