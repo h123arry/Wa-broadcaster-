@@ -665,7 +665,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           `Campaign status: ${result.status}\nState storage: ${result.persistence === "durable" ? "Saved and recoverable" : "Not saved · progress may be lost if the bot restarts"}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\nUncertain delivery: ${result.uncertainRecipient || "none recorded"}\nRetryable failures: ${result.retryableFailures || 0}\nUncertain failures: ${result.uncertainFailures || 0}\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\n") || "None"}`,
           { reply_markup: menuKeyboard() }
         );
-      } else {
+      } else if (!route.startsWith("/studio/")) {
         await say(chatId, `Campaign: ${result.status || (result.ok ? "started" : "unknown")}\n${result.total ? `Recipients: ${result.total}` : ""}`, { reply_markup: menuKeyboard() });
       }
       return result;
@@ -1342,7 +1342,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/schedule <minutes> - schedule a confirmed campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/campaign - prepare a campaign for explicitly listed recipients\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a confirmed campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
