@@ -668,6 +668,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       } else {
         await say(chatId, `Campaign: ${result.status || (result.ok ? "started" : "unknown")}\n${result.total ? `Recipients: ${result.total}` : ""}`, { reply_markup: menuKeyboard() });
       }
+      return result;
     } catch (error) {
       await say(chatId, `Campaign action failed: ${String(error.message || error).slice(0, 500)}`);
     }
@@ -1246,6 +1247,43 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     const vaultTask = pending.get(userKey);
     if (vaultTask && vaultTask.expires >= now && !text.startsWith("/")) {
+
+      if (vaultTask.type === "audience_import") {
+        const contacts = text.split(/\\r?\\n/).map((line) => {
+          const parts = line.split("|").map((value) => value.trim());
+          return { jid: parts[0], name: parts[1] || "", tags: (parts[2] || "").split(",").map((value) => value.trim()).filter(Boolean), consent: ["yes", "true", "opted-in"].includes(String(parts[3] || "").toLowerCase()), consentSource: parts[4] || "" };
+        }).filter((row) => row.jid);
+        const result = await runCampaignRoute("/studio/audience/import", chatId, user.id, { contacts });
+        pending.delete(userKey);
+        return say(chatId, "AUDIENCE IMPORT COMPLETE\\nAdded: " + result.added + "\\nUpdated: " + result.updated + "\\nRejected: " + result.rejected + "\\nTotal stored: " + result.total + "\\nStorage: " + result.persistence);
+      }
+      if (vaultTask.type === "template_add") {
+        const split = text.indexOf("|");
+        if (split < 0) return say(chatId, "Use template-name | message text. Your prompt is still active.");
+        const result = await runCampaignRoute("/studio/template/save", chatId, user.id, { name: text.slice(0, split).trim(), text: text.slice(split + 1).trim() });
+        pending.delete(userKey);
+        return say(chatId, "TEMPLATE SAVED\\nName: " + result.template.name + "\\nLength: " + result.template.text.length + " characters\\nUse /templateuse " + result.template.name + " to prepare it for an audience.");
+      }
+      if (vaultTask.type === "campaign_from_audience") {
+        let campaignText = text;
+        if (text.startsWith("@template:")) {
+          const templateName = text.slice(10).trim();
+          const result = await runCampaignRoute("/studio/template/get", chatId, user.id, { name: templateName });
+          campaignText = result.template.text;
+        }
+        if (!campaignText || campaignText.length > 4000) return say(chatId, "Campaign message must contain 1–4,000 characters.");
+        const targets = vaultTask.targets;
+        const pacing = campaignSettings.get(userKey) || { minDelayMs: 4000, maxDelayMs: 8000 };
+        pending.set(userKey, { type: "confirm_campaign", sessionId: vaultTask.sessionId, targets, text: campaignText, audienceTag: vaultTask.tag, expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "VOID SPAM · CAMPAIGN REVIEW\\n\\nAudience tag: " + vaultTask.tag + "\\nConsent-eligible recipients: " + targets.length + "\\nFrequency cap: 7 days\\nPacing: " + (pacing.minDelayMs / 1000) + "–" + (pacing.maxDelayMs / 1000) + " seconds\\n\\nMessage preview:\\n" + campaignText.slice(0, 1800) + "\\n\\n{name} will be personalized from the audience record. Confirm this exact audience and message?", { reply_markup: { inline_keyboard: [[{ text: "Confirm campaign", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] } });
+      }
+      if (vaultTask.type === "template_audience_tag") {
+        const tag = text.trim().toLowerCase();
+        const result = await runCampaignRoute("/studio/audience/resolve", chatId, user.id, { tag, cooldownDays: 7 });
+        if (!result.targets.length) return say(chatId, "No eligible recipients in that tag. Your template selection is still active.");
+        pending.set(userKey, { type: "confirm_campaign", sessionId: vaultTask.sessionId, targets: result.targets, text: vaultTask.template.text, audienceTag: tag, expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "TEMPLATE CAMPAIGN REVIEW\\n\\nTemplate: " + vaultTask.template.name + "\\nAudience: " + tag + "\\nEligible recipients: " + result.total + "\\n\\n" + vaultTask.template.text.slice(0, 1800) + "\\n\\nConfirm this campaign?", { reply_markup: { inline_keyboard: [[{ text: "Confirm campaign", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] } });
+      }
       if (vaultTask.type === "contact_name") {
         const name = text.trim().slice(0, 60);
         if (!name) return say(chatId, "Send a name for this contact.");
@@ -1470,6 +1508,45 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (text === "/optouts") {
       const result = await runCampaignRoute("/campaign/optouts", chatId, user.id);
       return say(chatId, "OPT-OUT LIST · " + (result?.targets?.length || 0) + "\n\n" + ((result?.targets || []).join("\n") || "No suppressed recipients for this session."));
+    }
+    if (text === "/audienceadd") {
+      pending.set(userKey, { type: "audience_import", sessionId: sessionIdFor(user.id), expires: Date.now() + 10 * 60_000 });
+      return say(chatId, "AUDIENCE IMPORT\\n\\nSend one contact per line using:\\nphone | name | tag1,tag2 | yes | consent source\\n\\nExample:\\n2348012345678 | Ada | customers,launch | yes | Website checkout opt-in\\n\\nOnly import people who explicitly agreed to receive this category of promotion. The consent source is required.");
+    }
+    if (text === "/audience" || text.startsWith("/audience ")) {
+      const tag = text.slice(9).trim().toLowerCase();
+      if (!tag) {
+        const result = await runCampaignRoute("/studio/audience/list", chatId, user.id);
+        return say(chatId, "AUDIENCE INTELLIGENCE\\n\\nStored contacts: " + result.total + "\\nEligible now: " + result.eligible + "\\nSuppressed: " + result.optedOut + "\\nTags: " + (result.tags.join(", ") || "none") + "\\nStorage: " + result.persistence + "\\n\\nUse /audienceadd to import confirmed opt-ins. Use /audience <tag> to prepare a campaign for an eligible segment.");
+      }
+      const result = await runCampaignRoute("/studio/audience/resolve", chatId, user.id, { tag, cooldownDays: 7 });
+      if (!result.targets.length) return say(chatId, "No eligible recipients in tag '" + tag + "'. Contacts may be opted out or inside the 7-day frequency cap.");
+      pending.set(userKey, { type: "campaign_from_audience", sessionId: sessionIdFor(user.id), targets: result.targets, tag, expires: Date.now() + 10 * 60_000 });
+      return say(chatId, "AUDIENCE SEGMENT READY\\nTag: " + tag + "\\nEligible: " + result.total + "\\nExcluded by 7-day frequency cap: " + result.excludedByFrequencyCap + "\\n\\nSend the campaign message now, or use @template:name. Personalization token: {name}. A final recipient and message review is required.");
+    }
+    if (text === "/templates") {
+      const result = await runCampaignRoute("/studio/template/list", chatId, user.id);
+      return say(chatId, "CAMPAIGN TEMPLATE LIBRARY · " + result.templates.length + "\\n\\n" + (result.templates.map((item) => item.name + " · " + item.text.slice(0, 120)).join("\\n\\n") || "No templates saved.") + "\\n\\nUse /templateadd to create one. Use /templateuse <name> to prepare it for an audience tag.");
+    }
+    if (text === "/templateadd") {
+      pending.set(userKey, { type: "template_add", sessionId: sessionIdFor(user.id), expires: Date.now() + 10 * 60_000 });
+      return say(chatId, "Send template name | message text. Use {name} for recipient personalization and {one|two} for a simple wording variation.");
+    }
+    if (text.startsWith("/templatedelete ")) {
+      const name = text.slice(15).trim();
+      const result = await runCampaignRoute("/studio/template/delete", chatId, user.id, { name });
+      return say(chatId, result.deleted ? "Template deleted: " + name : "Template not found: " + name);
+    }
+    if (text.startsWith("/templateuse ")) {
+      const name = text.slice(13).trim();
+      const result = await runCampaignRoute("/studio/template/get", chatId, user.id, { name });
+      pending.set(userKey, { type: "template_audience_tag", sessionId: sessionIdFor(user.id), template: result.template, expires: Date.now() + 10 * 60_000 });
+      return say(chatId, "Template loaded: " + result.template.name + "\\n\\n" + result.template.text + "\\n\\nNow send the audience tag to prepare this template for that segment.");
+    }
+    if (text === "/analytics") {
+      const history = await runCampaignRoute("/campaign/history", chatId, user.id);
+      const result = await runCampaignRoute("/studio/analytics", chatId, user.id, { history: history?.history || [] });
+      return say(chatId, "CAMPAIGN PERFORMANCE INTELLIGENCE\\n\\nCampaigns: " + result.campaigns + "\\nRecipients processed: " + result.total + "\\nDelivered: " + result.sent + "\\nFailed: " + result.failed + "\\nSuccess rate: " + result.successRate + "%\\n\\nAudience records: " + result.audience + "\\nEligible audience: " + result.eligibleAudience + "\\nAudience tags: " + result.tags + "\\nSaved templates: " + result.templates + "\\n\\nUse /jobs for the live campaign monitor and /chistory for individual history.");
     }
     await say(chatId, "Use the menu below to control your WhatsApp session.", { reply_markup: menuKeyboard() });
   }
