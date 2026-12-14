@@ -525,6 +525,15 @@ const httpServer = http.createServer((req, res) => {
 
       const sessionId = sanitizeSessionId(payload.sessionId || defaultSessionId);
 
+      if (pathname === "/session/create") {
+        const requested = String(payload.newSessionId || "").trim();
+        if (!/^[a-zA-Z0-9_-]{2,24}$/.test(requested)) throw new Error("Session names must be 2–24 letters, numbers, underscores or hyphens.");
+        if (sessions.has(requested)) throw new Error("That session already exists. Select it from the session switcher.");
+        const entry = await createOrGetSession(requested, { autoPromptCli: false });
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, session: { id: entry.id, status: entry.status, connected: Boolean(entry.sock?.user) } }));
+      }
+
       if (pathname === "/sessions") {
         const list = [];
         for (const [id, s] of sessions.entries()) {
@@ -598,6 +607,68 @@ const httpServer = http.createServer((req, res) => {
         }));
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: true, sessionId, groups: list }));
+      }
+
+      if (pathname === "/group-detail") {
+        const groupJid = String(payload.jid || "").trim();
+        if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
+        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
+        if (!Object.prototype.hasOwnProperty.call(groups || {}, groupJid)) throw new Error("This group is not part of the selected WhatsApp account.");
+        const metadata = await entry.sock.groupMetadata(groupJid);
+        const participants = (metadata.participants || []).map((participant) => ({
+          id: String(participant.id || ""),
+          admin: participant.admin || null,
+          isAdmin: Boolean(participant.admin),
+        }));
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({
+          ok: true, sessionId, group: {
+            id: metadata.id, subject: metadata.subject || groups[groupJid]?.subject || "WhatsApp group",
+            description: metadata.desc || "", owner: metadata.owner || null,
+            creation: metadata.creation || null, size: participants.length,
+            announce: Boolean(metadata.announce), restrict: Boolean(metadata.restrict),
+            participants,
+          }
+        }));
+      }
+
+      if (pathname === "/command-library") {
+        const commands = engine.uniqueCommands().map((command) => ({
+          name: command.name, aliases: command.aliases || [], category: command.category,
+          pluginId: command.pluginId, description: String(command.desc || "").slice(0, 240),
+          usage: String(command.usage || "").slice(0, 180),
+        })).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+        const plugins = (engine.modules || []).map((plugin) => ({
+          id: plugin.pluginId, category: plugin.category, commands: plugin.commandCount,
+          detectors: plugin.detectorCount, disabled: Boolean(plugin.disabled),
+        }));
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, prefix: engine.config.prefix || "!", commands, plugins }));
+      }
+
+      if (pathname === "/telegram-info") {
+        const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
+        const ownerConfigured = String(process.env.TELEGRAM_OWNER_IDS || "").split(",").some((id) => id.trim());
+        if (!token) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, enabled: false, ownerConfigured, bot: null, commands: [] }));
+        }
+        const telegramCall = async (method) => {
+          const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, { signal: AbortSignal.timeout(10000) });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.ok) throw new Error(data.description || `Telegram ${method} request failed`);
+          return data.result;
+        };
+        try {
+          const [bot, commands] = await Promise.all([telegramCall("getMe"), telegramCall("getMyCommands")]);
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, enabled: true, ownerConfigured, bot: { id: bot.id, username: bot.username, firstName: bot.first_name }, commands }));
+        } catch (error) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, enabled: true, ownerConfigured, bot: null, commands: [], error: String(error?.message || error).slice(0, 180) }));
+        }
       }
 
       if (pathname === "/send") {
@@ -677,17 +748,19 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/run-cmd") {
         const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
         if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
-        const jid = String(payload.jid || "");
         const rawCmd = String(payload.command || "").trim();
-        if (!jid || !rawCmd) throw new Error("Missing jid or command");
+        if (!rawCmd || rawCmd.length > 500) throw new Error("Enter a WhatsApp command up to 500 characters.");
         const prefix = engine.config.prefix || "!";
         const clean = rawCmd.startsWith(prefix) ? rawCmd.slice(prefix.length).trim() : rawCmd;
         const [cmdName, ...rest] = clean.split(/\s+/);
         const args = rest.join(" ");
-        const fakeMsg = { key: { remoteJid: jid, fromMe: false, id: `tg_${Date.now()}` }, message: { conversation: `${prefix}${clean}` } };
-        const handled = await engine.handleCommand(cmdName?.toLowerCase(), args, { sock: entry.sock, jid, msg: fakeMsg });
-        res.writeHead(200, { "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ ok: true, sessionId, handled: Boolean(handled) }));
+        const jid = String(entry.sock.user.id || "").replace(/:\d+@/, "@");
+        if (!/^\d{5,20}@s\.whatsapp\.net$/.test(jid)) throw new Error("Could not resolve the selected WhatsApp account's private chat JID.");
+        const fakeMsg = { key: { remoteJid: jid, fromMe: false, id: `dashboard_${Date.now()}` }, message: { conversation: `${prefix}${clean}` } };
+        const ctx = { sock: entry.sock, jid, msg: fakeMsg, text: `${prefix}${clean}`, sender: jid, isGroup: false, mentions: [], quotedSender: null, quotedText: "", fromMe: false, sessionId, engine, sessions, session: entry };
+        const handled = await engine.handleCommand(cmdName?.toLowerCase(), args, ctx);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, handled: Boolean(handled), command: cmdName, output: "Command replies are delivered to this WhatsApp account's own chat and appear in the Inbox when captured." }));
       }
 
       const directPairRes = await handleDirectPairRoute(pathname, payload, { sessionId, createOrGetSession, requestPairingForSession });
