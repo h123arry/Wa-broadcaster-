@@ -5,6 +5,30 @@ function parseTargets(raw) {
   return [...new Set(String(raw || "").split(/[\s,;]+/).map(v => v.trim()).filter(Boolean))];
 }
 
+function scoreCampaignCopy(raw) {
+  const text = String(raw || "").trim();
+  const words = text.split(/\\s+/).filter(Boolean);
+  const links = (text.match(/https?:\\/\\/\\S+/gi) || []).length;
+  const upper = (text.match(/[A-Z]/g) || []).length;
+  const letters = (text.match(/[A-Za-z]/g) || []).length;
+  const exclamations = (text.match(/!/g) || []).length;
+  const checks = [];
+  let score = 100;
+  const add = (ok, points, good, advice) => {
+    checks.push({ ok, good, advice });
+    if (!ok) score -= points;
+  };
+  add(text.length >= 30 && text.length <= 1200, 15, "Practical message length", "Keep the message concise and useful (about 30–1,200 characters).");
+  add(words.length >= 6, 10, "Enough context", "Add context so recipients understand the message.");
+  add(/\\b(you|your|because|subscribed|requested|update)\\b/i.test(text), 10, "Recipient context", "Explain why this update is relevant to the recipient.");
+  add(/\\b(reply|visit|click|view|learn|order|book|read|check|use|contact|register)\\b/i.test(text), 10, "Clear next step", "Add one clear, honest call to action.");
+  add(letters === 0 || upper / letters < 0.35, 15, "Readable casing", "Reduce all-caps wording.");
+  add(exclamations <= 2, 10, "Restrained punctuation", "Remove repeated exclamation marks.");
+  add(links <= 2, 10, "Focused links", "Use only necessary links and explain their destinations.");
+  add(!/\\b(guaranteed profit|100% guaranteed|act now or else|you have won)\\b/i.test(text), 20, "No obvious pressure claim", "Remove pressure tactics and claims that cannot be substantiated.");
+  return { score: Math.max(0, score), checks, links, words: words.length };
+}
+
 export default {
   name: "campaign-intelligence",
   category: "campaigns",
@@ -18,6 +42,27 @@ export default {
         if (!String(args || "").trim()) return sock.sendMessage(jid, { text: "Usage: !campaignpreview Hello {name}" });
         const samples = ["Alex", "Sam", "friend"];
         await sock.sendMessage(jid, { text: "📝 *CAMPAIGN PREVIEW*\n" + samples.map(name => `• ${spinText(args, { name })}`).join("\n") });
+      },
+    },
+    {
+      name: "campaignscore",
+      aliases: ["blastscore"],
+      desc: "Review campaign copy for clarity, relevance and quality before sending",
+      run: async ({ sock, jid }, args) => {
+        if (!String(args || "").trim()) return sock.sendMessage(jid, { text: "Usage: !campaignscore Your campaign message goes here" });
+        const review = scoreCampaignCopy(args);
+        const status = review.score >= 85 ? "STRONG DRAFT" : review.score >= 65 ? "NEEDS POLISH" : "REWRITE RECOMMENDED";
+        const lines = review.checks.map((item) => (item.ok ? "✓ " + item.good : "• " + item.advice));
+        await sock.sendMessage(jid, { text: [
+          "⚡ *CAMPAIGN QUALITY REVIEW*",
+          "",
+          status + " · " + review.score + "/100",
+          "Words: " + review.words + " · Links: " + review.links,
+          "",
+          ...lines,
+          "",
+          "This is a copywriting heuristic, not WhatsApp approval or a delivery guarantee. It cannot verify recipient consent. Only message people who agreed to receive this category of communication, and honor opt-outs."
+        ].join("\n") });
       },
     },
     {
