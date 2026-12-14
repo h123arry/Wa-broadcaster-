@@ -716,6 +716,13 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify(result));
       }
 
+      if (pathname === "/telegram-messages") {
+        if (!telegramController?.drainDashboardMessages) throw new Error("Telegram bot controller is not enabled.");
+        const result = telegramController.drainDashboardMessages();
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify(result));
+      }
+
       if (pathname === "/telegram-info") {
         const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
         const ownerConfigured = String(process.env.TELEGRAM_OWNER_IDS || "").split(",").some((id) => id.trim());
