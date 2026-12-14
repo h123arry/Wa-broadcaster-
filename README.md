@@ -112,6 +112,7 @@ The private Telegram controller includes a consent-aware promotion workspace:
 - `/audienceschedule <minutes> <daily|weekly|monthly> <tag>` schedules a recurring text campaign for an eligible segment. Every run rechecks opt-outs and the seven-day per-contact frequency cap.
 - `/templateadd` saves reusable copy; `/templates`, `/templateuse <name>`, and `/templatedelete <name>` manage it. Use `{name}` for contact personalization and `{one|two}` for simple spintax.
 - `/analytics` summarizes campaign history and audience health.
+- `/cqueue` lists waiting jobs; `/cstartqueue` manually starts the next job after a delivery warning. Confirmed campaigns automatically start the next queued text job after a clean completion. The queue holds up to 20 waiting jobs per WhatsApp session.
 - `/gcast` supports a confirmed immediate text, image, or video campaign using an explicit recipient list. Telegram media uploads are limited to 15 MB.
 - `/schedule <minutes> [daily|weekly|monthly]` schedules an explicit-recipient text campaign. Media campaigns are immediate-only because uploaded media is held in process memory rather than durable object storage.
 - `/optout <phone-or-jid>` suppresses a recipient immediately; `/optin <phone-or-jid>` removes that suppression only after the recipient has renewed consent.
