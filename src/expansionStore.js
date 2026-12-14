@@ -33,7 +33,7 @@ async function atomicJson(file, value) {
   }
 }
 
-const emptyState = () => ({ workflows: [], leads: [], aiHistory: {}, aiAutoReply: {}, featureFlags: {}, updatedAt: null });
+const emptyState = () => ({ workflows: [], leads: [], aiHistory: {}, aiAutoReply: {}, aiAutoReplyConsent: {}, featureFlags: {}, updatedAt: null });
 
 function normalizeState(value) {
   const state = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -44,6 +44,7 @@ function normalizeState(value) {
     leads: Array.isArray(state.leads) ? state.leads : [],
     aiHistory: state.aiHistory && typeof state.aiHistory === "object" && !Array.isArray(state.aiHistory) ? state.aiHistory : {},
     aiAutoReply: state.aiAutoReply && typeof state.aiAutoReply === "object" && !Array.isArray(state.aiAutoReply) ? state.aiAutoReply : {},
+    aiAutoReplyConsent: state.aiAutoReplyConsent && typeof state.aiAutoReplyConsent === "object" && !Array.isArray(state.aiAutoReplyConsent) ? state.aiAutoReplyConsent : {},
     featureFlags: state.featureFlags && typeof state.featureFlags === "object" && !Array.isArray(state.featureFlags) ? state.featureFlags : {},
   };
 }
