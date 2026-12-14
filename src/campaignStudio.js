@@ -134,6 +134,23 @@ export async function handleCampaignStudioRoute(route, payload = {}, { sessionId
     return { ok: true, contact: row ? { jid: row.jid, name: row.name, tags: row.tags, consent: row.consent, status: row.status } : null };
   }
 
+  if (route === "/studio/audience/renew-consent") {
+    const jid = normalizeJid(payload.jid);
+    const consentSource = String(payload.consentSource || "").trim().slice(0, 180);
+    if (!consentSource) throw new Error("A renewed-consent source is required before reactivating a recipient.");
+    const row = state.audience.find((item) => item.jid === jid);
+    if (row) {
+      const previous = { ...row, tags: [...row.tags] };
+      row.consent = true;
+      row.status = "active";
+      row.consentSource = consentSource;
+      row.consentAt = new Date().toISOString();
+      row.updatedAt = row.consentAt;
+      try { await persist(); } catch (error) { Object.assign(row, previous); throw error; }
+    }
+    return { ok: true, jid, recorded: Boolean(row), consentSource };
+  }
+
   if (route === "/studio/audience/mark-sent") {
     const jids = [...new Set((Array.isArray(payload.jids) ? payload.jids : []).map(normalizeJid))];
     const previousAudience = state.audience.map((row) => ({ ...row, tags: [...row.tags] }));
