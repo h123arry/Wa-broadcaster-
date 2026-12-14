@@ -565,6 +565,16 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true }));
       }
 
+      if (pathname === "/dashboard/logout") {
+        dashboardSessions.delete(cookieToken);
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "Set-Cookie": "wb_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
+        });
+        return res.end(JSON.stringify({ ok: true }));
+      }
+
       const sessionId = sanitizeSessionId(payload.sessionId || defaultSessionId);
 
       if (pathname === "/session/create") {
