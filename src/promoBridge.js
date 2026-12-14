@@ -55,8 +55,20 @@ async function persistScheduledCampaigns() {
 }
 
 function armScheduledCampaign(item, createOrGetSession) {
-  const delay = Math.max(0, Date.parse(item.scheduledFor) - Date.now());
+  const dueAt = Date.parse(item.scheduledFor);
+  const remaining = Number.isFinite(dueAt) ? Math.max(0, dueAt - Date.now()) : 0;
+  const delay = Math.min(2_147_000_000, remaining);
   item.timer = setTimeout(async () => {
+    if (Number.isFinite(dueAt) && dueAt > Date.now() + 1000) {
+      armScheduledCampaign(item, createOrGetSession);
+      return;
+    }
+    if (!Number.isFinite(dueAt)) {
+      item.status = "needs_review";
+      item.error = "Schedule has an invalid execution time and was not started.";
+      await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
+      return;
+    }
     item.status = "starting";
     try {
       await persistScheduledCampaigns();
