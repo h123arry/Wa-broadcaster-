@@ -85,6 +85,7 @@ function armScheduledCampaign(item, createOrGetSession) {
         await persistScheduledCampaigns().catch((error) => console.error("[SCHEDULE PERSIST]", error?.message || error));
         return;
       }
+      if (item.cancelRequested || item.status === "cancelled") return;
       item.runCount = Number(item.runCount || 0) + 1;
       item.lastRunAt = new Date().toISOString();
       item.status = "scheduled";
@@ -406,8 +407,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const scheduleId = String(payload.scheduleId || "");
     const scheduled = scheduledCampaigns.get(scheduleId);
     if (!scheduled || scheduled.sessionId !== sessionId) throw new Error("Scheduled campaign not found for this session.");
-    if (scheduled.status !== "scheduled") throw new Error("This scheduled campaign has already started or finished.");
+    if (scheduled.status !== "scheduled" && !(scheduled.status === "started" && scheduled.repeatEveryDays)) throw new Error("This scheduled campaign has already started or finished.");
     clearTimeout(scheduled.timer);
+    scheduled.cancelRequested = true;
     scheduled.status = "cancelled";
     scheduled.completedAt = new Date().toISOString();
     await persistScheduledCampaigns();
