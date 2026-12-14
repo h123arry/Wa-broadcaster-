@@ -75,7 +75,7 @@ export default {
           const draft = await generateCampaignDraft(brief);
           const review = scoreCampaignCopy(draft);
           await appendAudit({ actor: sender, action: "campaign_draft_generated", target: "ai_campaign_draft", score: review.score });
-          await sock.sendMessage(jid, { text: "✍️ *AI CAMPAIGN DRAFT*\\n\\n" + draft + "\\n\\n*Quality heuristic:* " + review.score + "/100\\n\\nReview every factual claim and send only to recipients who opted in. This draft is not sent automatically." });
+          await sock.sendMessage(jid, { text: "✍️ *AI CAMPAIGN DRAFT*\n\n" + draft + "\n\n*Quality heuristic:* " + review.score + "/100\n\nReview every factual claim and send only to recipients who opted in. This draft is not sent automatically." });
         } catch (error) {
           await sock.sendMessage(jid, { text: "Campaign draft unavailable: " + String(error.message || error).slice(0, 180) });
         }
