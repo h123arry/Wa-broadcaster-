@@ -169,6 +169,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
   const telegramApi = createTelegramApi({ token });
   const dashboardContext = new AsyncLocalStorage();
+  const dashboardMessageQueue = [];
   const api = (method, payload = {}, options = {}) => {
     const context = dashboardContext.getStore();
     if (context && ["sendMessage", "sendPhoto", "editMessageText"].includes(method)) {
@@ -178,6 +179,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         reply_markup: payload.reply_markup || null,
         kind: method === "sendPhoto" ? "photo" : "text",
       });
+      if (context.messages.length > 100) context.messages.shift();
       return Promise.resolve({ message_id: 1, ok: true });
     }
     if (context && method === "answerCallbackQuery") return Promise.resolve({ ok: true });
@@ -2164,7 +2166,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const dashboardMedia = mediaInput && typeof mediaInput.base64 === "string"
       ? { base64: mediaInput.base64, mediaType: mediaInput.mediaType }
       : undefined;
-    const context = { userId, messages: [] };
+    const context = { userId, messages: dashboardMessageQueue };
     await dashboardContext.run(context, async () => {
       await processText({
         chat: { id: Number(userId), type: "private" },
@@ -2173,7 +2175,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         ...(dashboardMedia ? { dashboardMedia } : {}),
       });
     });
-    return { ok: true, messages: context.messages };
+    return { ok: true, messages: dashboardMessageQueue.splice(0) };
   }
 
   async function runDashboardAction(rawData) {
@@ -2181,7 +2183,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID before using Telegram controls in the web app.");
     const data = String(rawData || "").trim();
     if (!data || data.length > 64) throw new Error("Invalid Telegram control action.");
-    const context = { userId, messages: [] };
+    const context = { userId, messages: dashboardMessageQueue };
     await dashboardContext.run(context, async () => {
       await handleCallback({
         id: "dashboard_" + Date.now(),
@@ -2190,7 +2192,13 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         data,
       });
     });
-    return { ok: true, messages: context.messages };
+    return { ok: true, messages: dashboardMessageQueue.splice(0) };
+  }
+
+  function drainDashboardMessages() {
+    const userId = [...ownerIds].find((id) => /^\d+$/.test(id));
+    if (!userId || !isOwner(userId)) throw new Error("Telegram dashboard access is not configured.");
+    return { ok: true, messages: dashboardMessageQueue.splice(0) };
   }
 
   return {
@@ -2198,6 +2206,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     notifyIncomingMessage,
     runDashboardCommand,
     runDashboardAction,
+    drainDashboardMessages,
     stop: () => {
       if (stopped) return;
       stopped = true;
