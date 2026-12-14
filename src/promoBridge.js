@@ -324,7 +324,7 @@ export function getCampaignSnapshot(sessionId) {
   };
 }
 
-async function startNextQueuedCampaign(sessionId, createOrGetSession, force = false) {
+async async function startNextQueuedCampaign(sessionId, createOrGetSession, force = false) {
   const queue = campaignQueues.get(String(sessionId)) || [];
   if (!queue.length) return null;
   if (isCampaignActive(sessionId)) return { blocked: true, reason: "A campaign is still active." };
