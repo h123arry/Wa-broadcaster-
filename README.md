@@ -108,7 +108,7 @@ The bot now includes the first integrated expansion layer across the seven agree
 The private Telegram controller includes a consent-aware promotion workspace:
 
 - `/audienceadd` imports one contact per line using `phone | name | tag1,tag2 | yes | consent source`. Only import recipients who explicitly opted in to the relevant promotion category.
-- `/audience` shows audience totals and available tags; `/audience <tag>` prepares a segment for review.
+- `/audience` shows audience totals and per-tag eligibility; `/audience <tag>` prepares a segment for review. Use `/audiencesearch <term>` to find a record and `/audienceremove <phone>` to remove it.
 - `/audienceschedule <minutes> <daily|weekly|monthly> <tag>` schedules a recurring text campaign for an eligible segment. Every run rechecks opt-outs and the seven-day per-contact frequency cap.
 - `/templateadd` saves reusable copy; `/templates`, `/templateuse <name>`, and `/templatedelete <name>` manage it. Use `{name}` for contact personalization and `{one|two}` for simple spintax.
 - `/analytics` summarizes campaign history and audience health.
