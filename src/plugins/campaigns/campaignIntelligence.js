@@ -1,8 +1,35 @@
 import { spinText } from "../../../broadcastManager.js";
 import { getCampaignSnapshot } from "../../promoBridge.js";
+import { appendAudit, isConfiguredOwner } from "../../expansionStore.js";
 
 function parseTargets(raw) {
   return [...new Set(String(raw || "").split(/[\s,;]+/).map(v => v.trim()).filter(Boolean))];
+}
+
+
+async function generateCampaignDraft(prompt, style = "clear and helpful") {
+  const endpoint = String(process.env.AI_API_URL || "").trim();
+  const key = String(process.env.AI_API_KEY || "").trim();
+  const model = String(process.env.AI_MODEL || "gpt-4o-mini").trim();
+  if (!endpoint || !key) throw new Error("AI provider is not configured. Set AI_API_URL and AI_API_KEY.");
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      temperature: 0.65,
+      messages: [
+        { role: "system", content: "You are a responsible business campaign copywriter. Write concise, truthful, useful promotional messages for people who explicitly opted in to this category of updates. Never invent discounts, prices, deadlines, guarantees, testimonials, product features, or scarcity. Do not use manipulative pressure. Include a clear opt-out reminder placeholder only when appropriate. Return only the message draft." },
+        { role: "user", content: `Business brief: ${prompt}\nWriting style: ${style}\nMaximum 900 characters.` },
+      ],
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(`AI provider returned HTTP ${response.status}`);
+  const payload = await response.json();
+  const draft = String(payload.choices?.[0]?.message?.content || payload.output_text || "").trim();
+  if (!draft) throw new Error("AI provider returned an empty draft.");
+  return draft.slice(0, 1200);
 }
 
 function scoreCampaignCopy(raw) {
