@@ -80,8 +80,9 @@ export async function handleCampaignStudioRoute(route, payload = {}, { sessionId
         else added++;
       } catch { rejected++; }
     }
+    const previousAudience = state.audience;
     state.audience = [...byJid.values()].slice(-5000);
-    await persist();
+    try { await persist(); } catch (error) { state.audience = previousAudience; throw error; }
     return { ok: true, added, updated, rejected, total: state.audience.length, persistence: isDurableStateConfigured() ? "durable" : "volatile" };
   }
 
@@ -120,9 +121,10 @@ export async function handleCampaignStudioRoute(route, payload = {}, { sessionId
 
   if (route === "/studio/audience/remove") {
     const jid = normalizeJid(payload.jid);
-    const before = state.audience.length;
-    state.audience = state.audience.filter((row) => row.jid !== jid);
-    await persist();
+    const previousAudience = state.audience;
+    const before = previousAudience.length;
+    state.audience = previousAudience.filter((row) => row.jid !== jid);
+    try { await persist(); } catch (error) { state.audience = previousAudience; throw error; }
     return { ok: true, removed: before - state.audience.length, total: state.audience.length };
   }
 
@@ -134,9 +136,10 @@ export async function handleCampaignStudioRoute(route, payload = {}, { sessionId
 
   if (route === "/studio/audience/mark-sent") {
     const jids = [...new Set((Array.isArray(payload.jids) ? payload.jids : []).map(normalizeJid))];
+    const previousAudience = state.audience.map((row) => ({ ...row, tags: [...row.tags] }));
     const now = new Date().toISOString();
     for (const row of state.audience) if (jids.includes(row.jid)) row.lastCampaignAt = now;
-    await persist();
+    try { await persist(); } catch (error) { state.audience = previousAudience; throw error; }
     return { ok: true, updated: jids.length };
   }
 
@@ -145,10 +148,11 @@ export async function handleCampaignStudioRoute(route, payload = {}, { sessionId
     const text = String(payload.text || "").trim();
     if (!/^[a-z0-9_-]{2,32}$/.test(name)) throw new Error("Template name must be 2–32 letters, numbers, _ or -.");
     if (!text || text.length > 4000) throw new Error("Template text must contain 1–4,000 characters.");
-    const existing = state.templates.find((item) => item.name === name);
+    const previousTemplates = state.templates;
+    const existing = previousTemplates.find((item) => item.name === name);
     const template = { id: existing?.id || "tpl_" + name, name, text, updatedAt: new Date().toISOString() };
-    state.templates = [...state.templates.filter((item) => item.name !== name), template].slice(-100);
-    await persist();
+    state.templates = [...previousTemplates.filter((item) => item.name !== name), template].slice(-100);
+    try { await persist(); } catch (error) { state.templates = previousTemplates; throw error; }
     return { ok: true, template, total: state.templates.length };
   }
 
@@ -165,9 +169,10 @@ export async function handleCampaignStudioRoute(route, payload = {}, { sessionId
 
   if (route === "/studio/template/delete") {
     const name = String(payload.name || "").trim().toLowerCase();
-    const before = state.templates.length;
-    state.templates = state.templates.filter((item) => item.name !== name && item.id !== name);
-    await persist();
+    const previousTemplates = state.templates;
+    const before = previousTemplates.length;
+    state.templates = previousTemplates.filter((item) => item.name !== name && item.id !== name);
+    try { await persist(); } catch (error) { state.templates = previousTemplates; throw error; }
     return { ok: true, deleted: before - state.templates.length };
   }
 
