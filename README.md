@@ -103,6 +103,21 @@ The bot now includes the first integrated expansion layer across the seven agree
 - **Media Studio:** `!mediahealth` checks FFmpeg availability and `!mediahelp` lists the existing media tools.
 - **Security & Intelligence:** `!security`, `!ownercheck`, and owner-only `!audit`. Feature toggles and workflow changes are written to a private runtime audit log.
 
+## Campaign Studio
+
+The private Telegram controller includes a consent-aware promotion workspace:
+
+- `/audienceadd` imports one contact per line using `phone | name | tag1,tag2 | yes | consent source`. Only import recipients who explicitly opted in to the relevant promotion category.
+- `/audience` shows audience totals and available tags; `/audience <tag>` prepares a segment for review.
+- `/audienceschedule <minutes> <daily|weekly|monthly> <tag>` schedules a recurring text campaign for an eligible segment. Every run rechecks opt-outs and the seven-day per-contact frequency cap.
+- `/templateadd` saves reusable copy; `/templates`, `/templateuse <name>`, and `/templatedelete <name>` manage it. Use `{name}` for contact personalization and `{one|two}` for simple spintax.
+- `/analytics` summarizes campaign history and audience health.
+- `/gcast` supports a confirmed immediate text, image, or video campaign using an explicit recipient list. Telegram media uploads are limited to 15 MB.
+- `/schedule <minutes> [daily|weekly|monthly]` schedules an explicit-recipient text campaign. Media campaigns are immediate-only because uploaded media is held in process memory rather than durable object storage.
+- `/optout <phone-or-jid>` suppresses a recipient immediately; `/optin <phone-or-jid>` removes that suppression only after the recipient has renewed consent.
+
+Audience and template records use the Cloudflare D1 durable-state adapter when `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, and `CF_API_TOKEN` are configured. Without those values, the studio reports volatile in-memory storage; it does not claim restart-safe persistence. Audience resolution excludes opted-out contacts and contacts messaged within the configured cooldown. The campaign worker rechecks opt-outs immediately before delivery.
+
 ### Optional environment settings
 
 - `BOT_OWNER_JIDS`: comma-separated WhatsApp JIDs allowed to manage feature toggles, workflows, and audit history.
