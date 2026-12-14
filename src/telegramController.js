@@ -1192,14 +1192,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (text === "/schedule" || text.startsWith("/schedule ")) {
       const parts = text.split(/\s+/);
       const minutes = Number(parts[1]);
-      const repeat = String(parts[2] || "").toLowerCase();
-      const repeatEveryDays = repeat === "daily" ? 1 : repeat === "weekly" ? 7 : repeat === "monthly" ? 30 : 0;
-      if (!Number.isFinite(minutes) || minutes < 1 || minutes > 43200) return say(chatId, "Use /schedule <minutes> [daily|weekly|monthly]. Choose 1 minute to 30 days. Example: /schedule 30 weekly");
-      if (repeat && !repeatEveryDays) return say(chatId, "Repeat must be daily, weekly or monthly.");
+      if (!Number.isFinite(minutes) || minutes < 1 || minutes > 43200) return say(chatId, "Use /schedule <minutes>. Choose 1 minute to 30 days. Example: /schedule 30");
+      if (parts[2]) return say(chatId, "Recurring promotion requires a consent-managed audience. Use /audienceschedule <minutes> <daily|weekly|monthly> <tag>.");
       const sid = sessionIdFor(user.id);
       if (!getSession(sid)?.sock?.user) return say(chatId, "Pair WhatsApp first.");
-      pending.set(userKey, { type: "schedule_campaign", sessionId: sid, scheduleInMs: minutes * 60000, repeatEveryDays, expires: Date.now() + 10 * 60_000 });
-      return say(chatId, `Your campaign will be scheduled ${minutes} minute(s) from now${repeat ? " and repeat " + repeat + " after each completed run" : ""}. Now send explicit recipient JIDs separated by commas, then | and your message. Example: 2348012345678@s.whatsapp.net | Hello`);
+      pending.set(userKey, { type: "schedule_campaign", sessionId: sid, scheduleInMs: minutes * 60000, repeatEveryDays: 0, expires: Date.now() + 10 * 60_000 });
+      return say(chatId, `Your one-time campaign will be scheduled ${minutes} minute(s) from now. Send explicit recipient JIDs separated by commas, then | and your message. Example: 2348012345678@s.whatsapp.net | Hello`);
     }
     if (text === "/cscheduled") return runCampaignRoute("/campaign/scheduled", chatId, user.id);
     if (text === "/cretry") return runCampaignRoute("/campaign/retry", chatId, user.id);
@@ -1366,7 +1364,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> [daily|weekly|monthly] - schedule a confirmed or recurring campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
