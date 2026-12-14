@@ -1563,6 +1563,18 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       pending.set(userKey, { type: "campaign_from_audience", sessionId: sessionIdFor(user.id), targets: result.targets, tag, expires: Date.now() + 10 * 60_000 });
       return say(chatId, "AUDIENCE SEGMENT READY\nTag: " + tag + "\nEligible: " + result.total + "\nExcluded by 7-day frequency cap: " + result.excludedByFrequencyCap + "\n\nSend the campaign message now, or use @template:name. Personalization token: {name}. A final recipient and message review is required.");
     }
+    if (text.startsWith("/audiencesearch ")) {
+      const result = await runCampaignRoute("/studio/audience/list", chatId, user.id, { query: text.slice(15).trim() });
+      if (!result?.ok) return;
+      return say(chatId, "AUDIENCE SEARCH · " + result.matched + " match(es)\\n\\n" + (result.contacts.slice(0, 20).map((row) => (row.name || "Unnamed") + " · " + row.jid + " · " + row.tags.join(", ")).join("\\n") || "No matches."));
+    }
+    if (text.startsWith("/audienceremove ")) {
+      const raw = text.slice(16).trim();
+      const jid = /^[1-9][0-9]{7,14}$/.test(raw) ? raw + "@s.whatsapp.net" : raw;
+      const result = await runCampaignRoute("/studio/audience/remove", chatId, user.id, { jid });
+      if (!result?.ok) return;
+      return say(chatId, result.removed ? "Removed from audience: " + jid : "No audience record found for: " + jid);
+    }
     if (text.startsWith("/audienceschedule ")) {
       const parts = text.split(/\s+/);
       const minutes = Number(parts[1]);
