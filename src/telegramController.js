@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -166,7 +167,22 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   const stopController = new AbortController();
   let activePollController = null;
 
-  const api = createTelegramApi({ token });
+  const telegramApi = createTelegramApi({ token });
+  const dashboardContext = new AsyncLocalStorage();
+  const api = (method, payload = {}, options = {}) => {
+    const context = dashboardContext.getStore();
+    if (context && ["sendMessage", "sendPhoto", "editMessageText"].includes(method)) {
+      const text = method === "sendPhoto" ? payload.caption : payload.text;
+      context.messages.push({
+        text: String(text || "").slice(0, 3900),
+        reply_markup: payload.reply_markup || null,
+        kind: method === "sendPhoto" ? "photo" : "text",
+      });
+      return Promise.resolve({ message_id: 1, ok: true });
+    }
+    if (context && method === "answerCallbackQuery") return Promise.resolve({ ok: true });
+    return telegramApi(method, payload, options);
+  };
 
   function sessionIdFor(userId) {
     const owner = String(userId).replace(/[^0-9]/g, "");
@@ -2131,9 +2147,44 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (!stopped) console.error("[TELEGRAM INIT]", error?.message || error);
   });
 
+  async function runDashboardCommand(rawText) {
+    const userId = [...ownerIds][0];
+    if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS before using Telegram controls in the web app.");
+    const text = String(rawText || "").trim();
+    if (!text || text.length > 4000) throw new Error("Enter a Telegram bot command or reply up to 4,000 characters.");
+    const context = { userId, messages: [] };
+    await dashboardContext.run(context, async () => {
+      await processText({
+        chat: { id: Number(userId), type: "private" },
+        from: { id: Number(userId), is_bot: false, first_name: "VOID SPAM owner" },
+        text,
+      });
+    });
+    return { ok: true, messages: context.messages };
+  }
+
+  async function runDashboardAction(rawData) {
+    const userId = [...ownerIds][0];
+    if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS before using Telegram controls in the web app.");
+    const data = String(rawData || "").trim();
+    if (!data || data.length > 64) throw new Error("Invalid Telegram control action.");
+    const context = { userId, messages: [] };
+    await dashboardContext.run(context, async () => {
+      await handleCallback({
+        id: "dashboard_" + Date.now(),
+        from: { id: Number(userId), is_bot: false },
+        message: { message_id: 1, chat: { id: Number(userId), type: "private" } },
+        data,
+      });
+    });
+    return { ok: true, messages: context.messages };
+  }
+
   return {
     notifyConnection,
     notifyIncomingMessage,
+    runDashboardCommand,
+    runDashboardAction,
     stop: () => {
       if (stopped) return;
       stopped = true;
