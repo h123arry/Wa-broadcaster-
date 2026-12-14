@@ -18,7 +18,9 @@ export default {
           const state = await readExpansionState();
           const rows = (state.workflows || []).filter(w => w.owner === sender);
           return sock.sendMessage(jid, { text: rows.length
-            ? "⚙️ *YOUR WORKFLOWS*\n" + rows.map((w,i) => `${i+1}. ${w.id} · “${w.keyword}” → ${w.reply}`).join("\n")
+            ? "⚙️ *YOUR WORKFLOWS*
+" + rows.map((w,i) => `${i+1}. ${w.id} · “${w.keyword}” → ${w.reply}`).join("
+")
             : "No workflows yet. Create one with !workflow add keyword | reply text" });
         }
         try { requireOwner(sender); } catch (error) { return sock.sendMessage(jid, { text: `⛔ ${error.message}` }); }
@@ -39,7 +41,20 @@ export default {
           await appendAudit({ actor: sender, action: "workflow_created", target: row.id });
           return sock.sendMessage(jid, { text: `✅ Workflow ${row.id} created. It replies when a message contains “${trigger}”.` });
         }
-        if (action === "pause" || action === "resume") {\n          const id = clean(rest[0], 80);\n          const changed = await updateExpansionState((state) => {\n            const row = (state.workflows || []).find((w) => w.id === id && w.owner === sender && (w.sessionId || "default") === ctxSessionId);\n            if (!row) return false;\n            row.enabled = action === "resume";\n            row.updatedAt = new Date().toISOString();\n            return true;\n          });\n          if (!changed) return sock.sendMessage(jid, { text: "Workflow not found in this session." });\n          await appendAudit({ actor: sender, action: "workflow_" + action, target: id });\n          return sock.sendMessage(jid, { text: `Workflow ${id} ${action}d.` });\n        }\n        if (action === "delete") {
+        if (action === "pause" || action === "resume") {
+          const id = clean(rest[0], 80);
+          const changed = await updateExpansionState((state) => {
+            const row = (state.workflows || []).find((w) => w.id === id && w.owner === sender && (w.sessionId || "default") === ctxSessionId);
+            if (!row) return false;
+            row.enabled = action === "resume";
+            row.updatedAt = new Date().toISOString();
+            return true;
+          });
+          if (!changed) return sock.sendMessage(jid, { text: "Workflow not found in this session." });
+          await appendAudit({ actor: sender, action: "workflow_" + action, target: id });
+          return sock.sendMessage(jid, { text: `Workflow ${id} ${action}d.` });
+        }
+        if (action === "delete") {
           const id = clean(rest[0], 80);
           const removed = await updateExpansionState((state) => {
             state.workflows ||= [];
@@ -59,8 +74,8 @@ export default {
     {
       id: "workflow-keyword-trigger",
       label: "Saved automation workflows",
-      test: async ({ fromMe, text, sessionId }) => {
-        if (fromMe || !text) return false;
+      test: async ({ fromMe, isGroup, text, sessionId }) => {
+        if (fromMe || isGroup || !text) return false;
         const state = await readExpansionState();
         return (state.workflows || []).filter(w => w.enabled && (w.sessionId || "default") === (sessionId || "default") && text.toLowerCase().includes(w.keyword)).slice(0, 1);
       },
