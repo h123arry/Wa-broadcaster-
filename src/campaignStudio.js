@@ -35,7 +35,7 @@ export async function restoreCampaignStudio() {
 function normalizeJid(value) {
   const raw = String(value || "").trim();
   const jid = /^[1-9][0-9]{7,14}$/.test(raw) ? raw + "@s.whatsapp.net" : raw;
-  if (!/^[0-9-]{5,40}@(s\\.whatsapp\\.net|g\\.us)$/.test(jid)) {
+  if (!/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(jid)) {
     throw new Error("Recipient must be an explicit WhatsApp phone JID or group JID.");
   }
   return jid;
