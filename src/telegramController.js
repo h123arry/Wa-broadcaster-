@@ -1507,6 +1507,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (text === "/join") return handleJoin(chatId, user.id);
     if (text === "/campaign") return handleCampaign(chatId, user.id);
     if (text === "/cstatus") return runCampaignRoute("/campaign/status", chatId, user.id);
+    if (text === "/cqueue") {
+      const result = await runCampaignRoute("/campaign/queue", chatId, user.id);
+      if (!result?.ok) return;
+      return say(chatId, "CAMPAIGN DELIVERY QUEUE · " + result.queue.length + "\\nStorage: " + result.persistence + "\\n\\n" + (result.queue.map((job, index) => (index + 1) + ". " + job.id + " · " + job.total + " recipients · " + (job.audienceTag || "explicit list") + " · " + job.status).join("\\n") || "No waiting campaigns.") + "\\n\\nUse /cstartqueue to start the next job after reviewing any delivery warning.");
+    }
+    if (text === "/cstartqueue") return runCampaignRoute("/campaign/queue/start", chatId, user.id);
     if (text === "/cpause") return runCampaignRoute("/campaign/pause", chatId, user.id);
     if (text === "/cresume") return runCampaignRoute("/campaign/resume", chatId, user.id);
     if (text === "/cstop") return runCampaignRoute("/campaign/stop", chatId, user.id);
@@ -1870,7 +1876,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       pending.delete(String(userId));
       const entry = getSession(task.sessionId);
       if (!entry?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
-      return runCampaignRoute("/campaign/start", chatId, userId, {
+      return runCampaignRoute("/campaign/enqueue", chatId, userId, {
         targets: task.targets,
         text: task.text,
         audienceTag: task.audienceTag || undefined,
