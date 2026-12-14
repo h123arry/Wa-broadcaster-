@@ -215,6 +215,15 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function getTelegramMedia(message) {
+    if (message?.dashboardMedia && typeof message.dashboardMedia.base64 === "string") {
+      const mediaType = String(message.dashboardMedia.mediaType || "");
+      if (!["image", "video"].includes(mediaType)) throw new Error("Dashboard attachments must be an image or video.");
+      const encoded = message.dashboardMedia.base64;
+      if (encoded.length > 21 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error("Attachment must be a valid image or video up to 15 MB.");
+      const bytes = Buffer.from(encoded, "base64");
+      if (!bytes.length || bytes.length > 15 * 1024 * 1024) throw new Error("Attachment must be a valid image or video up to 15 MB.");
+      return { mediaBase64: bytes.toString("base64"), mediaType };
+    }
     let fileId = "";
     let mediaType = "";
     if (Array.isArray(message.photo) && message.photo.length) {
@@ -2147,17 +2156,21 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (!stopped) console.error("[TELEGRAM INIT]", error?.message || error);
   });
 
-  async function runDashboardCommand(rawText) {
+  async function runDashboardCommand(rawText, mediaInput = null) {
     const userId = [...ownerIds].find((id) => /^\d+$/.test(id));
     if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID before using Telegram controls in the web app.");
     const text = String(rawText || "").trim();
     if (!text || text.length > 4000) throw new Error("Enter a Telegram bot command or reply up to 4,000 characters.");
+    const dashboardMedia = mediaInput && typeof mediaInput.base64 === "string"
+      ? { base64: mediaInput.base64, mediaType: mediaInput.mediaType }
+      : undefined;
     const context = { userId, messages: [] };
     await dashboardContext.run(context, async () => {
       await processText({
         chat: { id: Number(userId), type: "private" },
         from: { id: Number(userId), is_bot: false, first_name: "VOID SPAM owner" },
         text,
+        ...(dashboardMedia ? { dashboardMedia } : {}),
       });
     });
     return { ok: true, messages: context.messages };
