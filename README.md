@@ -21,6 +21,7 @@ The private dashboard at `/` is an installable Progressive Web App (PWA). It kee
 - A live inbox for messages observed while the selected WhatsApp session is running, with direct replies and new private conversations.
 - A searchable command library sourced from the real installed plugin engine. Running a command sends its reply to the selected WhatsApp account's own chat.
 - A Telegram bot status panel that checks the configured bot and fetches its live Bot API command menu.
+- An owner-only Telegram command console that executes the existing bot controller's commands and renders its replies and inline confirmation buttons in the web workspace.
 - An offline-cached app shell and browser install support. API operations still require a live connection.
 
 The inbox currently keeps a bounded set of recent message previews in process memory. It is not a historical WhatsApp backup and is cleared when the Render process restarts. Full historical sync is intentionally not enabled.
