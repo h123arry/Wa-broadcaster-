@@ -421,7 +421,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const scheduled = {
       scheduleId, sessionId, status: "scheduled", total: targets.length, text: template, targets,
       scheduledFor: new Date(Date.now() + delayMs).toISOString(), createdAt: new Date().toISOString(),
-      payload: { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs },
+      payload: { targets, text: template, minDelayMs: payload.minDelayMs, maxDelayMs: payload.maxDelayMs, audienceTag: payload.audienceTag || null, cooldownDays: Number(payload.cooldownDays) || 7 },
       repeatEveryDays, runCount: 0, lastRunAt: null, timer: null,
     };
     scheduledCampaigns.set(scheduleId, scheduled);
