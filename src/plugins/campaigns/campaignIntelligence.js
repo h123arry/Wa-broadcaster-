@@ -61,6 +61,27 @@ export default {
   category: "campaigns",
   description: "Campaign previews, recipient validation and responsible-send guardrails",
   commands: [
+
+    {
+      name: "campaigndraft",
+      aliases: ["aicampaign", "draftcampaign"],
+      desc: "Generate a truthful opt-in campaign draft with AI",
+      run: async ({ sock, jid, sender }, args) => {
+        const brief = String(args || "").trim();
+        if (!brief || brief.length < 12) return sock.sendMessage(jid, { text: "Describe the product or update, opted-in audience, and verified offer details. Usage: !campaigndraft New weekend menu for customers who opted into restaurant updates." });
+        if (brief.length > 1200) return sock.sendMessage(jid, { text: "Keep the campaign brief under 1,200 characters." });
+        if (!isConfiguredOwner(sender)) return sock.sendMessage(jid, { text: "⛔ Only the configured bot owner can generate campaign drafts." });
+        try {
+          const draft = await generateCampaignDraft(brief);
+          const review = scoreCampaignCopy(draft);
+          await appendAudit({ actor: sender, action: "campaign_draft_generated", target: "ai_campaign_draft", score: review.score });
+          await sock.sendMessage(jid, { text: "✍️ *AI CAMPAIGN DRAFT*\\n\\n" + draft + "\\n\\n*Quality heuristic:* " + review.score + "/100\\n\\nReview every factual claim and send only to recipients who opted in. This draft is not sent automatically." });
+        } catch (error) {
+          await sock.sendMessage(jid, { text: "Campaign draft unavailable: " + String(error.message || error).slice(0, 180) });
+        }
+      },
+    },
+
     {
       name: "campaignpreview",
       aliases: ["blastpreview"],
