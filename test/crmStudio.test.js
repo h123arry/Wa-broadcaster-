@@ -20,6 +20,7 @@ const ctx = {
 };
 const leadCommand = plugin.commands.find((item) => item.name === "lead");
 const listCommand = plugin.commands.find((item) => item.name === "leads");
+const reportCommand = plugin.commands.find((item) => item.name === "crmreport");
 const store = await import("../src/expansionStore.js");
 
 test("CRM lead lifecycle persists stages and bounded notes", async () => {
@@ -39,6 +40,9 @@ test("CRM lead lifecycle persists stages and bounded notes", async () => {
   await listCommand.run(ctx);
   assert.match(messages.at(-1)[1].text, /Avery Shop/);
   assert.match(messages.at(-1)[1].text, /qualified/);
+  await reportCommand.run(ctx);
+  assert.match(messages.at(-1)[1].text, /Win rate of closed leads/);
+  assert.match(messages.at(-1)[1].text, /website form/);
 });
 
 test("CRM data is isolated by owner and WhatsApp session", async () => {
