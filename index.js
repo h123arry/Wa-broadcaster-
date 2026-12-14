@@ -673,6 +673,20 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, prefix: engine.config.prefix || "!", commands, plugins }));
       }
 
+      if (pathname === "/telegram-command") {
+        if (!telegramController?.runDashboardCommand) throw new Error("Telegram bot controller is not enabled. Configure TELEGRAM_BOT_TOKEN on Render.");
+        const result = await telegramController.runDashboardCommand(payload.text);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify(result));
+      }
+
+      if (pathname === "/telegram-action") {
+        if (!telegramController?.runDashboardAction) throw new Error("Telegram bot controller is not enabled. Configure TELEGRAM_BOT_TOKEN on Render.");
+        const result = await telegramController.runDashboardAction(payload.data);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify(result));
+      }
+
       if (pathname === "/telegram-info") {
         const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
         const ownerConfigured = String(process.env.TELEGRAM_OWNER_IDS || "").split(",").some((id) => id.trim());
