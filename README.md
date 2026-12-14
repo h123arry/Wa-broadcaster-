@@ -115,7 +115,7 @@ The private Telegram controller includes a consent-aware promotion workspace:
 - `/cqueue` lists waiting jobs; `/cstartqueue` manually starts the next job after a delivery warning. Confirmed campaigns automatically start the next queued text job after a clean completion. The queue holds up to 20 waiting jobs per WhatsApp session.
 - `/gcast` supports a confirmed immediate text, image, or video campaign using an explicit recipient list. Telegram media uploads are limited to 15 MB.
 - `/schedule <minutes>` schedules a one-time explicit-recipient text campaign. Recurring sends require a consent-managed segment through `/audienceschedule <minutes> <daily|weekly|monthly> <tag>`. Media campaigns are immediate-only because uploaded media is held in process memory rather than durable object storage.
-- `/optout <phone-or-jid>` suppresses a recipient immediately; `/optin <phone-or-jid>` removes that suppression only after the recipient has renewed consent.
+- `/optout <phone-or-jid>` suppresses a recipient immediately; `/optin <phone-or-jid> | <renewed consent source>` removes that suppression only after a renewed-consent source is recorded.
 
 Audience and template records use the Cloudflare D1 durable-state adapter when `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, and `CF_API_TOKEN` are configured. Without those values, the studio reports volatile in-memory storage; it does not claim restart-safe persistence. Audience resolution excludes opted-out contacts and contacts messaged within the configured cooldown. The campaign worker rechecks opt-outs immediately before delivery.
 
