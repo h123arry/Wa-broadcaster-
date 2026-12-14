@@ -1,4 +1,4 @@
-import { readExpansionState, updateExpansionState, isConfiguredOwner } from "../../expansionStore.js";
+import { appendAudit, readExpansionState, updateExpansionState, isConfiguredOwner } from "../../expansionStore.js";
 
 const lastAiRequest = new Map();
 const MAX_TEXT = 3500;
@@ -28,6 +28,34 @@ export default {
   category: "utility",
   description: "Optional AI-powered contextual replies and message assistance",
   commands: [
+
+    {
+      name: "aioptin",
+      desc: "Explicitly allow AI auto-replies in this private chat: !aioptin",
+      run: async ({ sock, jid, sender, sessionId }) => {
+        if (!sender || jid.endsWith("@g.us")) return sock.sendMessage(jid, { text: "AI auto-reply consent can only be set in a private chat." });
+        const key = (sessionId || "default") + ":" + sender;
+        await updateExpansionState((state) => {
+          state.aiAutoReplyConsent ||= {};
+          state.aiAutoReplyConsent[key] = { consent: true, at: new Date().toISOString() };
+        });
+        await appendAudit({ actor: sender, action: "ai_autoreply_opt_in", target: sessionId || "default" });
+        return sock.sendMessage(jid, { text: "You opted in to AI-assisted replies in this chat. Incoming messages may be processed by the bot's configured AI provider. Do not send passwords, payment details or other sensitive information. Send !aioptout at any time to withdraw consent." });
+      },
+    },
+    {
+      name: "aioptout",
+      desc: "Withdraw consent for AI auto-replies in this private chat: !aioptout",
+      run: async ({ sock, jid, sender, sessionId }) => {
+        const key = (sessionId || "default") + ":" + sender;
+        await updateExpansionState((state) => {
+          if (state.aiAutoReplyConsent) delete state.aiAutoReplyConsent[key];
+        });
+        await appendAudit({ actor: sender, action: "ai_autoreply_opt_out", target: sessionId || "default" });
+        return sock.sendMessage(jid, { text: "AI auto-replies are disabled for this chat. You can still message normally." });
+      },
+    },
+
     {
       name: "ask",
       aliases: ["ai", "assistant"],
@@ -88,12 +116,17 @@ export default {
     {
       id: "private-ai-autopilot",
       label: "Opt-in private AI auto-replies",
-      test: async ({ fromMe, isGroup, text, sessionId }) => {
+      test: async ({ fromMe, isGroup, text, sender, sessionId }) => {
         if (fromMe || isGroup || !text || !process.env.AI_API_URL || !process.env.AI_API_KEY) return false;
+        if (!sender) return false;
         const state = await readExpansionState();
-        return Boolean(state.aiAutoReply?.[sessionId || "default"]);
+        const consentKey = (sessionId || "default") + ":" + sender;
+        return Boolean(state.aiAutoReply?.[sessionId || "default"] && state.aiAutoReplyConsent?.[consentKey]?.consent === true);
       },
       run: async (ctx) => {
+        const consentKey = `${ctx.sessionId || "default"}:${ctx.sender}`;
+        const consentState = await readExpansionState();
+        if (!consentState.aiAutoReplyConsent?.[consentKey]?.consent) return;
         const key = `auto:${ctx.sessionId || "default"}:${ctx.sender}`;
         const state = await readExpansionState();
         const history = (state.aiHistory?.[key] || []).slice(-6);
