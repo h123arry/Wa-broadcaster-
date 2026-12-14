@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -166,7 +167,24 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   const stopController = new AbortController();
   let activePollController = null;
 
-  const api = createTelegramApi({ token });
+  const telegramApi = createTelegramApi({ token });
+  const dashboardContext = new AsyncLocalStorage();
+  const dashboardMessageQueue = [];
+  const api = (method, payload = {}, options = {}) => {
+    const context = dashboardContext.getStore();
+    if (context && ["sendMessage", "sendPhoto", "editMessageText"].includes(method)) {
+      const text = method === "sendPhoto" ? payload.caption : payload.text;
+      context.messages.push({
+        text: String(text || "").slice(0, 3900),
+        reply_markup: payload.reply_markup || null,
+        kind: method === "sendPhoto" ? "photo" : "text",
+      });
+      if (context.messages.length > 100) context.messages.shift();
+      return Promise.resolve({ message_id: 1, ok: true });
+    }
+    if (context && method === "answerCallbackQuery") return Promise.resolve({ ok: true });
+    return telegramApi(method, payload, options);
+  };
 
   function sessionIdFor(userId) {
     const owner = String(userId).replace(/[^0-9]/g, "");
@@ -199,6 +217,15 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function getTelegramMedia(message) {
+    if (message?.dashboardMedia && typeof message.dashboardMedia.base64 === "string") {
+      const mediaType = String(message.dashboardMedia.mediaType || "");
+      if (!["image", "video"].includes(mediaType)) throw new Error("Dashboard attachments must be an image or video.");
+      const encoded = message.dashboardMedia.base64;
+      if (encoded.length > 21 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new Error("Attachment must be a valid image or video up to 15 MB.");
+      const bytes = Buffer.from(encoded, "base64");
+      if (!bytes.length || bytes.length > 15 * 1024 * 1024) throw new Error("Attachment must be a valid image or video up to 15 MB.");
+      return { mediaBase64: bytes.toString("base64"), mediaType };
+    }
     let fileId = "";
     let mediaType = "";
     if (Array.isArray(message.photo) && message.photo.length) {
@@ -2131,9 +2158,55 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (!stopped) console.error("[TELEGRAM INIT]", error?.message || error);
   });
 
+  async function runDashboardCommand(rawText, mediaInput = null) {
+    const userId = [...ownerIds].find((id) => /^\d+$/.test(id));
+    if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID before using Telegram controls in the web app.");
+    const text = String(rawText || "").trim();
+    if (!text || text.length > 4000) throw new Error("Enter a Telegram bot command or reply up to 4,000 characters.");
+    const dashboardMedia = mediaInput && typeof mediaInput.base64 === "string"
+      ? { base64: mediaInput.base64, mediaType: mediaInput.mediaType }
+      : undefined;
+    const context = { userId, messages: dashboardMessageQueue };
+    await dashboardContext.run(context, async () => {
+      await processText({
+        chat: { id: Number(userId), type: "private" },
+        from: { id: Number(userId), is_bot: false, first_name: "VOID SPAM owner" },
+        text,
+        ...(dashboardMedia ? { dashboardMedia } : {}),
+      });
+    });
+    return { ok: true, messages: dashboardMessageQueue.splice(0) };
+  }
+
+  async function runDashboardAction(rawData) {
+    const userId = [...ownerIds].find((id) => /^\d+$/.test(id));
+    if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID before using Telegram controls in the web app.");
+    const data = String(rawData || "").trim();
+    if (!data || data.length > 64) throw new Error("Invalid Telegram control action.");
+    const context = { userId, messages: dashboardMessageQueue };
+    await dashboardContext.run(context, async () => {
+      await handleCallback({
+        id: "dashboard_" + Date.now(),
+        from: { id: Number(userId), is_bot: false },
+        message: { message_id: 1, chat: { id: Number(userId), type: "private" } },
+        data,
+      });
+    });
+    return { ok: true, messages: dashboardMessageQueue.splice(0) };
+  }
+
+  function drainDashboardMessages() {
+    const userId = [...ownerIds].find((id) => /^\d+$/.test(id));
+    if (!userId || !isOwner(userId)) throw new Error("Telegram dashboard access is not configured.");
+    return { ok: true, messages: dashboardMessageQueue.splice(0) };
+  }
+
   return {
     notifyConnection,
     notifyIncomingMessage,
+    runDashboardCommand,
+    runDashboardAction,
+    drainDashboardMessages,
     stop: () => {
       if (stopped) return;
       stopped = true;

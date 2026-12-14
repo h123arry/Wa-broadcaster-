@@ -26,6 +26,7 @@ await engine.loadPlugins();
 
 let telegramController = null;
 const sessions = new Map();
+const browserSessions = new Set(["default"]);
 registerWhatsAppSessions(sessions);
 const dashboardSessions = new Map();
 // Recent WhatsApp messages power the live dashboard inbox. This is intentionally
@@ -42,6 +43,19 @@ function sanitizeSessionId(raw) {
 
 function getSession(sessionId = defaultSessionId) {
   return sessions.get(sanitizeSessionId(sessionId)) || null;
+}
+
+async function getOrRestoreSession(rawSessionId = defaultSessionId) {
+  const sessionId = sanitizeSessionId(rawSessionId);
+  const existing = getSession(sessionId);
+  if (existing) return existing;
+  try {
+    await fs.access(path.join(SESSIONS_ROOT, sessionId, "creds.json"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+  return createOrGetSession(sessionId, { autoPromptCli: false });
 }
 
 async function waitForPairingReady(entry, timeoutMs = 45000) {
@@ -374,6 +388,7 @@ async function logoutWhatsAppSession(rawSessionId) {
 
 async function requestPairingForSession(rawSessionId, rawPhone) {
   const sessionId = sanitizeSessionId(rawSessionId || defaultSessionId);
+  if (!/^tg_/i.test(sessionId)) browserSessions.add(sessionId);
   const phone = String(rawPhone || "").replace(/\D/g, "");
   if (!phone || phone.length < 8) {
     throw new Error("Invalid phone number. Include country code and digits only (no +).");
@@ -438,10 +453,14 @@ async function restoreSavedTelegramSessions() {
   }
 
   for (const item of entries) {
-    if (!item.isDirectory() || !/^tg_\d+(?:_[a-zA-Z0-9_-]{2,20})?$/.test(item.name)) continue;
+    if (!item.isDirectory()) continue;
+    const isTelegramSession = /^tg_\d+(?:_[a-zA-Z0-9_-]{2,20})?$/.test(item.name);
+    const isBrowserSession = /^[a-zA-Z0-9_-]{2,24}$/.test(item.name) && !/^tg_/i.test(item.name);
+    if (!isTelegramSession && !isBrowserSession) continue;
     const authDir = path.join(SESSIONS_ROOT, item.name);
     try {
       await fs.access(path.join(authDir, "creds.json"));
+      if (isBrowserSession) browserSessions.add(item.name);
       console.log(`[SESSIONS] Restoring saved WhatsApp session ${item.name}`);
       await createOrGetSession(item.name, { autoPromptCli: false });
     } catch (error) {
@@ -468,6 +487,28 @@ const httpServer = http.createServer((req, res) => {
       });
     return;
   }
+  if (req.method === "GET" && ["/manifest.webmanifest", "/sw.js", "/app-icon.png"].includes(pathname)) {
+    const assets = {
+      "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json; charset=utf-8", cache: "public, max-age=3600" },
+      "/sw.js": { file: "sw.js", type: "application/javascript; charset=utf-8", cache: "no-cache" },
+      "/app-icon.png": { file: "file_00000000cc708243b65965c500829d5e.png", type: "image/png", cache: "public, max-age=86400" },
+    };
+    const asset = assets[pathname];
+    fs.readFile(path.join(process.cwd(), "public", asset.file))
+      .then((bytes) => {
+        res.writeHead(200, {
+          "Content-Type": asset.type,
+          "Cache-Control": asset.cache,
+          ...(pathname === "/sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
+        });
+        res.end(bytes);
+      })
+      .catch(() => {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("App asset not found.");
+      });
+    return;
+  }
   if (req.method !== "POST") {
     res.writeHead(405, { "Content-Type": "application/json", Allow: "GET, POST" });
     return res.end(JSON.stringify({ ok: false, error: "Method not allowed. Open the dashboard at /" }));
@@ -485,10 +526,11 @@ const httpServer = http.createServer((req, res) => {
   }
   let body = "";
   let bodyTooLarge = false;
+  const maxBodyBytes = pathname === "/telegram-command" ? 22 * 1024 * 1024 : 1024 * 1024;
   req.on("data", (chunk) => {
     if (bodyTooLarge) return;
     body += chunk;
-    if (Buffer.byteLength(body) > 1024 * 1024) {
+    if (Buffer.byteLength(body) > maxBodyBytes) {
       bodyTooLarge = true;
       res.writeHead(413, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, error: "Request body exceeds 1 MB limit" }));
@@ -523,11 +565,32 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true }));
       }
 
+      if (pathname === "/dashboard/logout") {
+        dashboardSessions.delete(cookieToken);
+        res.writeHead(200, {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+          "Set-Cookie": "wb_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
+        });
+        return res.end(JSON.stringify({ ok: true }));
+      }
+
       const sessionId = sanitizeSessionId(payload.sessionId || defaultSessionId);
+
+      if (pathname === "/session/create") {
+        const requested = String(payload.newSessionId || "").trim();
+        if (!/^[a-zA-Z0-9_-]{2,24}$/.test(requested) || /^tg_/i.test(requested)) throw new Error("Choose a 2–24 character session name. The tg_ prefix is reserved for Telegram-owned sessions.");
+        if (browserSessions.has(requested) || sessions.has(requested)) throw new Error("That session already exists. Select it from the session switcher.");
+        browserSessions.add(requested);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, session: { id: requested, status: "not_paired", connected: false } }));
+      }
 
       if (pathname === "/sessions") {
         const list = [];
         for (const [id, s] of sessions.entries()) {
+          if (/^tg_/i.test(id)) continue;
+          browserSessions.add(id);
           list.push({
             id,
             status: s.status,
@@ -536,6 +599,10 @@ const httpServer = http.createServer((req, res) => {
             lastPairPhone: s.lastPairPhone || null,
             lastDisconnectCode: s.lastDisconnectCode,
           });
+        }
+        for (const id of browserSessions) {
+          if (sessions.has(id)) continue;
+          list.push({ id, status: "not_paired", connected: false, userId: null, lastPairPhone: null, lastDisconnectCode: null });
         }
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: true, defaultSessionId, sessions: list }));
@@ -548,13 +615,18 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/logout") {
+        if (/^tg_/i.test(sessionId)) throw new Error("Telegram-owned WhatsApp sessions cannot be disconnected from the browser workspace.");
         const result = await logoutWhatsAppSession(sessionId);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify(result));
       }
 
       if (pathname === "/status") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, sessionId, status: "not_paired", connected: false, user: null, groupCount: 0, commands: engine.commands?.size || 0, lastDisconnectCode: null }));
+        }
         const sock = entry.sock;
         const groups = sock?.user ? await sock.groupFetchAllParticipating().catch(() => ({})) : {};
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -588,8 +660,8 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/groups") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        const sock = entry.sock;
+        const entry = await getOrRestoreSession(sessionId);
+        const sock = entry?.sock;
         const groups = sock?.user ? await sock.groupFetchAllParticipating().catch(() => ({})) : {};
         const list = Object.values(groups || {}).map((g) => ({
           id: g.id,
@@ -600,9 +672,93 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, groups: list }));
       }
 
+      if (pathname === "/group-detail") {
+        const groupJid = String(payload.jid || "").trim();
+        if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
+        if (!Object.prototype.hasOwnProperty.call(groups || {}, groupJid)) throw new Error("This group is not part of the selected WhatsApp account.");
+        const metadata = await entry.sock.groupMetadata(groupJid);
+        const allParticipants = metadata.participants || [];
+        const participants = allParticipants.slice(0, 500).map((participant) => ({
+          id: String(participant.id || ""),
+          admin: participant.admin || null,
+          isAdmin: Boolean(participant.admin),
+        }));
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({
+          ok: true, sessionId, group: {
+            id: metadata.id, subject: metadata.subject || groups[groupJid]?.subject || "WhatsApp group",
+            description: metadata.desc || "", owner: metadata.owner || null,
+            creation: metadata.creation || null, size: allParticipants.length,
+            announce: Boolean(metadata.announce), restrict: Boolean(metadata.restrict),
+            participants, participantsTruncated: allParticipants.length > participants.length,
+          }
+        }));
+      }
+
+      if (pathname === "/command-library") {
+        const commands = engine.uniqueCommands().map((command) => ({
+          name: command.name, aliases: command.aliases || [], category: command.category,
+          pluginId: command.pluginId, description: String(command.desc || "").slice(0, 240),
+          usage: String(command.usage || "").slice(0, 180),
+        })).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+        const plugins = (engine.modules || []).map((plugin) => ({
+          id: plugin.pluginId, category: plugin.category, commands: plugin.commandCount,
+          detectors: plugin.detectorCount, disabled: Boolean(plugin.disabled),
+        }));
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, prefix: engine.config.prefix || "!", commands, plugins }));
+      }
+
+      if (pathname === "/telegram-command") {
+        if (!telegramController?.runDashboardCommand) throw new Error("Telegram bot controller is not enabled. Configure TELEGRAM_BOT_TOKEN on Render.");
+        const result = await telegramController.runDashboardCommand(payload.text, payload.media || null);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify(result));
+      }
+
+      if (pathname === "/telegram-action") {
+        if (!telegramController?.runDashboardAction) throw new Error("Telegram bot controller is not enabled. Configure TELEGRAM_BOT_TOKEN on Render.");
+        const result = await telegramController.runDashboardAction(payload.data);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify(result));
+      }
+
+      if (pathname === "/telegram-messages") {
+        if (!telegramController?.drainDashboardMessages) throw new Error("Telegram bot controller is not enabled.");
+        const result = telegramController.drainDashboardMessages();
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify(result));
+      }
+
+      if (pathname === "/telegram-info") {
+        const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
+        const ownerConfigured = String(process.env.TELEGRAM_OWNER_IDS || "").split(",").some((id) => id.trim());
+        if (!token) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, enabled: false, ownerConfigured, bot: null, commands: [] }));
+        }
+        const telegramCall = async (method) => {
+          const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, { signal: AbortSignal.timeout(10000) });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.ok) throw new Error(data.description || `Telegram ${method} request failed`);
+          return data.result;
+        };
+        try {
+          const [bot, commands] = await Promise.all([telegramCall("getMe"), telegramCall("getMyCommands")]);
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, enabled: true, ownerConfigured, bot: { id: bot.id, username: bot.username, firstName: bot.first_name }, commands }));
+        } catch (error) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, enabled: true, ownerConfigured, bot: null, commands: [], error: String(error?.message || error).slice(0, 180) }));
+        }
+      }
+
       if (pathname === "/send") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const jid = String(payload.jid || "").trim();
         const messageText = String(payload.text || "");
         const delayMs = Number(payload.delayMs ?? 1500);
@@ -616,8 +772,8 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/broadcast") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((jid) => String(jid).trim()))];
         const text = String(payload.text || "");
         const delayMs = Number(payload.delayMs ?? 4000);
@@ -654,8 +810,8 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/join-links") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const links = [...new Set((Array.isArray(payload.links) ? payload.links : []).map((value) => String(value).trim()).filter(Boolean))];
         if (!links.length || links.length > 200) throw new Error("Submit 1–200 unique invited WhatsApp group links.");
         const results = [];
@@ -675,19 +831,21 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/run-cmd") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
-        const jid = String(payload.jid || "");
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const rawCmd = String(payload.command || "").trim();
-        if (!jid || !rawCmd) throw new Error("Missing jid or command");
+        if (!rawCmd || rawCmd.length > 500) throw new Error("Enter a WhatsApp command up to 500 characters.");
         const prefix = engine.config.prefix || "!";
         const clean = rawCmd.startsWith(prefix) ? rawCmd.slice(prefix.length).trim() : rawCmd;
         const [cmdName, ...rest] = clean.split(/\s+/);
         const args = rest.join(" ");
-        const fakeMsg = { key: { remoteJid: jid, fromMe: false, id: `tg_${Date.now()}` }, message: { conversation: `${prefix}${clean}` } };
-        const handled = await engine.handleCommand(cmdName?.toLowerCase(), args, { sock: entry.sock, jid, msg: fakeMsg });
-        res.writeHead(200, { "Content-Type": "application/json" });
-        return res.end(JSON.stringify({ ok: true, sessionId, handled: Boolean(handled) }));
+        const jid = String(entry.sock.user.id || "").replace(/:\d+@/, "@");
+        if (!/^\d{5,20}@s\.whatsapp\.net$/.test(jid)) throw new Error("Could not resolve the selected WhatsApp account's private chat JID.");
+        const fakeMsg = { key: { remoteJid: jid, fromMe: false, id: `dashboard_${Date.now()}` }, message: { conversation: `${prefix}${clean}` } };
+        const ctx = { sock: entry.sock, jid, msg: fakeMsg, text: `${prefix}${clean}`, sender: jid, isGroup: false, mentions: [], quotedSender: null, quotedText: "", fromMe: false, sessionId, engine, sessions, session: entry };
+        const handled = await engine.handleCommand(cmdName?.toLowerCase(), args, ctx);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, handled: Boolean(handled), command: cmdName, output: "Command replies are delivered to this WhatsApp account's own chat and appear in the Inbox when captured." }));
       }
 
       const directPairRes = await handleDirectPairRoute(pathname, payload, { sessionId, createOrGetSession, requestPairingForSession });
