@@ -239,6 +239,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
         [{ text: "📈 Join job monitor", callback_data: "joinstatus" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
+        [{ text: "🎯 Audience Studio", callback_data: "audience" }, { text: "🧩 Templates", callback_data: "templates" }],
+        [{ text: "📊 Campaign Analytics", callback_data: "analytics" }, { text: "🗓 Schedules", callback_data: "scheduled" }],
         [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
         [{ text: "📥 Inbox ON", callback_data: "inbox_on" }, { text: "📴 Inbox OFF", callback_data: "inbox_off" }],
         [{ text: "🔗 Link vault", callback_data: "vault" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
@@ -1665,6 +1667,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return renderAppScreen(chatId, userId, "sessions", query.message?.message_id || null, false);
     }
     if (data === "dashboard") return handleDashboard(chatId, userId);
+    if (data === "audience") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/audience" });
+    if (data === "templates") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/templates" });
+    if (data === "analytics") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/analytics" });
+    if (data === "scheduled") return runCampaignRoute("/campaign/scheduled", chatId, userId);
     if (data === "sessions") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/sessions" });
     if (data === "sessions:pair") return handlePair(chatId, userId);
     if (data === "sessions:logout") {
