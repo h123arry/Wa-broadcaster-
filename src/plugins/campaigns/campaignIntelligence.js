@@ -7,8 +7,8 @@ function parseTargets(raw) {
 
 function scoreCampaignCopy(raw) {
   const text = String(raw || "").trim();
-  const words = text.split(/\\s+/).filter(Boolean);
-  const links = (text.match(/https?:\\/\\/\\S+/gi) || []).length;
+  const words = text.split(/\s+/).filter(Boolean);
+  const links = (text.match(/https?:\/\/\S+/gi) || []).length;
   const upper = (text.match(/[A-Z]/g) || []).length;
   const letters = (text.match(/[A-Za-z]/g) || []).length;
   const exclamations = (text.match(/!/g) || []).length;
@@ -20,12 +20,12 @@ function scoreCampaignCopy(raw) {
   };
   add(text.length >= 30 && text.length <= 1200, 15, "Practical message length", "Keep the message concise and useful (about 30–1,200 characters).");
   add(words.length >= 6, 10, "Enough context", "Add context so recipients understand the message.");
-  add(/\\b(you|your|because|subscribed|requested|update)\\b/i.test(text), 10, "Recipient context", "Explain why this update is relevant to the recipient.");
-  add(/\\b(reply|visit|click|view|learn|order|book|read|check|use|contact|register)\\b/i.test(text), 10, "Clear next step", "Add one clear, honest call to action.");
+  add(/\b(you|your|because|subscribed|requested|update)\b/i.test(text), 10, "Recipient context", "Explain why this update is relevant to the recipient.");
+  add(/\b(reply|visit|click|view|learn|order|book|read|check|use|contact|register)\b/i.test(text), 10, "Clear next step", "Add one clear, honest call to action.");
   add(letters === 0 || upper / letters < 0.35, 15, "Readable casing", "Reduce all-caps wording.");
   add(exclamations <= 2, 10, "Restrained punctuation", "Remove repeated exclamation marks.");
   add(links <= 2, 10, "Focused links", "Use only necessary links and explain their destinations.");
-  add(!/\\b(guaranteed profit|100% guaranteed|act now or else|you have won)\\b/i.test(text), 20, "No obvious pressure claim", "Remove pressure tactics and claims that cannot be substantiated.");
+  add(!/\b(guaranteed profit|100% guaranteed|act now or else|you have won)\b/i.test(text), 20, "No obvious pressure claim", "Remove pressure tactics and claims that cannot be substantiated.");
   return { score: Math.max(0, score), checks, links, words: words.length };
 }
 
