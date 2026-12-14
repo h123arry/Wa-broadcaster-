@@ -70,8 +70,18 @@ function armScheduledCampaign(item, createOrGetSession) {
       await handlePromoRoute("/campaign/start", item.payload, { sessionId: item.sessionId, createOrGetSession });
       item.status = "started";
     } catch (error) {
+      const message = String(error?.message || error);
+      if (item.repeatEveryDays && item.payload?.audienceTag && /No recipients remain eligible in this audience segment/i.test(message)) {
+        item.runCount = Number(item.runCount || 0) + 1;
+        item.lastRunAt = new Date().toISOString();
+        item.status = "scheduled";
+        item.scheduledFor = new Date(Date.now() + item.repeatEveryDays * 86400000).toISOString();
+        await persistScheduledCampaigns().catch((saveError) => console.error("[SCHEDULE PERSIST]", saveError?.message || saveError));
+        armScheduledCampaign(item, createOrGetSession);
+        return;
+      }
       item.status = "failed";
-      item.error = String(error?.message || error).slice(0, 300);
+      item.error = message.slice(0, 300);
     }
     if (item.status === "started" && item.repeatEveryDays) {
       let waitedMs = 0;
@@ -397,6 +407,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const delayMs = Number(payload.scheduleInMs);
     const repeatEveryDays = Number(payload.repeatEveryDays || 0);
     if (![0, 1, 7, 30].includes(repeatEveryDays)) throw new Error("Recurring campaigns can repeat daily, weekly or every 30 days.");
+    if (repeatEveryDays && !payload.audienceTag) throw new Error("Recurring campaigns require a consent-managed audience segment. Use /audienceschedule.");
     if (!targets.length || targets.length > 200 || !template) throw new Error("Schedule requires a message and 1–200 explicit recipients.");
     if (template.length > 4000) throw new Error("Scheduled campaign text must be 4,000 characters or fewer.");
     if (!Number.isFinite(delayMs) || delayMs < 60000 || delayMs > 30 * 24 * 60 * 60 * 1000) throw new Error("Schedule time must be between 1 minute and 30 days from now.");
