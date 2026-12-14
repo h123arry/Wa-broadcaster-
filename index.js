@@ -388,6 +388,7 @@ async function logoutWhatsAppSession(rawSessionId) {
 
 async function requestPairingForSession(rawSessionId, rawPhone) {
   const sessionId = sanitizeSessionId(rawSessionId || defaultSessionId);
+  if (!/^tg_/i.test(sessionId)) browserSessions.add(sessionId);
   const phone = String(rawPhone || "").replace(/\D/g, "");
   if (!phone || phone.length < 8) {
     throw new Error("Invalid phone number. Include country code and digits only (no +).");
