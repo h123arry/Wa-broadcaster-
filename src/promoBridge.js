@@ -267,7 +267,7 @@ export function getCampaignSnapshot(sessionId) {
     progressPercent: 0, successRate: 0, errorSummary: {},
     persistence: isDurableStateConfigured() ? "durable" : "volatile",
   };
-  const processed = st.sent + st.failed;
+  const processed = st.sent + st.failed + Number(st.skippedOptOut || 0);
   return {
     sessionId,
     status: st.status,
@@ -278,11 +278,12 @@ export function getCampaignSnapshot(sessionId) {
     remaining: Math.max(0, st.total - st.index),
     processed,
     progressPercent: st.total ? Math.round((processed / st.total) * 100) : 0,
-    successRate: processed ? Math.round((st.sent / processed) * 100) : 0,
+    successRate: st.sent + st.failed ? Math.round((st.sent / (st.sent + st.failed)) * 100) : 0,
     startedAt: st.startedAt,
     completedAt: st.completedAt,
     requestedTotal: st.requestedTotal ?? st.total,
     suppressed: st.suppressed || 0,
+    skippedOptOut: st.skippedOptOut || 0,
     errorSummary: { ...(st.errorSummary || {}) },
     recentErrors: (st.errors || []).slice(-5),
     uncertainRecipient: st.uncertainRecipient || null,
@@ -475,6 +476,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       suppressed: suppressedTargets.length,
       sent: 0,
       failed: 0,
+      skippedOptOut: 0,
       index: 0,
       targets,
       template,
@@ -492,6 +494,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       await persistCampaigns();
     } catch (checkpointError) {
       state.status = "checkpoint_failed";
+      campaignMediaBuffers.delete(sessionId);
       state.completedAt = new Date().toISOString();
       state.lastError = "Campaign was not started because its initial checkpoint could not be saved: " + String(checkpointError?.message || checkpointError).slice(0, 160);
       throw new Error(state.lastError);
@@ -506,6 +509,15 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         }
         const jid = state.targets[state.index];
         state.index++;
+        if (isCampaignOptedOut(sessionId, jid)) {
+          state.skippedOptOut = Number(state.skippedOptOut || 0) + 1;
+          await persistCampaigns().catch((error) => {
+            state.status = "checkpoint_failed";
+            state.lastError = "Could not save an opt-out suppression checkpoint: " + String(error?.message || error).slice(0, 140);
+          });
+          if (state.status === "checkpoint_failed") break;
+          continue;
+        }
         state.inFlightJid = jid;
         try {
           await persistCampaigns();
@@ -519,6 +531,10 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           const contactResult = await handleCampaignStudioRoute("/studio/audience/contact", { jid }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) }).catch(() => null);
           const recipientName = String(contactResult?.contact?.name || "there").slice(0, 80);
           const msgText = applySpintax(state.template).replace(/\{name\}/gi, recipientName);
+          if (isCampaignOptedOut(sessionId, jid)) {
+            state.skippedOptOut = Number(state.skippedOptOut || 0) + 1;
+            continue;
+          }
           const media = campaignMediaBuffers.get(sessionId);
           if (media?.buffer && media.type === "image") await entry.sock.sendMessage(jid, { image: media.buffer, caption: msgText });
           else if (media?.buffer && media.type === "video") await entry.sock.sendMessage(jid, { video: media.buffer, caption: msgText });
@@ -585,9 +601,10 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       total: st.total,
       requestedTotal: st.requestedTotal ?? st.total,
       suppressed: st.suppressed || 0,
+      skippedOptOut: st.skippedOptOut || 0,
       remaining: Math.max(0, st.total - st.index),
-      processed: st.sent + st.failed,
-      progressPercent: st.total ? Math.round(((st.sent + st.failed) / st.total) * 100) : 0,
+      processed: st.sent + st.failed + Number(st.skippedOptOut || 0),
+      progressPercent: st.total ? Math.round(((st.sent + st.failed + Number(st.skippedOptOut || 0)) / st.total) * 100) : 0,
       successRate: st.sent + st.failed ? Math.round((st.sent / (st.sent + st.failed)) * 100) : 0,
       startedAt: st.startedAt,
       completedAt: st.completedAt,
