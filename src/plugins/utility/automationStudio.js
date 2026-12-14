@@ -10,7 +10,7 @@ export default {
     {
       name: "workflow",
       aliases: ["automation"],
-      desc: "Create/list/delete workflows: !workflow add keyword | reply text",
+      desc: "Create/list/delete/pause/resume private-chat workflows: !workflow add keyword | reply text",
       run: async ({ sock, jid, sender, sessionId }, args) => {
         const [action, ...rest] = String(args || "").trim().split(/\s+/);
         const ctxSessionId = sessionId || "default";
@@ -39,7 +39,7 @@ export default {
           await appendAudit({ actor: sender, action: "workflow_created", target: row.id });
           return sock.sendMessage(jid, { text: `✅ Workflow ${row.id} created. It replies when a message contains “${trigger}”.` });
         }
-        if (action === "delete") {
+        if (action === "pause" || action === "resume") {\n          const id = clean(rest[0], 80);\n          const changed = await updateExpansionState((state) => {\n            const row = (state.workflows || []).find((w) => w.id === id && w.owner === sender && (w.sessionId || "default") === ctxSessionId);\n            if (!row) return false;\n            row.enabled = action === "resume";\n            row.updatedAt = new Date().toISOString();\n            return true;\n          });\n          if (!changed) return sock.sendMessage(jid, { text: "Workflow not found in this session." });\n          await appendAudit({ actor: sender, action: "workflow_" + action, target: id });\n          return sock.sendMessage(jid, { text: `Workflow ${id} ${action}d.` });\n        }\n        if (action === "delete") {
           const id = clean(rest[0], 80);
           const removed = await updateExpansionState((state) => {
             state.workflows ||= [];
@@ -51,7 +51,7 @@ export default {
           await appendAudit({ actor: sender, action: "workflow_deleted", target: id });
           return sock.sendMessage(jid, { text: `🗑 Workflow ${id} deleted.` });
         }
-        return sock.sendMessage(jid, { text: "Use !workflow list, !workflow add keyword | reply, or !workflow delete <id>." });
+        return sock.sendMessage(jid, { text: "Use !workflow list, !workflow add keyword | reply, !workflow pause <id>, !workflow resume <id>, or !workflow delete <id>." });
       },
     },
   ],
@@ -66,12 +66,23 @@ export default {
       },
       run: async (ctx, matches) => {
         const match = matches[0];
-        if (!match) return;
+        if (!match || !ctx.sender || ctx.isGroup) return;
         const reply = await updateExpansionState((state) => {
-          const row = (state.workflows || []).find(w => w.id === match.id && w.enabled);
+          const row = (state.workflows || []).find(w => w.id === match.id && w.enabled &&
+            (w.sessionId || "default") === (ctx.sessionId || "default"));
           if (!row) return null;
+          const now = Date.now();
+          row.lastRuns = row.lastRuns && typeof row.lastRuns === "object" ? row.lastRuns : {};
+          const previous = Number(row.lastRuns[ctx.sender] || 0);
+          if (now - previous < 15 * 60 * 1000) return null;
+          row.lastRuns[ctx.sender] = now;
+          const keys = Object.keys(row.lastRuns);
+          if (keys.length > 200) {
+            keys.sort((a, b) => Number(row.lastRuns[a]) - Number(row.lastRuns[b]));
+            for (const key of keys.slice(0, keys.length - 200)) delete row.lastRuns[key];
+          }
           row.runs = (row.runs || 0) + 1;
-          row.lastRunAt = new Date().toISOString();
+          row.lastRunAt = new Date(now).toISOString();
           return { text: row.reply, owner: row.owner, id: row.id };
         });
         if (!reply) return;
