@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
+import { handleCampaignStudioRoute, restoreCampaignStudio } from "./campaignStudio.js";
 
 const campaigns = new Map();
 const legacyCampaignSessions = new Set();
@@ -111,6 +112,7 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
     for (const row of Array.isArray(savedCampaignState?.history) ? savedCampaignState.history : []) campaignHistory.push(row);
     for (const key of Array.isArray(savedCampaignState?.optOuts) ? savedCampaignState.optOuts : []) campaignOptOuts.add(String(key));
   }
+  await restoreCampaignStudio().catch((error) => console.error("[CAMPAIGN STUDIO RESTORE]", error?.message || error));
   for (const row of Array.isArray(campaignRows) ? campaignRows : []) {
     if (!row?.sessionId) continue;
     const state = { ...row };
@@ -268,6 +270,12 @@ export function getCampaignSnapshot(sessionId) {
 }
 
 export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGetSession }) {
+  if (reqUrl.startsWith("/studio/")) {
+    return handleCampaignStudioRoute(reqUrl, payload, {
+      sessionId,
+      isOptedOut: (jid) => isCampaignOptedOut(sessionId, jid),
+    });
+  }
   if (reqUrl === "/groups/filter") {
     const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
@@ -428,6 +436,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       minDelay,
       maxDelay,
       errors: [],
+      sentJids: [],
       errorSummary: { rate_limited: 0, permission: 0, invalid_recipient: 0, connection: 0, other: 0 },
       rateLimitStreak: 0,
       startedAt: new Date().toISOString(),
@@ -465,6 +474,8 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           const msgText = applySpintax(state.template);
           await entry.sock.sendMessage(jid, { text: msgText });
           state.sent++;
+          state.sentJids.push(jid);
+          await handleCampaignStudioRoute("/studio/audience/mark-sent", { jids: [jid] }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) }).catch((error) => console.error("[CAMPAIGN FREQUENCY CAP]", error?.message || error));
         } catch (err) {
           state.failed++;
           const category = classifyDeliveryError(err);
