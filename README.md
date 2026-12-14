@@ -11,6 +11,22 @@ WhatsApp automation with a private Telegram control centre.
 
 The long-term target is a modular library of 400 useful features. The menu reports the actual active command count; it does not pretend unfinished features are implemented.
 
+## VOID SPAM web workspace
+
+The private dashboard at `/` is an installable Progressive Web App (PWA). It keeps the existing `DASHBOARD_PASSWORD` login and provides:
+
+- A global active WhatsApp session switcher and session creation / disconnect controls.
+- Direct WhatsApp pairing from the browser.
+- Group inventory, search, group metadata, participant roles, and an explicit invitation-link join flow.
+- A live inbox for messages observed while the selected WhatsApp session is running, with direct replies and new private conversations.
+- A searchable command library sourced from the real installed plugin engine. Running a command sends its reply to the selected WhatsApp account's own chat.
+- A Telegram bot status panel that checks the configured bot and fetches its live Bot API command menu.
+- An offline-cached app shell and browser install support. API operations still require a live connection.
+
+The inbox currently keeps a bounded set of recent message previews in process memory. It is not a historical WhatsApp backup and is cleared when the Render process restarts. Full historical sync is intentionally not enabled.
+
+The Telegram panel integrates the existing Telegram **bot controller**. It does not sign in as a personal Telegram user or mirror a personal Telegram account's private chats and groups. Telegram Bot API access is limited to the bot's available updates, commands, and chats in which the bot is present and authorized.
+
 ## Run
 
 Requires Node.js 20 or newer.
