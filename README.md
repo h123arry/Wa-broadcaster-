@@ -102,7 +102,7 @@ The bot now includes integrated expansion modules and the first Phase 2 capabili
 - **Automation Studio:** `!workflow list`, `!workflow add <keyword> | <reply>`, `!workflow pause <id>`, `!workflow resume <id>`, and `!workflow delete <id>`. Workflows are session-scoped, run only in private chats, and apply a 15-minute per-contact cooldown.
 - **Media Studio:** `!mediahealth` checks FFmpeg availability and `!mediahelp` lists the existing media tools.
 - **Security & Intelligence:** `!security`, `!ownercheck`, and owner-only `!audit`. Feature toggles, workflow changes, AI campaign drafts and CRM changes are written to the audit history.
-- **Business CRM:** owner-only `!lead add Name | contact | source`, `!lead stage <id> <new|qualified|proposal|won|lost>`, `!lead note <id> | note`, and `!leads`. Lead records are isolated by WhatsApp owner and session.
+- **Business CRM:** owner-only `!lead add Name | contact | source`, `!lead stage <id> <new|qualified|proposal|won|lost>`, `!lead note <id> | note`, `!leads`, and `!crmreport` for stage conversion and lead-source summaries. Lead records are isolated by WhatsApp owner and session.
 
 ## Campaign Studio
 
