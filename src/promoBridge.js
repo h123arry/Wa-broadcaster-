@@ -390,9 +390,10 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     else {
       const consentSource = String(payload.consentSource || "").trim();
       if (!consentSource) throw new Error("Renewed opt-in requires a consent source. Use /optin <phone> | <renewed consent source>.");
-      await handleCampaignStudioRoute("/studio/audience/renew-consent", { jid: target, consentSource }, {
+      const consentRecord = await handleCampaignStudioRoute("/studio/audience/renew-consent", { jid: target, consentSource }, {
         sessionId, isOptedOut: (jid) => isCampaignOptedOut(sessionId, jid),
       });
+      if (!consentRecord?.recorded) throw new Error("Add this recipient to the consent-managed audience with renewed opt-in evidence before removing the suppression.");
       campaignOptOuts.delete(key);
     }
     try {
