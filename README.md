@@ -93,7 +93,7 @@ Campaigns never select every group or scrape contacts automatically. Only send p
 
 ## Expansion modules
 
-The bot now includes the first integrated expansion layer across the seven agreed areas:
+The bot now includes integrated expansion modules and the first Phase 2 capabilities:
 
 - **Advanced Control Centre:** `!health`, `!sessions`, `!features`, and owner-only `!feature <plugin-id> on|off`.
 - **Campaign Intelligence:** `!campaignpreview`, `!campaignscore`, `!campaignvalidate`, `!campaignreport`, `!campaignguide`, and owner-only `!campaigndraft`. AI drafts are not sent automatically and must be reviewed for factual accuracy and consent before use.
