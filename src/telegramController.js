@@ -1555,7 +1555,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       if (!tag) {
         const result = await runCampaignRoute("/studio/audience/list", chatId, user.id);
         if (!result?.ok) return;
-        return say(chatId, "AUDIENCE INTELLIGENCE\n\nStored contacts: " + result.total + "\nEligible now: " + result.eligible + "\nSuppressed: " + result.optedOut + "\nTags: " + (result.tags.join(", ") || "none") + "\nStorage: " + result.persistence + "\n\nUse /audienceadd to import confirmed opt-ins. Use /audience <tag> to prepare a campaign for an eligible segment.");
+        return say(chatId, "AUDIENCE INTELLIGENCE\n\nStored contacts: " + result.total + "\nEligible now: " + result.eligible + "\nSuppressed: " + result.optedOut + "\nSegments: " + (result.tagStats.map((item) => item.name + " (" + item.eligible + "/" + item.total + ")").join(", ") || "none") + "\nStorage: " + result.persistence + "\n\nUse /audienceadd to import confirmed opt-ins. Use /audience <tag> to prepare a campaign for an eligible segment.");
       }
       const result = await runCampaignRoute("/studio/audience/resolve", chatId, user.id, { tag, cooldownDays: 7 });
       if (!result?.ok) return;
@@ -1566,7 +1566,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (text.startsWith("/audiencesearch ")) {
       const result = await runCampaignRoute("/studio/audience/list", chatId, user.id, { query: text.slice(15).trim() });
       if (!result?.ok) return;
-      return say(chatId, "AUDIENCE SEARCH · " + result.matched + " match(es)\\n\\n" + (result.contacts.slice(0, 20).map((row) => (row.name || "Unnamed") + " · " + row.jid + " · " + row.tags.join(", ")).join("\\n") || "No matches."));
+      return say(chatId, "AUDIENCE SEARCH · " + result.matched + " match(es)\n\n" + (result.contacts.slice(0, 20).map((row) => (row.name || "Unnamed") + " · " + row.jid + " · " + row.tags.join(", ")).join("\n") || "No matches."));
     }
     if (text.startsWith("/audienceremove ")) {
       const raw = text.slice(16).trim();
