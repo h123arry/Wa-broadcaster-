@@ -434,7 +434,13 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       throw new Error("A campaign is already active for this session. Stop or finish it before starting another.");
     }
     const rawTargets = Array.isArray(payload.targets) ? payload.targets : [];
-    const requestedTargets = [...new Set(rawTargets.map((t) => String(t).trim()).filter(Boolean))];
+    let requestedTargets = [...new Set(rawTargets.map((t) => String(t).trim()).filter(Boolean))];
+    if (payload.audienceTag) {
+      const segment = await handleCampaignStudioRoute("/studio/audience/resolve", { tag: payload.audienceTag, cooldownDays: Number(payload.cooldownDays) || 7 }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) });
+      const eligible = new Set(segment.targets);
+      requestedTargets = requestedTargets.filter((target) => eligible.has(target));
+      if (!requestedTargets.length) throw new Error("No recipients remain eligible in this audience segment. Opt-outs and the frequency cap were rechecked before delivery.");
+    }
     const suppressedTargets = requestedTargets.filter((target) => campaignOptOuts.has(sessionId + ":" + target));
     const targets = requestedTargets.filter((target) => !campaignOptOuts.has(sessionId + ":" + target));
     const template = String(payload.text || "").trim();
