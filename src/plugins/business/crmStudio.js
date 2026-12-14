@@ -78,5 +78,25 @@ export default {
         return sock.sendMessage(jid, { text: "📇 YOUR LEADS\n" + counts + "\n\n" + (rows.map((row) => row.id + " · " + row.name + " · " + row.stage + "\n" + row.contact).join("\n\n") || "No leads yet.") });
       },
     },
+
+    {
+      name: "crmreport",
+      desc: "Show lead pipeline conversion and source breakdown",
+      run: async ({ sock, jid, sender, sessionId }) => {
+        try { requireOwner(sender); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
+        const state = await readExpansionState();
+        const rows = (state.leads || []).filter((row) => scoped(row, sender, sessionId));
+        const stageLines = [...STAGES].map((stage) => "• " + stage + ": " + rows.filter((row) => row.stage === stage).length);
+        const closed = rows.filter((row) => row.stage === "won" || row.stage === "lost").length;
+        const wins = rows.filter((row) => row.stage === "won").length;
+        const sources = new Map();
+        for (const row of rows) {
+          const source = row.source || "unspecified";
+          sources.set(source, (sources.get(source) || 0) + 1);
+        }
+        const sourceLines = [...sources.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, count]) => "• " + name + ": " + count);
+        return sock.sendMessage(jid, { text: "📊 CRM PIPELINE REPORT\nTotal leads: " + rows.length + "\n" + stageLines.join("\n") + "\nClosed deals: " + closed + "\nWin rate of closed leads: " + (closed ? Math.round(wins / closed * 100) : 0) + "%\n\nLEAD SOURCES\n" + (sourceLines.join("\n") || "• No source data yet.") });
+      },
+    },
   ],
 };
