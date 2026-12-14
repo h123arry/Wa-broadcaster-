@@ -310,7 +310,13 @@ async function startNextQueuedCampaign(sessionId, createOrGetSession, force = fa
   if (!force && ["rate_limited", "checkpoint_failed", "interrupted"].includes(previous?.status)) return { blocked: true, reason: "The previous campaign needs review before the queue can continue." };
   const next = queue.shift();
   campaignQueues.set(String(sessionId), queue);
-  await persistCampaigns();
+  try {
+    await persistCampaigns();
+  } catch (error) {
+    queue.unshift(next);
+    campaignQueues.set(String(sessionId), queue);
+    throw error;
+  }
   try {
     const result = await handlePromoRoute("/campaign/start", next.payload, { sessionId, createOrGetSession });
     return { ok: true, jobId: next.id, result };
