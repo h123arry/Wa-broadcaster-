@@ -26,6 +26,7 @@ await engine.loadPlugins();
 
 let telegramController = null;
 const sessions = new Map();
+const browserSessions = new Set(["default"]);
 registerWhatsAppSessions(sessions);
 const dashboardSessions = new Map();
 // Recent WhatsApp messages power the live dashboard inbox. This is intentionally
@@ -42,6 +43,19 @@ function sanitizeSessionId(raw) {
 
 function getSession(sessionId = defaultSessionId) {
   return sessions.get(sanitizeSessionId(sessionId)) || null;
+}
+
+async function getOrRestoreSession(rawSessionId = defaultSessionId) {
+  const sessionId = sanitizeSessionId(rawSessionId);
+  const existing = getSession(sessionId);
+  if (existing) return existing;
+  try {
+    await fs.access(path.join(SESSIONS_ROOT, sessionId, "creds.json"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+  return createOrGetSession(sessionId, { autoPromptCli: false });
 }
 
 async function waitForPairingReady(entry, timeoutMs = 45000) {
@@ -438,10 +452,14 @@ async function restoreSavedTelegramSessions() {
   }
 
   for (const item of entries) {
-    if (!item.isDirectory() || !/^tg_\d+(?:_[a-zA-Z0-9_-]{2,20})?$/.test(item.name)) continue;
+    if (!item.isDirectory()) continue;
+    const isTelegramSession = /^tg_\d+(?:_[a-zA-Z0-9_-]{2,20})?$/.test(item.name);
+    const isBrowserSession = /^[a-zA-Z0-9_-]{2,24}$/.test(item.name) && !/^tg_/i.test(item.name);
+    if (!isTelegramSession && !isBrowserSession) continue;
     const authDir = path.join(SESSIONS_ROOT, item.name);
     try {
       await fs.access(path.join(authDir, "creds.json"));
+      if (isBrowserSession) browserSessions.add(item.name);
       console.log(`[SESSIONS] Restoring saved WhatsApp session ${item.name}`);
       await createOrGetSession(item.name, { autoPromptCli: false });
     } catch (error) {
@@ -551,16 +569,17 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/session/create") {
         const requested = String(payload.newSessionId || "").trim();
         if (!/^[a-zA-Z0-9_-]{2,24}$/.test(requested) || /^tg_/i.test(requested)) throw new Error("Choose a 2–24 character session name. The tg_ prefix is reserved for Telegram-owned sessions.");
-        if (sessions.has(requested)) throw new Error("That session already exists. Select it from the session switcher.");
-        const entry = await createOrGetSession(requested, { autoPromptCli: false });
+        if (browserSessions.has(requested) || sessions.has(requested)) throw new Error("That session already exists. Select it from the session switcher.");
+        browserSessions.add(requested);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, session: { id: entry.id, status: entry.status, connected: Boolean(entry.sock?.user) } }));
+        return res.end(JSON.stringify({ ok: true, session: { id: requested, status: "not_paired", connected: false } }));
       }
 
       if (pathname === "/sessions") {
         const list = [];
         for (const [id, s] of sessions.entries()) {
           if (/^tg_/i.test(id)) continue;
+          browserSessions.add(id);
           list.push({
             id,
             status: s.status,
@@ -569,6 +588,10 @@ const httpServer = http.createServer((req, res) => {
             lastPairPhone: s.lastPairPhone || null,
             lastDisconnectCode: s.lastDisconnectCode,
           });
+        }
+        for (const id of browserSessions) {
+          if (sessions.has(id)) continue;
+          list.push({ id, status: "not_paired", connected: false, userId: null, lastPairPhone: null, lastDisconnectCode: null });
         }
         res.writeHead(200, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ ok: true, defaultSessionId, sessions: list }));
@@ -588,7 +611,11 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/status") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry) {
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, sessionId, status: "not_paired", connected: false, user: null, groupCount: 0, commands: engine.commands?.size || 0, lastDisconnectCode: null }));
+        }
         const sock = entry.sock;
         const groups = sock?.user ? await sock.groupFetchAllParticipating().catch(() => ({})) : {};
         res.writeHead(200, { "Content-Type": "application/json" });
@@ -622,8 +649,8 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/groups") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        const sock = entry.sock;
+        const entry = await getOrRestoreSession(sessionId);
+        const sock = entry?.sock;
         const groups = sock?.user ? await sock.groupFetchAllParticipating().catch(() => ({})) : {};
         const list = Object.values(groups || {}).map((g) => ({
           id: g.id,
@@ -637,8 +664,8 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/group-detail") {
         const groupJid = String(payload.jid || "").trim();
         if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
         const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
         if (!Object.prototype.hasOwnProperty.call(groups || {}, groupJid)) throw new Error("This group is not part of the selected WhatsApp account.");
         const metadata = await entry.sock.groupMetadata(groupJid);
@@ -712,8 +739,8 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/send") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const jid = String(payload.jid || "").trim();
         const messageText = String(payload.text || "");
         const delayMs = Number(payload.delayMs ?? 1500);
@@ -727,8 +754,8 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/broadcast") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((jid) => String(jid).trim()))];
         const text = String(payload.text || "");
         const delayMs = Number(payload.delayMs ?? 4000);
@@ -765,8 +792,8 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/join-links") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const links = [...new Set((Array.isArray(payload.links) ? payload.links : []).map((value) => String(value).trim()).filter(Boolean))];
         if (!links.length || links.length > 200) throw new Error("Submit 1–200 unique invited WhatsApp group links.");
         const results = [];
@@ -786,8 +813,8 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/run-cmd") {
-        const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-        if (!entry.sock?.user) throw new Error(`Session '${sessionId}' is not connected`);
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const rawCmd = String(payload.command || "").trim();
         if (!rawCmd || rawCmd.length > 500) throw new Error("Enter a WhatsApp command up to 500 characters.");
         const prefix = engine.config.prefix || "!";
