@@ -387,7 +387,14 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const key = sessionId + ":" + target;
     const wasOptedOut = campaignOptOuts.has(key);
     if (reqUrl === "/campaign/optout") campaignOptOuts.add(key);
-    else campaignOptOuts.delete(key);
+    else {
+      const consentSource = String(payload.consentSource || "").trim();
+      if (!consentSource) throw new Error("Renewed opt-in requires a consent source. Use /optin <phone> | <renewed consent source>.");
+      await handleCampaignStudioRoute("/studio/audience/renew-consent", { jid: target, consentSource }, {
+        sessionId, isOptedOut: (jid) => isCampaignOptedOut(sessionId, jid),
+      });
+      campaignOptOuts.delete(key);
+    }
     try {
       await persistCampaigns();
     } catch (error) {
