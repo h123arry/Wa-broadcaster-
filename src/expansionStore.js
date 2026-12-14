@@ -1,10 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 
 const DATA_DIR = path.resolve(process.env.BOT_DATA_DIR || "./data");
 const STATE_FILE = path.join(DATA_DIR, "expansion-state.json");
 const AUDIT_FILE = path.join(DATA_DIR, "audit.log.json");
+const STATE_KEY = "expansion-state-v1";
+const AUDIT_KEY = "expansion-audit-v1";
 let writeQueue = Promise.resolve();
 
 function serializeWrite(operation) {
@@ -30,18 +33,43 @@ async function atomicJson(file, value) {
   }
 }
 
-const emptyState = () => ({ workflows: [], aiHistory: {}, featureFlags: {}, updatedAt: null });
+const emptyState = () => ({ workflows: [], leads: [], aiHistory: {}, aiAutoReply: {}, aiAutoReplyConsent: {}, featureFlags: {}, updatedAt: null });
+
+function normalizeState(value) {
+  const state = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  return {
+    ...emptyState(),
+    ...state,
+    workflows: Array.isArray(state.workflows) ? state.workflows : [],
+    leads: Array.isArray(state.leads) ? state.leads : [],
+    aiHistory: state.aiHistory && typeof state.aiHistory === "object" && !Array.isArray(state.aiHistory) ? state.aiHistory : {},
+    aiAutoReply: state.aiAutoReply && typeof state.aiAutoReply === "object" && !Array.isArray(state.aiAutoReply) ? state.aiAutoReply : {},
+    aiAutoReplyConsent: state.aiAutoReplyConsent && typeof state.aiAutoReplyConsent === "object" && !Array.isArray(state.aiAutoReplyConsent) ? state.aiAutoReplyConsent : {},
+    featureFlags: state.featureFlags && typeof state.featureFlags === "object" && !Array.isArray(state.featureFlags) ? state.featureFlags : {},
+  };
+}
+
+async function loadState() {
+  if (isDurableStateConfigured()) return normalizeState(await readDurableState(STATE_KEY, emptyState()));
+  return normalizeState(await readJson(STATE_FILE, emptyState()));
+}
+
+async function saveState(state) {
+  state.updatedAt = new Date().toISOString();
+  if (isDurableStateConfigured()) {
+    await writeDurableState(STATE_KEY, state);
+    return state;
+  }
+  await atomicJson(STATE_FILE, state);
+  return state;
+}
 
 export async function readExpansionState() {
-  return readJson(STATE_FILE, emptyState());
+  return loadState();
 }
 
 export async function writeExpansionState(state) {
-  return serializeWrite(async () => {
-    state.updatedAt = new Date().toISOString();
-    await atomicJson(STATE_FILE, state);
-    return state;
-  });
+  return serializeWrite(async () => saveState(normalizeState(state)));
 }
 
 // Apply read-modify-write changes in one serialized transaction. This prevents
@@ -49,25 +77,29 @@ export async function writeExpansionState(state) {
 export async function updateExpansionState(mutator) {
   if (typeof mutator !== "function") throw new TypeError("Expansion state mutator must be a function.");
   return serializeWrite(async () => {
-    const state = await readJson(STATE_FILE, emptyState());
+    const state = await loadState();
     const result = await mutator(state);
-    state.updatedAt = new Date().toISOString();
-    await atomicJson(STATE_FILE, state);
+    await saveState(state);
     return result;
   });
 }
 
 export async function appendAudit(event) {
   return serializeWrite(async () => {
-    const rows = await readJson(AUDIT_FILE, []);
-    rows.push({ at: new Date().toISOString(), ...event });
-    await atomicJson(AUDIT_FILE, rows.slice(-500));
+    const rows = isDurableStateConfigured()
+      ? await readDurableState(AUDIT_KEY, [])
+      : await readJson(AUDIT_FILE, []);
+    const next = [...(Array.isArray(rows) ? rows : []), { at: new Date().toISOString(), ...event }].slice(-500);
+    if (isDurableStateConfigured()) await writeDurableState(AUDIT_KEY, next);
+    else await atomicJson(AUDIT_FILE, next);
   });
 }
 
 export async function readAudit(limit = 20) {
-  const rows = await readJson(AUDIT_FILE, []);
-  return rows.slice(-Math.max(1, Math.min(100, Number(limit) || 20))).reverse();
+  const rows = isDurableStateConfigured()
+    ? await readDurableState(AUDIT_KEY, [])
+    : await readJson(AUDIT_FILE, []);
+  return (Array.isArray(rows) ? rows : []).slice(-Math.max(1, Math.min(100, Number(limit) || 20))).reverse();
 }
 
 export function isConfiguredOwner(sender) {

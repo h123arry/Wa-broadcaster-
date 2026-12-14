@@ -1,8 +1,35 @@
 import { spinText } from "../../../broadcastManager.js";
 import { getCampaignSnapshot } from "../../promoBridge.js";
+import { appendAudit, isConfiguredOwner } from "../../expansionStore.js";
 
 function parseTargets(raw) {
   return [...new Set(String(raw || "").split(/[\s,;]+/).map(v => v.trim()).filter(Boolean))];
+}
+
+
+async function generateCampaignDraft(prompt, style = "clear and helpful") {
+  const endpoint = String(process.env.AI_API_URL || "").trim();
+  const key = String(process.env.AI_API_KEY || "").trim();
+  const model = String(process.env.AI_MODEL || "gpt-4o-mini").trim();
+  if (!endpoint || !key) throw new Error("AI provider is not configured. Set AI_API_URL and AI_API_KEY.");
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      temperature: 0.65,
+      messages: [
+        { role: "system", content: "You are a responsible business campaign copywriter. Write concise, truthful, useful promotional messages for people who explicitly opted in to this category of updates. Never invent discounts, prices, deadlines, guarantees, testimonials, product features, or scarcity. Do not use manipulative pressure. Include a clear opt-out reminder placeholder only when appropriate. Return only the message draft." },
+        { role: "user", content: `Business brief: ${prompt}\nWriting style: ${style}\nMaximum 900 characters.` },
+      ],
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!response.ok) throw new Error(`AI provider returned HTTP ${response.status}`);
+  const payload = await response.json();
+  const draft = String(payload.choices?.[0]?.message?.content || payload.output_text || "").trim();
+  if (!draft) throw new Error("AI provider returned an empty draft.");
+  return draft.slice(0, 1200);
 }
 
 function scoreCampaignCopy(raw) {
@@ -34,6 +61,27 @@ export default {
   category: "campaigns",
   description: "Campaign previews, recipient validation and responsible-send guardrails",
   commands: [
+
+    {
+      name: "campaigndraft",
+      aliases: ["aicampaign", "draftcampaign"],
+      desc: "Generate a truthful opt-in campaign draft with AI",
+      run: async ({ sock, jid, sender }, args) => {
+        const brief = String(args || "").trim();
+        if (!brief || brief.length < 12) return sock.sendMessage(jid, { text: "Describe the product or update, opted-in audience, and verified offer details. Usage: !campaigndraft New weekend menu for customers who opted into restaurant updates." });
+        if (brief.length > 1200) return sock.sendMessage(jid, { text: "Keep the campaign brief under 1,200 characters." });
+        if (!isConfiguredOwner(sender)) return sock.sendMessage(jid, { text: "⛔ Only the configured bot owner can generate campaign drafts." });
+        try {
+          const draft = await generateCampaignDraft(brief);
+          const review = scoreCampaignCopy(draft);
+          await appendAudit({ actor: sender, action: "campaign_draft_generated", target: "ai_campaign_draft", score: review.score });
+          await sock.sendMessage(jid, { text: "✍️ *AI CAMPAIGN DRAFT*\n\n" + draft + "\n\n*Quality heuristic:* " + review.score + "/100\n\nReview every factual claim and send only to recipients who opted in. This draft is not sent automatically." });
+        } catch (error) {
+          await sock.sendMessage(jid, { text: "Campaign draft unavailable: " + String(error.message || error).slice(0, 180) });
+        }
+      },
+    },
+
     {
       name: "campaignpreview",
       aliases: ["blastpreview"],

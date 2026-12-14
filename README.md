@@ -93,15 +93,16 @@ Campaigns never select every group or scrape contacts automatically. Only send p
 
 ## Expansion modules
 
-The bot now includes the first integrated expansion layer across the seven agreed areas:
+The bot now includes integrated expansion modules and the first Phase 2 capabilities:
 
 - **Advanced Control Centre:** `!health`, `!sessions`, `!features`, and owner-only `!feature <plugin-id> on|off`.
-- **Campaign Intelligence:** `!campaignpreview`, `!campaignscore`, `!campaignvalidate`, `!campaignreport`, and `!campaignguide`. The existing Telegram campaign flow remains the send/schedule interface.
-- **AI Automation:** `!ask <question>` with optional OpenAI-compatible provider settings; `!aiclear` clears the sender's saved context. Without provider settings, the rest of the bot remains fully usable.
+- **Campaign Intelligence:** `!campaignpreview`, `!campaignscore`, `!campaignvalidate`, `!campaignreport`, `!campaignguide`, and owner-only `!campaigndraft`. AI drafts are not sent automatically and must be reviewed for factual accuracy and consent before use.
+- **AI Automation:** `!ask <question>` with optional OpenAI-compatible provider settings; `!aiclear` clears the sender's saved context. AI auto-replies require both owner enablement (`!autopilot on`) and each contact's explicit `!aioptin`; contacts can withdraw with `!aioptout`. Without provider settings, the rest of the bot remains fully usable.
 - **Group Intelligence:** `!groupguard` plus non-destructive suspicious-link and rapid-message-burst alerts. No automatic member removal is enabled.
-- **Automation Studio:** `!workflow list`, `!workflow add <keyword> | <reply>`, and `!workflow delete <id>`. Workflows are scoped to the WhatsApp session where they were created.
+- **Automation Studio:** `!workflow list`, `!workflow add <keyword> | <reply>`, `!workflow pause <id>`, `!workflow resume <id>`, and `!workflow delete <id>`. Workflows are session-scoped, run only in private chats, and apply a 15-minute per-contact cooldown.
 - **Media Studio:** `!mediahealth` checks FFmpeg availability and `!mediahelp` lists the existing media tools.
-- **Security & Intelligence:** `!security`, `!ownercheck`, and owner-only `!audit`. Feature toggles and workflow changes are written to a private runtime audit log.
+- **Security & Intelligence:** `!security`, `!ownercheck`, and owner-only `!audit`. Feature toggles, workflow changes, AI campaign drafts and CRM changes are written to the audit history.
+- **Business CRM:** owner-only `!lead add Name | contact | source`, `!lead stage <id> <new|qualified|proposal|won|lost>`, `!lead note <id> | note`, `!leads`, and `!crmreport` for stage conversion and lead-source summaries. Lead records are isolated by WhatsApp owner and session.
 
 ## Campaign Studio
 
@@ -117,7 +118,7 @@ The private Telegram controller includes a consent-aware promotion workspace:
 - `/schedule <minutes>` schedules a one-time explicit-recipient text campaign. Recurring sends require a consent-managed segment through `/audienceschedule <minutes> <daily|weekly|monthly> <tag>`. Media campaigns are immediate-only because uploaded media is held in process memory rather than durable object storage.
 - `/optout <phone-or-jid>` suppresses a recipient immediately; `/optin <phone-or-jid> | <renewed consent source>` removes that suppression only after a renewed-consent source is recorded.
 
-Audience and template records use the Cloudflare D1 durable-state adapter when `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, and `CF_API_TOKEN` are configured. Without those values, the studio reports volatile in-memory storage; it does not claim restart-safe persistence. Audience resolution excludes opted-out contacts and contacts messaged within the configured cooldown. The campaign worker rechecks opt-outs immediately before delivery.
+Audience, template, workflow, AI context, per-contact AI consent, CRM lead and audit records use the Cloudflare D1 durable-state adapter when `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, and `CF_API_TOKEN` are configured. Without those values, the studio reports volatile in-memory storage; it does not claim restart-safe persistence. Audience resolution excludes opted-out contacts and contacts messaged within the configured cooldown. The campaign worker rechecks opt-outs immediately before delivery.
 
 ### Optional environment settings
 

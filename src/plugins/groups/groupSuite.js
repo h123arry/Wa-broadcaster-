@@ -97,11 +97,12 @@ export default {
       name: "tagall",
       aliases: ["mentionall"],
       desc: "Mention every member in the current group with optional note",
-      run: async ({ sock, jid, isGroup }, args) => {
+      run: async ({ sock, jid, isGroup, sender }, args) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
-        const meta = await sock.groupMetadata(jid);
+        const meta = await requireGroupAdmin({ sock, jid, sender });
+        if (!meta) return;
         const members = (meta.participants || []).map((p) => p.id);
-        const note = args.trim() || "Attention everyone";
+        const note = String(args || "").trim().slice(0, 500) || "Attention everyone";
         const body = `📣 *${note}*\n\n` + members.map((m) => `@${m.split("@")[0]}`).join(" ");
         await sock.sendMessage(jid, { text: body, mentions: members });
       },
@@ -109,11 +110,13 @@ export default {
     {
       name: "hidetag",
       desc: "Send a clean announcement notifying all members silently",
-      run: async ({ sock, jid, isGroup }, args) => {
+      run: async ({ sock, jid, isGroup, sender }, args) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
-        const meta = await sock.groupMetadata(jid);
+        const meta = await requireGroupAdmin({ sock, jid, sender });
+        if (!meta) return;
         const members = (meta.participants || []).map((p) => p.id);
-        await sock.sendMessage(jid, { text: args.trim() || "📢 Group update", mentions: members });
+        const note = String(args || "").trim().slice(0, 500) || "📢 Group update";
+        await sock.sendMessage(jid, { text: note, mentions: members });
       },
     },
     {
