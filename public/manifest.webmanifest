@@ -1,0 +1,20 @@
+{
+  "id": "/",
+  "name": "VOID SPAM Messaging Workspace",
+  "short_name": "VOID SPAM",
+  "description": "Private WhatsApp and Telegram messaging control centre.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#080807",
+  "theme_color": "#080807",
+  "icons": [
+    {
+      "src": "/app-icon.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
