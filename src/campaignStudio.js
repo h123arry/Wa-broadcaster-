@@ -99,6 +99,10 @@ export async function handleCampaignStudioRoute(route, payload = {}, { sessionId
       contacts: rows.slice(0, 100).map(({ jid, name, tags, consentAt, consentSource, lastCampaignAt, status }) =>
         ({ jid, name, tags, consentAt, consentSource, lastCampaignAt, status })),
       tags: [...new Set(state.audience.flatMap((row) => row.tags))].sort(),
+      tagStats: [...new Set(state.audience.flatMap((row) => row.tags))].sort().map((name) => {
+        const tagged = state.audience.filter((row) => row.tags.includes(name));
+        return { name, total: tagged.length, eligible: tagged.filter((row) => row.consent && row.status === "active" && !isOptedOut(row.jid)).length };
+      }),
       persistence: isDurableStateConfigured() ? "durable" : "volatile",
     };
   }
