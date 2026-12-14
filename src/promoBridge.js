@@ -21,7 +21,7 @@ async function persistScheduledCampaigns() {
     const rows = [...scheduledCampaigns.values()]
       .slice(-50)
       .map(({ timer, ...item }) => {
-        if (["scheduled", "starting", "needs_review"].includes(item.status)) return item;
+        if (["scheduled", "starting", "needs_review"].includes(item.status) || (item.status === "started" && item.repeatEveryDays)) return item;
         return {
           scheduleId: item.scheduleId,
           sessionId: item.sessionId,
@@ -119,9 +119,9 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
     if (row.status === "scheduled" && !row.payload?.targets?.length) continue;
     const item = { ...row, timer: null };
     if (item.status === "scheduled") armScheduledCampaign(item, createOrGetSession);
-    else if (item.status === "starting") {
+    else if (item.status === "starting" || (item.status === "started" && item.repeatEveryDays)) {
       item.status = "needs_review";
-      item.error = "The service restarted while this schedule was starting. Check campaign history before retrying.";
+      item.error = "The service restarted during a recurring campaign run. Review campaign history before allowing another occurrence.";
     }
     if (["scheduled", "needs_review", "started", "failed", "cancelled"].includes(item.status)) {
       scheduledCampaigns.set(item.scheduleId, item);
@@ -407,7 +407,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const scheduleId = String(payload.scheduleId || "");
     const scheduled = scheduledCampaigns.get(scheduleId);
     if (!scheduled || scheduled.sessionId !== sessionId) throw new Error("Scheduled campaign not found for this session.");
-    if (scheduled.status !== "scheduled" && !(scheduled.status === "started" && scheduled.repeatEveryDays)) throw new Error("This scheduled campaign has already started or finished.");
+    if (scheduled.status !== "scheduled" && !(["started", "needs_review"].includes(scheduled.status) && scheduled.repeatEveryDays)) throw new Error("This scheduled campaign has already started or finished.");
     clearTimeout(scheduled.timer);
     scheduled.cancelRequested = true;
     scheduled.status = "cancelled";
