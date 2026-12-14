@@ -473,7 +473,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         try {
           const contactResult = await handleCampaignStudioRoute("/studio/audience/contact", { jid }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) }).catch(() => null);
           const recipientName = String(contactResult?.contact?.name || "there").slice(0, 80);
-          const msgText = applySpintax(state.template).replace(/\\{name\\}/gi, recipientName);
+          const msgText = applySpintax(state.template).replace(/\{name\}/gi, recipientName);
           await entry.sock.sendMessage(jid, { text: msgText });
           state.sent++;
           state.sentJids.push(jid);
