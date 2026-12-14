@@ -668,7 +668,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           `Campaign status: ${result.status}\nState storage: ${result.persistence === "durable" ? "Saved and recoverable" : "Not saved · progress may be lost if the bot restarts"}\nSent: ${result.sent || 0}/${result.total || 0}\nFailed: ${result.failed || 0}\nRemaining: ${result.remaining || 0}\nProgress: ${result.progressPercent || 0}%\nSuccess rate: ${result.successRate || 0}%\nUncertain delivery: ${result.uncertainRecipient || "none recorded"}\nRetryable failures: ${result.retryableFailures || 0}\nUncertain failures: ${result.uncertainFailures || 0}\n\nFAILURE BREAKDOWN\n${Object.entries(result.errorSummary || {}).map(([kind, count]) => `${kind}: ${count}`).join("\n") || "No failures recorded."}\n\nRECENT FAILURES\n${(result.recentErrors || []).slice(-5).map((item) => `${item.jid || "target"} · ${item.category || "other"} · ${String(item.error || "").slice(0, 100)}`).join("\n") || "None"}`,
           { reply_markup: menuKeyboard() }
         );
-      } else if (!route.startsWith("/studio/")) {
+      } else if (!route.startsWith("/studio/") && !["/campaign/history", "/campaign/optouts", "/campaign/optout", "/campaign/optin", "/campaign/queue"].includes(route)) {
         await say(chatId, `Campaign: ${result.status || (result.ok ? "started" : "unknown")}\n${result.total ? `Recipients: ${result.total}` : ""}`, { reply_markup: menuKeyboard() });
       }
       return result;
