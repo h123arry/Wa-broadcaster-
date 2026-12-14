@@ -1553,7 +1553,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return say(chatId, "AUDIENCE SEGMENT READY\nTag: " + tag + "\nEligible: " + result.total + "\nExcluded by 7-day frequency cap: " + result.excludedByFrequencyCap + "\n\nSend the campaign message now, or use @template:name. Personalization token: {name}. A final recipient and message review is required.");
     }
     if (text.startsWith("/audienceschedule ")) {
-      const parts = text.split(/\\s+/);
+      const parts = text.split(/\s+/);
       const minutes = Number(parts[1]);
       const repeat = String(parts[2] || "").toLowerCase();
       const tag = String(parts[3] || "").toLowerCase();
