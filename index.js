@@ -507,10 +507,11 @@ const httpServer = http.createServer((req, res) => {
   }
   let body = "";
   let bodyTooLarge = false;
+  const maxBodyBytes = pathname === "/telegram-command" ? 22 * 1024 * 1024 : 1024 * 1024;
   req.on("data", (chunk) => {
     if (bodyTooLarge) return;
     body += chunk;
-    if (Buffer.byteLength(body) > 1024 * 1024) {
+    if (Buffer.byteLength(body) > maxBodyBytes) {
       bodyTooLarge = true;
       res.writeHead(413, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ ok: false, error: "Request body exceeds 1 MB limit" }));
@@ -675,7 +676,7 @@ const httpServer = http.createServer((req, res) => {
 
       if (pathname === "/telegram-command") {
         if (!telegramController?.runDashboardCommand) throw new Error("Telegram bot controller is not enabled. Configure TELEGRAM_BOT_TOKEN on Render.");
-        const result = await telegramController.runDashboardCommand(payload.text);
+        const result = await telegramController.runDashboardCommand(payload.text, payload.media || null);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify(result));
       }
