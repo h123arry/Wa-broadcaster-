@@ -1274,8 +1274,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         if (!campaignText || campaignText.length > 4000) return say(chatId, "Campaign message must contain 1–4,000 characters.");
         const targets = vaultTask.targets;
         const pacing = campaignSettings.get(userKey) || { minDelayMs: 4000, maxDelayMs: 8000 };
-        pending.set(userKey, { type: "confirm_campaign", sessionId: vaultTask.sessionId, targets, text: campaignText, audienceTag: vaultTask.tag, expires: Date.now() + 5 * 60_000 });
-        return say(chatId, "VOID SPAM · CAMPAIGN REVIEW\\n\\nAudience tag: " + vaultTask.tag + "\\nConsent-eligible recipients: " + targets.length + "\\nFrequency cap: 7 days\\nPacing: " + (pacing.minDelayMs / 1000) + "–" + (pacing.maxDelayMs / 1000) + " seconds\\n\\nMessage preview:\\n" + campaignText.slice(0, 1800) + "\\n\\n{name} will be personalized from the audience record. Confirm this exact audience and message?", { reply_markup: { inline_keyboard: [[{ text: "Confirm campaign", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] } });
+        pending.set(userKey, { type: "confirm_campaign", sessionId: vaultTask.sessionId, targets, text: campaignText, audienceTag: vaultTask.tag, ...(media || {}), expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "VOID SPAM · CAMPAIGN REVIEW\\n\\nAudience tag: " + vaultTask.tag + "\\nConsent-eligible recipients: " + targets.length + "\\nFrequency cap: 7 days\\nMedia: " + (media?.mediaType || "text") + "\\nPacing: " + (pacing.minDelayMs / 1000) + "–" + (pacing.maxDelayMs / 1000) + " seconds\\n\\nMessage preview:\\n" + campaignText.slice(0, 1800) + "\\n\\n{name} will be personalized from the audience record. Confirm this exact audience and message?", { reply_markup: { inline_keyboard: [[{ text: "Confirm campaign", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] } });
       }
       if (vaultTask.type === "template_audience_tag") {
         const tag = text.trim().toLowerCase();
@@ -1423,6 +1423,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
 
     if ((task?.type === "campaign" || task?.type === "schedule_campaign") && task.expires >= now && !text.startsWith("/")) {
+      if (media && task.type === "schedule_campaign") return say(chatId, "Media campaigns are available for immediate sending only. Start a normal /gcast campaign to attach an image or video.");
       const splitAt = text.indexOf("|");
       if (splitAt < 0) {
         await say(chatId, "Use: recipient1,recipient2 | your message");
@@ -1453,6 +1454,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         text: campaignText,
         duplicateCount,
         scheduleInMs: task.scheduleInMs,
+        repeatEveryDays: task.repeatEveryDays || 0,
+        ...(media || {}),
         expires: Date.now() + 5 * 60_000,
       });
       const scheduled = task.type === "schedule_campaign";
@@ -1461,6 +1464,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         "📣 VOID SPAM · CAMPAIGN REVIEW",
         "",
         "Action: " + (scheduled ? "Schedule" : "Send now"),
+        "Media: " + (media?.mediaType || "text"),
         "Session: " + sectionLabel(task.sessionId, user.id),
         "Unique recipients: " + targets.length,
         "Duplicates removed: " + duplicateCount,
@@ -1834,6 +1838,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return runCampaignRoute("/campaign/start", chatId, userId, {
         targets: task.targets,
         text: task.text,
+        mediaBase64: task.mediaBase64,
+        mediaType: task.mediaType,
         ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
       }, task.sessionId);
     }
