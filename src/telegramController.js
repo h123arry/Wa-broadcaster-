@@ -1843,6 +1843,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return runCampaignRoute("/campaign/start", chatId, userId, {
         targets: task.targets,
         text: task.text,
+        audienceTag: task.audienceTag || undefined,
+        cooldownDays: 7,
         mediaBase64: task.mediaBase64,
         mediaType: task.mediaType,
         ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
