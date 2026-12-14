@@ -488,6 +488,15 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((value) => String(value).trim()).filter(Boolean))];
     const text = String(payload.text || "").trim();
     if (!targets.length || targets.length > 200 || !text || text.length > 4000) throw new Error("Queued campaign requires 1–200 explicit recipients and 1–4,000 characters of text.");
+    if (targets.some((target) => !/^[0-9-]{5,40}@(s\.whatsapp\.net|g\.us)$/.test(target))) throw new Error("Queued campaign recipients must be explicit WhatsApp JIDs.");
+    const minDelay = Number(payload.minDelayMs ?? 4000);
+    const maxDelay = Number(payload.maxDelayMs ?? 8000);
+    if (!Number.isFinite(minDelay) || !Number.isFinite(maxDelay) || minDelay < 3000 || maxDelay < minDelay || maxDelay > 120000) throw new Error("Campaign pacing must be 3–120 seconds, with maximum delay at least the minimum.");
+    if (payload.audienceTag) {
+      const segment = await handleCampaignStudioRoute("/studio/audience/resolve", { tag: payload.audienceTag, cooldownDays: Number(payload.cooldownDays) || 7 }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) });
+      const eligible = new Set(segment.targets);
+      if (!targets.some((target) => eligible.has(target))) throw new Error("No recipients remain eligible in this audience segment.");
+    }
     if (payload.mediaBase64 && isCampaignActive(sessionId)) throw new Error("Media campaigns cannot wait in the durable queue. Wait for the active job to finish, then send the media campaign.");
     if (!isCampaignActive(sessionId)) return handlePromoRoute("/campaign/start", payload, { sessionId, createOrGetSession });
     const queue = campaignQueues.get(String(sessionId)) || [];
