@@ -2164,8 +2164,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function runDashboardAction(rawData) {
-    const userId = [...ownerIds][0];
-    if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS before using Telegram controls in the web app.");
+    const userId = [...ownerIds].find((id) => /^\d+$/.test(id));
+    if (!userId || !isOwner(userId)) throw new Error("Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID before using Telegram controls in the web app.");
     const data = String(rawData || "").trim();
     if (!data || data.length > 64) throw new Error("Invalid Telegram control action.");
     const context = { userId, messages: [] };
