@@ -9,6 +9,7 @@ const campaigns = new Map();
 const legacyCampaignSessions = new Set();
 const campaignHistory = [];
 const campaignOptOuts = new Set();
+const campaignQueues = new Map();
 const scheduledCampaigns = new Map();
 const welcomeConfigs = new Map();
 const campaignMediaBuffers = new Map();
@@ -134,6 +135,10 @@ export async function restoreScheduledCampaigns(createOrGetSession) {
     campaignRows = Array.isArray(savedCampaignState) ? savedCampaignState : (savedCampaignState?.campaigns || []);
     for (const row of Array.isArray(savedCampaignState?.history) ? savedCampaignState.history : []) campaignHistory.push(row);
     for (const key of Array.isArray(savedCampaignState?.optOuts) ? savedCampaignState.optOuts : []) campaignOptOuts.add(String(key));
+    for (const [sessionId, jobs] of Array.isArray(savedCampaignState?.queues) ? savedCampaignState.queues : []) {
+      if (!sessionId || !Array.isArray(jobs)) continue;
+      campaignQueues.set(String(sessionId), jobs.filter((job) => job?.payload && Array.isArray(job.payload.targets) && !job.payload.mediaBase64).slice(0, 20));
+    }
   }
   await restoreCampaignStudio().catch((error) => console.error("[CAMPAIGN STUDIO RESTORE]", error?.message || error));
   for (const row of Array.isArray(campaignRows) ? campaignRows : []) {
@@ -225,6 +230,7 @@ async function persistCampaigns() {
     campaigns: rows,
     history,
     optOuts: [...campaignOptOuts],
+    queues: [...campaignQueues.entries()],
   });
   return true;
 }
@@ -294,6 +300,24 @@ export function getCampaignSnapshot(sessionId) {
     retryableFailures: (st.errors || []).filter((item) => item.retryable !== false).length,
     uncertainFailures: (st.errors || []).filter((item) => item.retryable === false).length,
   };
+}
+
+async function startNextQueuedCampaign(sessionId, createOrGetSession) {
+  const queue = campaignQueues.get(String(sessionId)) || [];
+  if (!queue.length || isCampaignActive(sessionId)) return null;
+  const next = queue.shift();
+  campaignQueues.set(String(sessionId), queue);
+  await persistCampaigns();
+  try {
+    const result = await handlePromoRoute("/campaign/start", next.payload, { sessionId, createOrGetSession });
+    return { ok: true, jobId: next.id, result };
+  } catch (error) {
+    next.status = "failed";
+    next.error = String(error?.message || error).slice(0, 240);
+    next.failedAt = new Date().toISOString();
+    await persistCampaigns().catch((saveError) => console.error("[CAMPAIGN QUEUE SAVE]", saveError?.message || saveError));
+    return { ok: false, jobId: next.id, error: next.error };
+  }
 }
 
 export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGetSession }) {
@@ -418,6 +442,48 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     scheduled.completedAt = new Date().toISOString();
     await persistScheduledCampaigns();
     return { ok: true, scheduleId, status: scheduled.status };
+  }
+
+  if (reqUrl === "/campaign/enqueue") {
+    const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((value) => String(value).trim()).filter(Boolean))];
+    const text = String(payload.text || "").trim();
+    if (!targets.length || targets.length > 200 || !text || text.length > 4000) throw new Error("Queued campaign requires 1–200 explicit recipients and 1–4,000 characters of text.");
+    if (payload.mediaBase64 && isCampaignActive(sessionId)) throw new Error("Media campaigns cannot wait in the durable queue. Wait for the active job to finish, then send the media campaign.");
+    if (!isCampaignActive(sessionId)) return handlePromoRoute("/campaign/start", payload, { sessionId, createOrGetSession });
+    const queue = campaignQueues.get(String(sessionId)) || [];
+    if (queue.length >= 20) throw new Error("Campaign queue is full (20 waiting jobs).");
+    const job = {
+      id: "cq_" + randomUUID(),
+      status: "queued",
+      createdAt: new Date().toISOString(),
+      payload: {
+        targets, text,
+        minDelayMs: payload.minDelayMs,
+        maxDelayMs: payload.maxDelayMs,
+        audienceTag: payload.audienceTag || null,
+        cooldownDays: Number(payload.cooldownDays) || 7,
+      },
+    };
+    queue.push(job);
+    campaignQueues.set(String(sessionId), queue);
+    try { await persistCampaigns(); }
+    catch (error) {
+      queue.pop();
+      throw new Error("Campaign was not queued because its checkpoint could not be saved: " + String(error?.message || error).slice(0, 180));
+    }
+    return { ok: true, status: "queued", jobId: job.id, queuePosition: queue.length, total: targets.length, persistence: isDurableStateConfigured() ? "durable" : "volatile" };
+  }
+
+  if (reqUrl === "/campaign/queue") {
+    const queue = campaignQueues.get(String(sessionId)) || [];
+    return { ok: true, queue: queue.map(({ payload, ...job }) => ({ ...job, total: payload.targets.length, audienceTag: payload.audienceTag || null })), persistence: isDurableStateConfigured() ? "durable" : "volatile" };
+  }
+
+  if (reqUrl === "/campaign/queue/start") {
+    const result = await startNextQueuedCampaign(sessionId, createOrGetSession);
+    if (!result) return { ok: true, status: "empty", queue: (campaignQueues.get(String(sessionId)) || []).length };
+    if (!result.ok) throw new Error("Queued campaign " + result.jobId + " could not start: " + result.error);
+    return { ok: true, status: "started", jobId: result.jobId, remaining: (campaignQueues.get(String(sessionId)) || []).length };
   }
 
   if (reqUrl === "/campaign/retry") {
@@ -583,6 +649,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       }
       await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
       campaignMediaBuffers.delete(sessionId);
+      await startNextQueuedCampaign(sessionId, createOrGetSession).catch((error) => console.error("[CAMPAIGN QUEUE START]", error?.message || error));
     })();
 
     return { ok: true, sessionId, status: "running", total: targets.length, suppressed: suppressedTargets.length, requestedTotal: requestedTargets.length };
