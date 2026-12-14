@@ -468,6 +468,28 @@ const httpServer = http.createServer((req, res) => {
       });
     return;
   }
+  if (req.method === "GET" && ["/manifest.webmanifest", "/sw.js", "/app-icon.png"].includes(pathname)) {
+    const assets = {
+      "/manifest.webmanifest": { file: "manifest.webmanifest", type: "application/manifest+json; charset=utf-8", cache: "public, max-age=3600" },
+      "/sw.js": { file: "sw.js", type: "application/javascript; charset=utf-8", cache: "no-cache" },
+      "/app-icon.png": { file: "file_00000000cc708243b65965c500829d5e.png", type: "image/png", cache: "public, max-age=86400" },
+    };
+    const asset = assets[pathname];
+    fs.readFile(path.join(process.cwd(), "public", asset.file))
+      .then((bytes) => {
+        res.writeHead(200, {
+          "Content-Type": asset.type,
+          "Cache-Control": asset.cache,
+          ...(pathname === "/sw.js" ? { "Service-Worker-Allowed": "/" } : {}),
+        });
+        res.end(bytes);
+      })
+      .catch(() => {
+        res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("App asset not found.");
+      });
+    return;
+  }
   if (req.method !== "POST") {
     res.writeHead(405, { "Content-Type": "application/json", Allow: "GET, POST" });
     return res.end(JSON.stringify({ ok: false, error: "Method not allowed. Open the dashboard at /" }));
