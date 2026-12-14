@@ -26,7 +26,7 @@ const optout = plugin.commands.find((item) => item.name === "aioptout");
 const detector = plugin.detectors[0];
 
 test("AI autopilot requires global owner enablement and each contact's explicit consent", async () => {
-  await store.updateExpansionState((state) => { state.aiAutoReply.aiSession = true; });
+  await store.updateExpansionState((state) => { state.aiAutoReply["ai-session"] = true; });
   assert.equal(await detector.test({ fromMe: false, isGroup: false, text: "Hello", sender: ctx.sender, sessionId: ctx.sessionId }), false);
 
   await optin.run(ctx);
