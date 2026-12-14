@@ -11,6 +11,7 @@ const campaignHistory = [];
 const campaignOptOuts = new Set();
 const scheduledCampaigns = new Map();
 const welcomeConfigs = new Map();
+const campaignMediaBuffers = new Map();
 const SCHEDULE_FILE = path.resolve(process.env.WA_SCHEDULE_FILE || "./data/scheduled-campaigns.json");
 let scheduleWriteQueue = Promise.resolve();
 let scheduleWriteSequence = 0;
@@ -331,6 +332,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
   if (reqUrl === "/campaign/schedule") {
     const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
+    if (payload.mediaBase64) throw new Error("Media campaigns are available for immediate sending only. Schedule a text campaign instead.");
     const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((v) => String(v).trim()).filter(Boolean))];
     const template = String(payload.text || "").trim();
     const delayMs = Number(payload.scheduleInMs);
@@ -422,9 +424,20 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     }
     if (template.length > 4000) throw new Error("Campaign text must be 4,000 characters or fewer.");
 
+    let mediaBuffer = null;
+    const mediaType = String(payload.mediaType || "").toLowerCase();
+    if (payload.mediaBase64) {
+      if (!["image", "video"].includes(mediaType)) throw new Error("Campaign media must be an image or video.");
+      if (typeof payload.mediaBase64 !== "string" || payload.mediaBase64.length > 21 * 1024 * 1024) throw new Error("Campaign media exceeds the 15 MB upload limit.");
+      mediaBuffer = Buffer.from(payload.mediaBase64, "base64");
+      if (!mediaBuffer.length || mediaBuffer.length > 15 * 1024 * 1024) throw new Error("Campaign media is empty or exceeds the 15 MB upload limit.");
+      campaignMediaBuffers.set(sessionId, { buffer: mediaBuffer, type: mediaType });
+    }
+
     const state = {
       sessionId,
       status: "running",
+      mediaType: mediaBuffer ? mediaType : "text",
       total: targets.length,
       requestedTotal: requestedTargets.length,
       suppressed: suppressedTargets.length,
@@ -474,7 +487,10 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           const contactResult = await handleCampaignStudioRoute("/studio/audience/contact", { jid }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) }).catch(() => null);
           const recipientName = String(contactResult?.contact?.name || "there").slice(0, 80);
           const msgText = applySpintax(state.template).replace(/\{name\}/gi, recipientName);
-          await entry.sock.sendMessage(jid, { text: msgText });
+          const media = campaignMediaBuffers.get(sessionId);
+          if (media?.buffer && media.type === "image") await entry.sock.sendMessage(jid, { image: media.buffer, caption: msgText });
+          else if (media?.buffer && media.type === "video") await entry.sock.sendMessage(jid, { video: media.buffer, caption: msgText });
+          else await entry.sock.sendMessage(jid, { text: msgText });
           state.sent++;
           state.sentJids.push(jid);
           await handleCampaignStudioRoute("/studio/audience/mark-sent", { jids: [jid] }, { sessionId, isOptedOut: (target) => isCampaignOptedOut(sessionId, target) }).catch((error) => console.error("[CAMPAIGN FREQUENCY CAP]", error?.message || error));
@@ -515,6 +531,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
         if (campaignHistory.length > 50) campaignHistory.splice(0, campaignHistory.length - 50);
       }
       await persistCampaigns().catch((error) => console.error("[CAMPAIGN STATE SAVE]", error?.message || error));
+      campaignMediaBuffers.delete(sessionId);
     })();
 
     return { ok: true, sessionId, status: "running", total: targets.length, suppressed: suppressedTargets.length, requestedTotal: requestedTargets.length };
