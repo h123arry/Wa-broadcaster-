@@ -28,6 +28,10 @@ let telegramController = null;
 const sessions = new Map();
 registerWhatsAppSessions(sessions);
 const dashboardSessions = new Map();
+// Recent WhatsApp messages power the live dashboard inbox. This is intentionally
+// bounded and process-local; it never writes private message content to disk.
+const inboxMessages = new Map();
+const INBOX_MESSAGE_LIMIT = 300;
 const activeLegacyBroadcasts = new Set();
 let defaultSessionId = "default";
 
@@ -177,11 +181,34 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       });
 
       sock.ev.on("messages.upsert", async ({ messages }) => {
+        // Keep a bounded preview of every event in the upsert batch, including
+        // outgoing messages, without persisting private message bodies to disk.
+        const recent = inboxMessages.get(sessionId) || [];
+        for (const inboxMsg of messages || []) {
+          if (!inboxMsg?.message || !inboxMsg.key?.remoteJid) continue;
+          const body = inboxMsg.message;
+          const preview = body.conversation || body.extendedTextMessage?.text ||
+            body.imageMessage?.caption || body.videoMessage?.caption ||
+            body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText ||
+            body.listResponseMessage?.title ||
+            (body.imageMessage ? "[Image]" : body.videoMessage ? "[Video]" : body.documentMessage ? "[Document]" : "[Message]");
+          recent.push({
+            id: String(inboxMsg.key.id || randomUUID()),
+            jid: String(inboxMsg.key.remoteJid),
+            chatName: String(inboxMsg.pushName || "").slice(0, 100),
+            sender: String(inboxMsg.key.participant || inboxMsg.key.remoteJid).slice(0, 100),
+            text: String(preview || "[Message]").slice(0, 4000),
+            fromMe: Boolean(inboxMsg.key.fromMe),
+            isGroup: String(inboxMsg.key.remoteJid).endsWith("@g.us"),
+            timestamp: Number(inboxMsg.messageTimestamp || Math.floor(Date.now() / 1000)) * 1000,
+          });
+        }
+        if (recent.length > INBOX_MESSAGE_LIMIT) recent.splice(0, recent.length - INBOX_MESSAGE_LIMIT);
+        inboxMessages.set(sessionId, recent);
         const msg = messages?.[0];
-        if (!msg?.message || msg.key?.fromMe) return;
-        const jid = msg.key.remoteJid;
+        if (!msg?.message) return;
+        const jid = msg.key?.remoteJid;
         if (!jid) return;
-        telegramController?.notifyIncomingMessage?.(sessionId, msg);
 
         const message = msg.message;
         const contextInfo =
@@ -202,6 +229,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           message.listResponseMessage?.title ||
           "";
         const sender = msg.key.participant || msg.key.remoteJid;
+        if (msg.key.fromMe) return;
+        telegramController?.notifyIncomingMessage?.(sessionId, msg);
         const isGroup = jid.endsWith("@g.us");
         const quoted = contextInfo.quotedMessage || {};
         const quotedText =
@@ -539,6 +568,23 @@ const httpServer = http.createServer((req, res) => {
           commands: engine.commands?.size || 0,
           lastDisconnectCode: entry.lastDisconnectCode,
         }));
+      }
+
+      if (pathname === "/inbox") {
+        const recent = inboxMessages.get(sessionId) || [];
+        const requestedJid = String(payload.jid || "").trim();
+        const selected = requestedJid ? recent.filter((item) => item.jid === requestedJid) : recent;
+        const byChat = new Map();
+        for (const item of recent) {
+          const previous = byChat.get(item.jid);
+          if (!previous || item.timestamp >= previous.timestamp) {
+            byChat.set(item.jid, { jid: item.jid, name: item.chatName || item.jid, isGroup: item.isGroup, lastMessage: item.text, timestamp: item.timestamp });
+          }
+        }
+        const chats = [...byChat.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
+        const messages = selected.slice(-100);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: "recent-live-session-only" }));
       }
 
       if (pathname === "/groups") {
