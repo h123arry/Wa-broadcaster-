@@ -126,6 +126,12 @@ export async function handleCampaignStudioRoute(route, payload = {}, { sessionId
     return { ok: true, removed: before - state.audience.length, total: state.audience.length };
   }
 
+  if (route === "/studio/audience/contact") {
+    const jid = normalizeJid(payload.jid);
+    const row = state.audience.find((item) => item.jid === jid);
+    return { ok: true, contact: row ? { jid: row.jid, name: row.name, tags: row.tags, consent: row.consent, status: row.status } : null };
+  }
+
   if (route === "/studio/audience/mark-sent") {
     const jids = [...new Set((Array.isArray(payload.jids) ? payload.jids : []).map(normalizeJid))];
     const now = new Date().toISOString();
