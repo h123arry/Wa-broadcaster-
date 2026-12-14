@@ -100,7 +100,10 @@ test("campaign opt-outs are scoped to the selected WhatsApp session", async () =
   await promo.handlePromoRoute("/campaign/optout", { target }, ctx);
   assert.equal(promo.isCampaignOptedOut(ctx.sessionId, target), true);
   assert.equal(promo.isCampaignOptedOut("tg_20002", target), false);
-  await promo.handlePromoRoute("/campaign/optin", { target }, ctx);
+  await promo.handlePromoRoute("/studio/audience/import", { contacts: [{
+    jid: target, name: "Test contact", tags: ["test"], consent: true, consentSource: "Renewed website opt-in",
+  }] }, ctx);
+  await promo.handlePromoRoute("/campaign/optin", { target, consentSource: "Renewed website opt-in" }, ctx);
   assert.equal(promo.isCampaignOptedOut(ctx.sessionId, target), false);
 });
 
