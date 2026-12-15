@@ -55,6 +55,7 @@ export function validateOwnMessageAction(item, action, now = Date.now()) {
   if (!item || !item.fromMe || !item.rawKey?.fromMe || !item.rawKey?.id) {
     return { ok: false, error: "You can only change messages sent by this WhatsApp account." };
   }
+  if (item.isDeleted) return { ok: false, error: "This message has already been deleted." };
   if (!Number.isFinite(item.timestamp) || item.timestamp > now + 60_000) {
     return { ok: false, error: "The message timestamp is not valid." };
   }
