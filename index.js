@@ -845,6 +845,13 @@ const httpServer = http.createServer((req, res) => {
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const statusText = String(payload.text || "").trim();
         const media = payload.media && typeof payload.media === "object" ? payload.media : null;
+        const statusRecipients = [...new Set((Array.isArray(payload.recipients) ? payload.recipients : [])
+          .map((value) => String(value || "").trim())
+          .map((value) => /^\d{8,15}$/.test(value) ? value + "@s.whatsapp.net" : value))];
+        if (!statusRecipients.length || statusRecipients.length > 100 ||
+            statusRecipients.some((jid) => !/^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(jid))) {
+          throw new Error("Choose 1–100 explicit WhatsApp contacts using phone numbers with country codes.");
+        }
         if (statusText.length > 700) throw new Error("A WhatsApp status caption must be 700 characters or fewer.");
         if (!statusText && !media) throw new Error("Write a status update or choose an image/video.");
         let statusPayload;
@@ -866,9 +873,12 @@ const httpServer = http.createServer((req, res) => {
         } else {
           statusPayload = { text: statusText };
         }
-        await entry.sock.sendMessage("status@broadcast", statusPayload);
+        await entry.sock.sendMessage("status@broadcast", statusPayload, {
+          statusJidList: statusRecipients,
+          broadcast: true,
+        });
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, posted: true, type: statusType }));
+        return res.end(JSON.stringify({ ok: true, sessionId, submitted: true, type: statusType, recipientCount: statusRecipients.length, verificationNote: "Check the linked WhatsApp device to confirm the status is visible." }));
       }
 
       if (pathname === "/broadcast") {
