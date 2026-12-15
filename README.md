@@ -21,7 +21,7 @@ The private dashboard at `/` is an installable Progressive Web App (PWA). It kee
 - Live contact/group presence indicators for online, typing and recording states while a conversation is open; presence is transient and cleared on disconnect.
 - Per-account contact favorites, private notes and labels stored in D1.
 - Admin-only group subject/description updates and participant add, remove, promote and demote controls with server-side admin verification.
-- Inbox-first app mode after login, compact mobile bottom navigation, safe-area spacing, Enter-to-send with Shift+Enter for new lines, scroll-position preservation, and playback-safe live refresh.
+- Inbox-first app mode after login, compact mobile bottom navigation, safe-area spacing, Enter-to-send with Shift+Enter for new lines, scroll-position preservation, and playback-safe live refresh. The chat-mode navigation prioritizes Chats, Contacts, Groups, Status and More; administrative controls remain available under More.
 - Per-chat unread message counts derived from incoming messages that have not been marked read.
 - Recent inbox history and per-session chat organization (pin, archive, unread) backed by the existing Cloudflare D1 state store when configured.
 - Native WhatsApp message forwarding for live messages still available in the linked session's bounded memory window; older restored previews remain readable but cannot be forwarded without the original WhatsApp payload.
