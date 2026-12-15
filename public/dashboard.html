@@ -146,7 +146,16 @@ function renderInbox(data){
  const chat=(data.chats||[]).find(x=>x.jid===selectedInboxJid);
  $('inboxChatTitle').textContent=chat?.name||selectedInboxName||(selectedInboxJid?selectedInboxJid.split('@')[0]:'Select a conversation');
  if(chat)selectedInboxName=chat.name||chat.jid;
- $('inboxChatMeta').textContent=chat?(chat.isGroup?'Group conversation':'Private conversation')+' · '+chat.jid:(selectedInboxJid?'New conversation · '+selectedInboxJid:'Your WhatsApp conversations');
+ const presence=data.presence||null;
+ let presenceLabel='';
+ if(presence){
+  if(chat?.isGroup){const active=Number(presence.typingCount||0);const online=Number(presence.onlineCount||0);presenceLabel=[active?active+' typing':'',online?online+' online':''].filter(Boolean).join(' · ')}
+  else if(presence.state==='typing')presenceLabel='typing…';
+  else if(presence.state==='recording')presenceLabel='recording audio…';
+  else if(presence.state==='online')presenceLabel='online';
+  else if(presence.lastSeen){const stamp=Number(presence.lastSeen);presenceLabel='last seen '+new Date(stamp>1e12?stamp:stamp*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}
+ }
+ $('inboxChatMeta').textContent=(chat?(chat.isGroup?'Group conversation':'Private conversation')+' · '+chat.jid:(selectedInboxJid?'New conversation · '+selectedInboxJid:'Your WhatsApp conversations'))+(presenceLabel?' · '+presenceLabel:'');
  $('inboxPollToggle').classList.toggle('hidden',!chat?.isGroup);
  const thread=$('inboxMessages');thread.replaceChildren();
  if(!selectedInboxJid){const empty=document.createElement('div');empty.className='muted';empty.textContent='Choose a conversation to see your messages.';thread.append(empty);return}
