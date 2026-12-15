@@ -837,7 +837,7 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/inbox-chat-action") {
         const jid = String(payload.jid || "").trim();
         const action = String(payload.action || "");
-        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
         if (!["pin", "archive", "unread"].includes(action)) throw new Error("Choose pin, archive or unread.");
         if (!isInboxHistoryConfigured()) throw new Error("Chat organization needs the configured Cloudflare D1 store.");
         const state = await loadInboxChatState(sessionId);
