@@ -881,8 +881,14 @@ const httpServer = http.createServer((req, res) => {
           rawAvailable: Boolean(rawMessage && !preview.isDeleted),
           ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
         }));
+        const chatState = isInboxHistoryConfigured() ? await loadInboxChatState(sessionId) : {};
+        if (payload.markRead && requestedJid && chatState[requestedJid]?.unread) {
+          chatState[requestedJid].unread = false;
+          chatState[requestedJid].updatedAt = Date.now();
+          await saveInboxChatState(sessionId, chatState);
+        }
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        const chatState = isInboxHistoryConfigured() ? await loadInboxChatState(sessionId) : {};\n        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, chatState, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
+        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, chatState, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
       }
 
       if (pathname === "/groups") {
