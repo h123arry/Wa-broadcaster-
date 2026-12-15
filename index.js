@@ -215,6 +215,15 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
             fromMe: Boolean(inboxMsg.key.fromMe),
             isGroup: String(inboxMsg.key.remoteJid).endsWith("@g.us"),
             timestamp: Number(inboxMsg.messageTimestamp || Math.floor(Date.now() / 1000)) * 1000,
+            // Keep the original message only in bounded process memory so the browser can
+            // request a genuine WhatsApp quoted reply without storing message history.
+            rawKey: inboxMsg.key ? {
+              remoteJid: String(inboxMsg.key.remoteJid || ""),
+              id: String(inboxMsg.key.id || ""),
+              fromMe: Boolean(inboxMsg.key.fromMe),
+              ...(inboxMsg.key.participant ? { participant: String(inboxMsg.key.participant) } : {}),
+            } : null,
+            rawMessage: inboxMsg.message,
           });
         }
         if (recent.length > INBOX_MESSAGE_LIMIT) recent.splice(0, recent.length - INBOX_MESSAGE_LIMIT);
@@ -654,7 +663,7 @@ const httpServer = http.createServer((req, res) => {
           }
         }
         const chats = [...byChat.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
-        const messages = selected.slice(-100);
+        const messages = selected.slice(-100).map(({ rawKey, rawMessage, ...preview }) => preview);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: "recent-live-session-only" }));
       }
@@ -766,9 +775,41 @@ const httpServer = http.createServer((req, res) => {
         if (!messageText.trim() || messageText.length > 4000) throw new Error("Message text must contain 1–4,000 characters.");
         if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 120000) throw new Error("Delay must be between 0 and 120 seconds.");
         if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
-        await entry.sock.sendMessage(jid, { text: messageText });
+        const sendContent = { text: messageText };
+        const mentionNumbers = [...new Set([...messageText.matchAll(/@([1-9][0-9]{7,14})/g)].map((match) => match[1]))];
+        if (mentionNumbers.length > 10) throw new Error("Mention up to 10 people in one message.");
+        if (jid.endsWith("@g.us") && mentionNumbers.length) {
+          const metadata = await entry.sock.groupMetadata(jid);
+          const memberJids = new Set((metadata.participants || []).map((participant) => String(participant.id || "")));
+          const mentionJids = mentionNumbers.map((number) => number + "@s.whatsapp.net");
+          if (mentionJids.some((mentionJid) => !memberJids.has(mentionJid))) {
+            throw new Error("Every mentioned person must be a current participant in this group.");
+          }
+          sendContent.mentions = mentionJids;
+        } else if (mentionNumbers.length) {
+          throw new Error("Mentions are available inside a WhatsApp group conversation.");
+        }
+        const quoteId = String(payload.quoteId || "").trim();
+        let sendOptions = {};
+        if (quoteId) {
+          const recent = inboxMessages.get(sessionId) || [];
+          const quoted = recent.find((item) => item.id === quoteId && item.jid === jid && item.rawKey && item.rawMessage);
+          if (!quoted) throw new Error("That message is no longer available to reply to. Refresh the conversation and try again.");
+          sendOptions.quoted = { key: quoted.rawKey, message: quoted.rawMessage };
+        }
+        await entry.sock.sendMessage(jid, sendContent, sendOptions);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId }));
+      }
+
+      if (pathname === "/status") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const statusText = String(payload.text || "").trim();
+        if (!statusText || statusText.length > 700) throw new Error("A WhatsApp text status must contain 1–700 characters.");
+        await entry.sock.sendMessage("status@broadcast", { text: statusText });
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, posted: true, type: "text" }));
       }
 
       if (pathname === "/broadcast") {
