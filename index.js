@@ -8,7 +8,8 @@ import pino from "pino";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
-  useMultiFileAuthState,\n  downloadMediaMessage,
+  useMultiFileAuthState,
+  downloadMediaMessage,
 } from "@whiskeysockets/baileys";
 import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
@@ -759,7 +760,7 @@ const httpServer = http.createServer((req, res) => {
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const jid = String(payload.jid || "").trim();
         const messageId = String(payload.messageId || "").trim();
-        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
         const target = findRecentMessage(inboxMessages.get(sessionId), jid, messageId);
         if (!target?.rawMessage || !target.rawKey || target.isDeleted) throw new Error("This media is no longer available in the live session cache.");
         const content = unwrapMessageContent(target.rawMessage);
@@ -767,7 +768,7 @@ const httpServer = http.createServer((req, res) => {
         if (!mediaKind) throw new Error("This message does not contain downloadable media.");
         const mediaNode = content[mediaKind + "Message"];
         const mimeType = String(mediaNode?.mimetype || "");
-        const allowed = /^(?:image\\/(?:jpeg|png|webp|gif)|video\\/mp4|audio\\/(?:ogg|mpeg|mp4|webm)|application\\/pdf)$/i;
+        const allowed = /^(?:image\/(?:jpeg|png|webp|gif)|video\/mp4|audio\/(?:ogg|mpeg|mp4|webm)|application\/pdf)$/i;
         if (!allowed.test(mimeType)) throw new Error("This media type is not supported in the web inbox.");
         const message = { key: target.rawKey, message: target.rawMessage, messageTimestamp: Math.floor(Number(target.timestamp || Date.now()) / 1000) };
         const buffer = await downloadMediaMessage(message, "buffer", {}, { logger: pino({ level: "silent" }), reuploadRequest: entry.sock.updateMediaMessage });
