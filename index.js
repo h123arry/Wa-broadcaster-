@@ -992,6 +992,44 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, groups: list }));
       }
 
+      if (pathname === "/group-action") {
+        const groupJid = String(payload.jid || "").trim();
+        if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
+        if (!Object.prototype.hasOwnProperty.call(groups || {}, groupJid)) throw new Error("This group is not part of the selected WhatsApp account.");
+        const metadata = await entry.sock.groupMetadata(groupJid);
+        const ownNumber = String(entry.sock.user.id || "").split(":")[0].split("@")[0];
+        const ownParticipant = (metadata.participants || []).find((participant) => String(participant.id || "").split(":")[0].split("@")[0] === ownNumber);
+        if (!ownParticipant?.admin) throw new Error("Only a group admin can change this group's settings or participants.");
+        const action = String(payload.action || "");
+        if (action === "subject") {
+          const subject = String(payload.value || "").trim();
+          if (!subject || subject.length > 100) throw new Error("Group names must contain 1–100 characters.");
+          await entry.sock.groupUpdateSubject(groupJid, subject);
+        } else if (action === "description") {
+          const description = String(payload.value || "").trim();
+          if (description.length > 512) throw new Error("Group descriptions must be 512 characters or fewer.");
+          await entry.sock.groupUpdateDescription(groupJid, description);
+        } else if (action === "participants") {
+          const operation = String(payload.operation || "");
+          if (!["add", "remove", "promote", "demote"].includes(operation)) throw new Error("Choose add, remove, promote or demote.");
+          const numbers = [...new Set((Array.isArray(payload.participants) ? payload.participants : []).map((value) => String(value || "").trim()).filter(Boolean))];
+          if (!numbers.length || numbers.length > 10 || numbers.some((value) => !/^(?:[1-9][0-9]{7,14}|[1-9][0-9]{7,14}@s\\.whatsapp\\.net)$/.test(value))) throw new Error("Enter 1–10 valid phone numbers or WhatsApp contact JIDs.");
+          const participants = numbers.map((value) => value.includes("@") ? value : value + "@s.whatsapp.net");
+          const memberSet = new Set((metadata.participants || []).map((participant) => String(participant.id || "").split(":")[0] + "@s.whatsapp.net"));
+          if (participants.some((jid) => jid.split(":")[0] === String(entry.sock.user.id || "").split(":")[0])) throw new Error("You cannot remove or change your own admin role here.");
+          if (operation !== "add" && participants.some((jid) => !memberSet.has(jid))) throw new Error("Every selected contact must already be a group participant.");
+          if (operation === "add" && participants.some((jid) => memberSet.has(jid))) throw new Error("One or more selected contacts are already in this group.");
+          await entry.sock.groupParticipantsUpdate(groupJid, participants, operation);
+        } else {
+          throw new Error("Choose a supported group action.");
+        }
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, groupJid, action, updated: true }));
+      }
+
       if (pathname === "/group-detail") {
         const groupJid = String(payload.jid || "").trim();
         if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
@@ -1001,6 +1039,8 @@ const httpServer = http.createServer((req, res) => {
         if (!Object.prototype.hasOwnProperty.call(groups || {}, groupJid)) throw new Error("This group is not part of the selected WhatsApp account.");
         const metadata = await entry.sock.groupMetadata(groupJid);
         const allParticipants = metadata.participants || [];
+        const ownNumber = String(entry.sock.user?.id || "").split(":")[0].split("@")[0];
+        const ownParticipant = allParticipants.find((participant) => String(participant.id || "").split(":")[0].split("@")[0] === ownNumber);
         const participants = allParticipants.slice(0, 500).map((participant) => ({
           id: String(participant.id || ""),
           admin: participant.admin || null,
@@ -1012,7 +1052,7 @@ const httpServer = http.createServer((req, res) => {
             id: metadata.id, subject: metadata.subject || groups[groupJid]?.subject || "WhatsApp group",
             description: metadata.desc || "", owner: metadata.owner || null,
             creation: metadata.creation || null, size: allParticipants.length,
-            announce: Boolean(metadata.announce), restrict: Boolean(metadata.restrict),
+            announce: Boolean(metadata.announce), restrict: Boolean(metadata.restrict), canAdmin: Boolean(ownParticipant?.admin),
             participants, participantsTruncated: allParticipants.length > participants.length,
           }
         }));
