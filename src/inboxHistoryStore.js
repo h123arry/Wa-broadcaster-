@@ -56,3 +56,34 @@ export async function saveInboxHistory(sessionId, messages) {
     if (pendingWrites.get(key) === next) pendingWrites.delete(key);
   }
 }
+
+const CHAT_STATE_LIMIT = 500;
+
+function safeChatState(value) {
+  const result = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return result;
+  for (const [jid, item] of Object.entries(value).slice(0, CHAT_STATE_LIMIT)) {
+    if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) continue;
+    if (!item || typeof item !== "object") continue;
+    result[jid] = {
+      pinned: Boolean(item.pinned),
+      archived: Boolean(item.archived),
+      unread: Boolean(item.unread),
+      updatedAt: Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now(),
+    };
+  }
+  return result;
+}
+
+export async function loadInboxChatState(sessionId) {
+  if (!isDurableStateConfigured()) return {};
+  const stored = await readDurableState("void_spam_inbox_chat_state:" + String(sessionId || "default"), {});
+  return safeChatState(stored);
+}
+
+export async function saveInboxChatState(sessionId, value) {
+  if (!isDurableStateConfigured()) return false;
+  const safe = safeChatState(value);
+  await writeDurableState("void_spam_inbox_chat_state:" + String(sessionId || "default"), safe);
+  return true;
+}
