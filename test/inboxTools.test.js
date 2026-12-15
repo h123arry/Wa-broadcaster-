@@ -57,3 +57,9 @@ test("group receipt summaries count recipients without exposing their identifier
     c: { played: true },
   }), { delivered: 3, read: 2, played: 1 });
 });
+
+test("deleted messages cannot be edited or deleted again", () => {
+  const item = { fromMe: true, isDeleted: true, timestamp: Date.now(), rawKey: { id: "gone", fromMe: true } };
+  assert.equal(validateOwnMessageAction(item, "delete").ok, false);
+  assert.equal(validateOwnMessageAction(item, "edit").ok, false);
+});
