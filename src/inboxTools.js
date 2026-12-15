@@ -92,3 +92,12 @@ export function validatePoll(name, values, selectableCount = 1) {
   }
   return { ok: true, question, options, selectableCount: count };
 }
+
+export function summarizeGroupReceipts(receipts = {}) {
+  const values = Object.values(receipts || {});
+  return {
+    delivered: values.filter((receipt) => receipt?.delivered || receipt?.read || receipt?.played).length,
+    read: values.filter((receipt) => receipt?.read || receipt?.played).length,
+    played: values.filter((receipt) => receipt?.played).length,
+  };
+}
