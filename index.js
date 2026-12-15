@@ -31,8 +31,8 @@ const sessions = new Map();
 const browserSessions = new Set(["default"]);
 registerWhatsAppSessions(sessions);
 const dashboardSessions = new Map();
-// Recent WhatsApp messages power the live dashboard inbox. This is intentionally
-// bounded and process-local; it never writes private message content to disk.
+// Recent WhatsApp messages power the live dashboard inbox. Raw WhatsApp payloads
+// stay bounded in process memory; only sanitized previews may be persisted to D1.
 const inboxMessages = new Map();
 const inboxContacts = new Map();
 const inboxHistoryLoaded = new Map();
@@ -67,7 +67,7 @@ function persistInboxHistory(sessionId) {
   if (!isInboxHistoryConfigured()) return;
   // Restore first so an early live event cannot overwrite history before it is loaded.
   restoreInboxHistory(sessionId)
-    .then(() => saveInboxHistory(sessionId, inboxMessages.get(sessionId) || []))
+    .then((restored) => restored ? saveInboxHistory(sessionId, inboxMessages.get(sessionId) || []) : false)
     .catch((error) => {
       console.error("[INBOX HISTORY] Save failed for " + sessionId + ":", error?.message || error);
     });
