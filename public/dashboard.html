@@ -85,7 +85,8 @@ document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset
 async function refresh(){try{statusData=await api('/status',{sessionId:selectedSessionId()});$('heroSession').textContent=statusData.user?.name||statusData.user?.id||'WhatsApp workspace';$('heroMeta').textContent=(statusData.user?.id||'No WhatsApp account paired')+' · '+(statusData.groupCount??0)+' groups available';$('heroStatus').textContent=statusData.connected?'● Connected':'● Not connected';$('waState').innerHTML='<span class="dot '+(statusData.connected?'ok':'bad')+'"></span>'+(statusData.connected?'Connected':'Not connected');$('waAccount').textContent=statusData.user?.id||statusData.status||'No account linked';$('groupCount').textContent=statusData.groupCount??'0';$('commandCount').textContent=statusData.commands??'—'}catch(e){$('waState').textContent='Unavailable';$('waAccount').textContent=e.message}}
 let selectedInboxJid='';
 let selectedQuoteId='';
-let lastInboxData=null;\nlet inboxMediaCache=new Map();
+let lastInboxData=null;
+let inboxMediaCache=new Map();
 let inboxChatFilter='all';
 let contactRows=[];
 let selectedInboxName='';
