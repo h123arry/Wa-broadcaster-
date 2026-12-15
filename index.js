@@ -793,9 +793,11 @@ const httpServer = http.createServer((req, res) => {
         if (entry?.sock?.user && selected.length && typeof entry.sock.readMessages === "function") {
           const unread = selected.filter((item) => !item.fromMe && !item.readMarkedAt && item.rawKey).map((item) => item.rawKey);
           if (unread.length) {
-            await entry.sock.readMessages(unread).catch(() => {});
-            const markedAt = Date.now();
-            for (const item of selected) if (!item.fromMe && !item.readMarkedAt && item.rawKey) item.readMarkedAt = markedAt;
+            const marked = await entry.sock.readMessages(unread).then(() => true).catch(() => false);
+            if (marked) {
+              const markedAt = Date.now();
+              for (const item of selected) if (!item.fromMe && !item.readMarkedAt && item.rawKey) item.readMarkedAt = markedAt;
+            }
           }
         }
         const messages = selected.slice(-100).map(({ rawKey, rawMessage, groupReceipts, ...preview }) => ({
