@@ -9,13 +9,14 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   useMultiFileAuthState,
+  downloadMediaMessage,
 } from "@whiskeysockets/baileys";
 import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
-import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState } from "./src/inboxHistoryStore.js";
+import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState } from "./src/inboxHistoryStore.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -35,6 +36,8 @@ const dashboardSessions = new Map();
 // stay bounded in process memory; only sanitized previews may be persisted to D1.
 const inboxMessages = new Map();
 const inboxContacts = new Map();
+const inboxPresence = new Map();
+const inboxPresenceSubscribed = new Map();
 const inboxHistoryLoaded = new Map();
 const INBOX_MESSAGE_LIMIT = 300;
 const INBOX_CONTACT_LIMIT = 500;
@@ -175,6 +178,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       entry.pairingReady = false;
       entry.pairingReadyPromise = new Promise((resolve) => { entry.resolvePairingReady = resolve; });
       const { state, saveCreds } = await useMultiFileAuthState(authDir);
+      inboxPresenceSubscribed.set(sessionId, new Set());
       const sock = makeWASocket({
         auth: state,
         logger: pino({ level: "silent" }),
@@ -214,6 +218,19 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
         persistInboxHistory(sessionId);
       });
 
+      sock.ev.on("presence.update", ({ id, presences }) => {
+        const jid = String(id || "");
+        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) return;
+        const rows = Object.values(presences || {});
+        const active = rows.filter((item) => ["composing", "recording"].includes(String(item?.lastKnownPresence || "")));
+        const online = rows.filter((item) => String(item?.lastKnownPresence || "") === "available");
+        const lastSeenValues = rows.map((item) => Number(item?.lastSeen || 0)).filter((value) => Number.isFinite(value) && value > 0);
+        const state = active.some((item) => item.lastKnownPresence === "recording") ? "recording" : active.length ? "typing" : online.length ? "online" : "offline";
+        let cache = inboxPresence.get(sessionId);
+        if (!cache) { cache = new Map(); inboxPresence.set(sessionId, cache); }
+        cache.set(jid, { state, typingCount: active.length, onlineCount: online.length, lastSeen: lastSeenValues.length ? Math.max(...lastSeenValues) : null, updatedAt: Date.now() });
+      });
+
       sock.ev.on("message-receipt.update", (updates) => {
         const recent = inboxMessages.get(sessionId) || [];
         for (const event of updates || []) {
@@ -241,6 +258,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           console.log(`[${sessionId}] WhatsApp pairing handshake is ready.`);
         }
         if (connection === "close") {
+          inboxPresence.delete(sessionId);
+          inboxPresenceSubscribed.delete(sessionId);
           entry.pairingInFlight = false;
           entry.pairingCodeIssuedAt = 0;
           const statusCode = lastDisconnect?.error?.output?.statusCode ?? null;
@@ -754,6 +773,30 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, action, messageId }));
       }
 
+      if (pathname === "/inbox-media") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const jid = String(payload.jid || "").trim();
+        const messageId = String(payload.messageId || "").trim();
+        if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        const target = findRecentMessage(inboxMessages.get(sessionId), jid, messageId);
+        if (!target?.rawMessage || !target.rawKey || target.isDeleted) throw new Error("This media is no longer available in the live session cache.");
+        const content = unwrapMessageContent(target.rawMessage);
+        const mediaKind = content.imageMessage ? "image" : content.videoMessage ? "video" : content.audioMessage ? "audio" : content.documentMessage ? "document" : content.stickerMessage ? "sticker" : "";
+        if (!mediaKind) throw new Error("This message does not contain downloadable media.");
+        const mediaNode = content[mediaKind + "Message"];
+        const mimeType = String(mediaNode?.mimetype || "").split(";")[0].trim();
+        const allowed = /^(?:image\/(?:jpeg|png|webp|gif)|video\/mp4|audio\/(?:ogg|mpeg|mp4|webm)|application\/pdf)$/i;
+        if (!allowed.test(mimeType)) throw new Error("This media type is not supported in the web inbox.");
+        const declaredSize = Number(mediaNode?.fileLength || 0);
+        if (declaredSize > 15 * 1024 * 1024) throw new Error("Media exceeds the 15 MB inbox preview limit.");
+        const message = { key: target.rawKey, message: target.rawMessage, messageTimestamp: Math.floor(Number(target.timestamp || Date.now()) / 1000) };
+        const buffer = await downloadMediaMessage(message, "buffer", {}, { logger: pino({ level: "silent" }), reuploadRequest: entry.sock.updateMediaMessage });
+        if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > 15 * 1024 * 1024) throw new Error("Media is empty or exceeds the 15 MB preview limit.");
+        res.writeHead(200, { "Content-Type": mimeType, "Content-Length": buffer.length, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" });
+        return res.end(buffer);
+      }
+
       if (pathname === "/forward-message") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
@@ -783,6 +826,32 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, posted: true }));
       }
 
+      if (pathname === "/contact-action") {
+        const jid = String(payload.jid || "").trim();
+        const action = String(payload.action || "");
+        if (!/^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(jid)) throw new Error("A valid WhatsApp contact is required.");
+        if (!["favorite", "note", "label"].includes(action)) throw new Error("Choose favorite, note or label.");
+        if (!isInboxHistoryConfigured()) throw new Error("Contact organization needs the configured Cloudflare D1 store.");
+        const state = await loadInboxContactState(sessionId);
+        const current = state[jid] || { favorite: false, note: "", label: "" };
+        if (action === "favorite") current.favorite = typeof payload.value === "boolean" ? payload.value : !current.favorite;
+        if (action === "note") {
+          const note = String(payload.value || "").trim();
+          if (note.length > 240) throw new Error("Contact notes must be 240 characters or fewer.");
+          current.note = note;
+        }
+        if (action === "label") {
+          const label = String(payload.value || "").trim();
+          if (label.length > 40) throw new Error("Contact labels must be 40 characters or fewer.");
+          current.label = label;
+        }
+        current.updatedAt = Date.now();
+        state[jid] = current;
+        await saveInboxContactState(sessionId, state);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, jid, state: current }));
+      }
+
       if (pathname === "/contacts") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
@@ -794,8 +863,9 @@ const httpServer = http.createServer((req, res) => {
           }
         }
         const contacts = [...cache.values()].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name, notify, verifiedName }) => ({ id, name, notify, verifiedName }));
+        const contactState = isInboxHistoryConfigured() ? await loadInboxContactState(sessionId) : {};
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, contacts, source: "linked-session-contact-events-and-recent-conversations" }));
+        return res.end(JSON.stringify({ ok: true, sessionId, contacts, contactState, source: "linked-session-contact-events-and-recent-conversations" }));
       }
 
       if (pathname === "/react") {
@@ -856,11 +926,30 @@ const httpServer = http.createServer((req, res) => {
         const recent = inboxMessages.get(sessionId) || [];
         const requestedJid = String(payload.jid || "").trim();
         const selected = requestedJid ? recent.filter((item) => item.jid === requestedJid) : recent;
+        if (requestedJid.endsWith("@s.whatsapp.net")) {
+          const subscribed = inboxPresenceSubscribed.get(sessionId) || new Set();
+          if (!subscribed.has(requestedJid)) {
+            const presenceEntry = await getOrRestoreSession(sessionId);
+            if (presenceEntry?.sock?.presenceSubscribe) {
+              await presenceEntry.sock.presenceSubscribe(requestedJid).catch(() => {});
+              subscribed.add(requestedJid);
+              inboxPresenceSubscribed.set(sessionId, subscribed);
+            }
+          }
+        }
         const byChat = new Map();
         for (const item of recent) {
           const previous = byChat.get(item.jid);
-          if (!previous || item.timestamp >= previous.timestamp) {
-            byChat.set(item.jid, { jid: item.jid, name: item.chatName || item.jid, isGroup: item.isGroup, lastMessage: item.text, timestamp: item.timestamp });
+          const unreadCount = !item.fromMe && !item.readMarkedAt ? 1 : 0;
+          if (!previous) {
+            byChat.set(item.jid, { jid: item.jid, name: item.chatName || item.jid, isGroup: item.isGroup, lastMessage: item.text, timestamp: item.timestamp, unreadCount });
+          } else {
+            previous.unreadCount += unreadCount;
+            if (item.timestamp >= previous.timestamp) {
+              previous.name = item.chatName || item.jid;
+              previous.lastMessage = item.text;
+              previous.timestamp = item.timestamp;
+            }
           }
         }
         const chats = [...byChat.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
@@ -876,19 +965,26 @@ const httpServer = http.createServer((req, res) => {
             }
           }
         }
-        const messages = selected.slice(-100).map(({ rawKey, rawMessage, groupReceipts, ...preview }) => ({
-          ...preview,
-          rawAvailable: Boolean(rawMessage && !preview.isDeleted),
-          ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
-        }));
+        const messages = selected.slice(-100).map(({ rawKey, rawMessage, groupReceipts, ...preview }) => {
+          const content = rawMessage ? unwrapMessageContent(rawMessage) : {};
+          const mediaKind = content.imageMessage ? "image" : content.videoMessage ? "video" : content.audioMessage ? "audio" : content.documentMessage ? "document" : content.stickerMessage ? "sticker" : "";
+          const mediaNode = mediaKind ? content[mediaKind + "Message"] : null;
+          return {
+            ...preview,
+            rawAvailable: Boolean(rawMessage && !preview.isDeleted),
+            ...(mediaKind ? { mediaKind, mediaMimeType: String(mediaNode?.mimetype || "").slice(0, 100), mediaCaption: String(mediaNode?.caption || mediaNode?.fileName || "").slice(0, 300) } : {}),
+            ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
+          };
+        });
         const chatState = isInboxHistoryConfigured() ? await loadInboxChatState(sessionId) : {};
+        const presence = requestedJid ? inboxPresence.get(sessionId)?.get(requestedJid) || null : null;
         if (payload.markRead && requestedJid && chatState[requestedJid]?.unread) {
           chatState[requestedJid].unread = false;
           chatState[requestedJid].updatedAt = Date.now();
           await saveInboxChatState(sessionId, chatState);
         }
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, chatState, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
+        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, chatState, presence, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
       }
 
       if (pathname === "/groups") {
@@ -904,6 +1000,44 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, groups: list }));
       }
 
+      if (pathname === "/group-action") {
+        const groupJid = String(payload.jid || "").trim();
+        if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
+        if (!Object.prototype.hasOwnProperty.call(groups || {}, groupJid)) throw new Error("This group is not part of the selected WhatsApp account.");
+        const metadata = await entry.sock.groupMetadata(groupJid);
+        const ownNumber = String(entry.sock.user.id || "").split(":")[0].split("@")[0];
+        const ownParticipant = (metadata.participants || []).find((participant) => String(participant.id || "").split(":")[0].split("@")[0] === ownNumber);
+        if (!ownParticipant?.admin) throw new Error("Only a group admin can change this group's settings or participants.");
+        const action = String(payload.action || "");
+        if (action === "subject") {
+          const subject = String(payload.value || "").trim();
+          if (!subject || subject.length > 100) throw new Error("Group names must contain 1–100 characters.");
+          await entry.sock.groupUpdateSubject(groupJid, subject);
+        } else if (action === "description") {
+          const description = String(payload.value || "").trim();
+          if (description.length > 512) throw new Error("Group descriptions must be 512 characters or fewer.");
+          await entry.sock.groupUpdateDescription(groupJid, description);
+        } else if (action === "participants") {
+          const operation = String(payload.operation || "");
+          if (!["add", "remove", "promote", "demote"].includes(operation)) throw new Error("Choose add, remove, promote or demote.");
+          const numbers = [...new Set((Array.isArray(payload.participants) ? payload.participants : []).map((value) => String(value || "").trim()).filter(Boolean))];
+          if (!numbers.length || numbers.length > 10 || numbers.some((value) => !/^(?:[1-9][0-9]{7,14}|[1-9][0-9]{7,14}@s\\.whatsapp\\.net)$/.test(value))) throw new Error("Enter 1–10 valid phone numbers or WhatsApp contact JIDs.");
+          const participants = numbers.map((value) => value.includes("@") ? value : value + "@s.whatsapp.net");
+          const memberSet = new Set((metadata.participants || []).map((participant) => String(participant.id || "").split(":")[0].replace(/@.*$/, "") + "@s.whatsapp.net"));
+          if (participants.some((jid) => jid.split("@")[0].split(":")[0] === String(entry.sock.user.id || "").split("@")[0].split(":")[0])) throw new Error("You cannot remove or change your own admin role here.");
+          if (operation !== "add" && participants.some((jid) => !memberSet.has(jid))) throw new Error("Every selected contact must already be a group participant.");
+          if (operation === "add" && participants.some((jid) => memberSet.has(jid))) throw new Error("One or more selected contacts are already in this group.");
+          await entry.sock.groupParticipantsUpdate(groupJid, participants, operation);
+        } else {
+          throw new Error("Choose a supported group action.");
+        }
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, groupJid, action, updated: true }));
+      }
+
       if (pathname === "/group-detail") {
         const groupJid = String(payload.jid || "").trim();
         if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
@@ -913,6 +1047,8 @@ const httpServer = http.createServer((req, res) => {
         if (!Object.prototype.hasOwnProperty.call(groups || {}, groupJid)) throw new Error("This group is not part of the selected WhatsApp account.");
         const metadata = await entry.sock.groupMetadata(groupJid);
         const allParticipants = metadata.participants || [];
+        const ownNumber = String(entry.sock.user?.id || "").split(":")[0].split("@")[0];
+        const ownParticipant = allParticipants.find((participant) => String(participant.id || "").split(":")[0].split("@")[0] === ownNumber);
         const participants = allParticipants.slice(0, 500).map((participant) => ({
           id: String(participant.id || ""),
           admin: participant.admin || null,
@@ -924,7 +1060,7 @@ const httpServer = http.createServer((req, res) => {
             id: metadata.id, subject: metadata.subject || groups[groupJid]?.subject || "WhatsApp group",
             description: metadata.desc || "", owner: metadata.owner || null,
             creation: metadata.creation || null, size: allParticipants.length,
-            announce: Boolean(metadata.announce), restrict: Boolean(metadata.restrict),
+            announce: Boolean(metadata.announce), restrict: Boolean(metadata.restrict), canAdmin: Boolean(ownParticipant?.admin),
             participants, participantsTruncated: allParticipants.length > participants.length,
           }
         }));

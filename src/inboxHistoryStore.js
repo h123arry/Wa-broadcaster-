@@ -87,3 +87,33 @@ export async function saveInboxChatState(sessionId, value) {
   await writeDurableState("void_spam_inbox_chat_state:" + String(sessionId || "default"), safe);
   return true;
 }
+
+const CONTACT_STATE_LIMIT = 500;
+
+function safeContactState(value) {
+  const result = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return result;
+  for (const [jid, item] of Object.entries(value).slice(0, CONTACT_STATE_LIMIT)) {
+    if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net)$/.test(jid)) continue;
+    if (!item || typeof item !== "object") continue;
+    result[jid] = {
+      favorite: Boolean(item.favorite),
+      note: String(item.note || "").slice(0, 240),
+      label: String(item.label || "").slice(0, 40),
+      updatedAt: Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now(),
+    };
+  }
+  return result;
+}
+
+export async function loadInboxContactState(sessionId) {
+  if (!isDurableStateConfigured()) return {};
+  const stored = await readDurableState("void_spam_inbox_contact_state:" + String(sessionId || "default"), {});
+  return safeContactState(stored);
+}
+
+export async function saveInboxContactState(sessionId, value) {
+  if (!isDurableStateConfigured()) return false;
+  await writeDurableState("void_spam_inbox_contact_state:" + String(sessionId || "default"), safeContactState(value));
+  return true;
+}
