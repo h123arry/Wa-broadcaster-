@@ -155,3 +155,12 @@ Audience, template, workflow, AI context, per-contact AI consent, CRM lead and a
 - `BOT_DATA_DIR`: private runtime directory for workflow state, AI context and audit history (default `./data`).
 
 Runtime expansion data is written with restrictive file permissions and atomic replacement. Do not commit `data/`, `wa_sessions/`, `auth_session/`, API keys, pairing codes, or Telegram tokens. An ignore rule does not remove credentials or personal data already present in Git history; those require separate credential rotation and history cleanup.
+
+
+## Account authentication foundation (not enabled yet)
+
+The account-authentication groundwork is being added separately from the current shared dashboard login. `src/accountAuth.js` provides Cloudflare D1-backed account records, unique email/username constraints, scrypt password hashing, hashed opaque session tokens, persistent sessions, and profile-name updates.
+
+This module is not wired into the live dashboard yet. The existing `DASHBOARD_PASSWORD` login remains active until the full multi-user migration is complete. Do not enable public registration or replace the current login by setting environment variables alone.
+
+Before account registration is exposed, the application must enforce ownership checks for every WhatsApp session and every Telegram/browser operation, move browser WhatsApp credentials into per-user namespaces, isolate inbox history and campaign data by account, and add account recovery/email verification and profile-image storage. Profile image uploads require a private, validated Cloudflare R2 flow; arbitrary avatar URLs are not accepted by this foundation. Existing owner sessions must be migrated deliberately without deleting or overwriting their WhatsApp credentials.
