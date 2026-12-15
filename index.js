@@ -14,6 +14,7 @@ import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, unwrapMessageContent } from "./src/inboxTools.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -32,7 +33,9 @@ const dashboardSessions = new Map();
 // Recent WhatsApp messages power the live dashboard inbox. This is intentionally
 // bounded and process-local; it never writes private message content to disk.
 const inboxMessages = new Map();
+const inboxContacts = new Map();
 const INBOX_MESSAGE_LIMIT = 300;
+const INBOX_CONTACT_LIMIT = 500;
 const activeLegacyBroadcasts = new Set();
 let defaultSessionId = "default";
 
@@ -150,6 +153,28 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
 
       sock.ev.on("creds.update", saveCreds);
 
+      const rememberContacts = (contacts) => {
+        const cache = inboxContacts.get(sessionId) || new Map();
+        for (const contact of contacts || []) {
+          const normalized = normalizeContact(contact);
+          if (normalized) cache.set(normalized.id, { ...cache.get(normalized.id), ...normalized, updatedAt: Date.now() });
+        }
+        while (cache.size > INBOX_CONTACT_LIMIT) cache.delete(cache.keys().next().value);
+        inboxContacts.set(sessionId, cache);
+      };
+      sock.ev.on("contacts.upsert", rememberContacts);
+      sock.ev.on("contacts.update", rememberContacts);
+      sock.ev.on("messages.update", (updates) => {
+        const recent = inboxMessages.get(sessionId) || [];
+        for (const event of updates || []) {
+          const key = event?.key;
+          const update = event?.update || {};
+          if (!key?.id || !key?.remoteJid || update.status === undefined) continue;
+          const item = recent.find((candidate) => candidate.id === String(key.id) && candidate.jid === String(key.remoteJid));
+          if (item) item.receipt = receiptLabel(update.status);
+        }
+      });
+
       sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
         if (qr) {
           entry.pairingReady = true;
@@ -200,12 +225,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
         const recent = inboxMessages.get(sessionId) || [];
         for (const inboxMsg of messages || []) {
           if (!inboxMsg?.message || !inboxMsg.key?.remoteJid) continue;
-          const body = inboxMsg.message;
-          const preview = body.conversation || body.extendedTextMessage?.text ||
-            body.imageMessage?.caption || body.videoMessage?.caption ||
-            body.documentMessage?.caption || body.buttonsResponseMessage?.selectedDisplayText ||
-            body.listResponseMessage?.title ||
-            (body.imageMessage ? "[Image]" : body.videoMessage ? "[Video]" : body.documentMessage ? "[Document]" : "[Message]");
+          const body = unwrapMessageContent(inboxMsg.message);
+          const preview = extractMessagePreview(inboxMsg.message);
           recent.push({
             id: String(inboxMsg.key.id || randomUUID()),
             jid: String(inboxMsg.key.remoteJid),
@@ -215,6 +236,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
             fromMe: Boolean(inboxMsg.key.fromMe),
             isGroup: String(inboxMsg.key.remoteJid).endsWith("@g.us"),
             timestamp: Number(inboxMsg.messageTimestamp || Math.floor(Date.now() / 1000)) * 1000,
+            receipt: inboxMsg.key.fromMe ? "sent" : "received",
+            isDeleted: false,
             // Keep the original message only in bounded process memory so the browser can
             // request a genuine WhatsApp quoted reply without storing message history.
             rawKey: inboxMsg.key ? {
@@ -630,6 +653,64 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify(result));
       }
 
+      if (pathname === "/message-action") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const jid = String(payload.jid || "").trim();
+        const messageId = String(payload.messageId || "").trim();
+        const action = String(payload.action || "");
+        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        const target = findRecentMessage(inboxMessages.get(sessionId), jid, messageId);
+        const validation = validateOwnMessageAction(target, action);
+        if (!validation.ok) throw new Error(validation.error);
+        if (action === "edit") {
+          const text = String(payload.text || "").trim();
+          if (!text || text.length > 4000) throw new Error("Edited messages must contain 1–4,000 characters.");
+          const original = unwrapMessageContent(target.rawMessage || {});
+          if (!original.conversation && !original.extendedTextMessage?.text) throw new Error("Only text messages can be edited from the web inbox.");
+          await entry.sock.sendMessage(jid, { text, edit: target.rawKey });
+          target.text = text;
+          target.rawMessage = { conversation: text };
+          target.edited = true;
+        } else if (action === "delete") {
+          await entry.sock.sendMessage(jid, { delete: target.rawKey });
+          target.text = "This message was deleted";
+          target.rawMessage = null;
+          target.isDeleted = true;
+        }
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, action, messageId }));
+      }
+
+      if (pathname === "/poll") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const jid = String(payload.jid || "").trim();
+        if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(jid)) throw new Error("Polls can only be created in a WhatsApp group.");
+        const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
+        if (!Object.prototype.hasOwnProperty.call(groups || {}, jid)) throw new Error("This group is not part of the selected WhatsApp account.");
+        const poll = validatePoll(payload.question, payload.options, payload.selectableCount ?? 1);
+        if (!poll.ok) throw new Error(poll.error);
+        await entry.sock.sendMessage(jid, { poll: { name: poll.question, values: poll.options, selectableCount: poll.selectableCount } });
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, posted: true }));
+      }
+
+      if (pathname === "/contacts") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const cache = inboxContacts.get(sessionId) || new Map();
+        const recent = inboxMessages.get(sessionId) || [];
+        for (const item of recent) {
+          if (!item.isGroup && item.jid.endsWith("@s.whatsapp.net") && !cache.has(item.jid)) {
+            cache.set(item.jid, { id: item.jid, name: item.chatName || item.jid.split("@")[0], notify: "", verifiedName: "", updatedAt: item.timestamp });
+          }
+        }
+        const contacts = [...cache.values()].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name, notify, verifiedName }) => ({ id, name, notify, verifiedName }));
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, contacts, source: "linked-session-contact-events-and-recent-conversations" }));
+      }
+
       if (pathname === "/react") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
@@ -678,6 +759,15 @@ const httpServer = http.createServer((req, res) => {
           }
         }
         const chats = [...byChat.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
+        const entry = payload.markRead ? await getOrRestoreSession(sessionId) : null;
+        if (entry?.sock?.user && selected.length && typeof entry.sock.readMessages === "function") {
+          const unread = selected.filter((item) => !item.fromMe && !item.readMarkedAt && item.rawKey).map((item) => item.rawKey);
+          if (unread.length) {
+            await entry.sock.readMessages(unread).catch(() => {});
+            const markedAt = Date.now();
+            for (const item of selected) if (!item.fromMe && !item.readMarkedAt && item.rawKey) item.readMarkedAt = markedAt;
+          }
+        }
         const messages = selected.slice(-100).map(({ rawKey, rawMessage, ...preview }) => preview);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: "recent-live-session-only" }));
