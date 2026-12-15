@@ -15,6 +15,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
+import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory } from "./src/inboxHistoryStore.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -34,8 +35,41 @@ const dashboardSessions = new Map();
 // bounded and process-local; it never writes private message content to disk.
 const inboxMessages = new Map();
 const inboxContacts = new Map();
+const inboxHistoryLoaded = new Map();
 const INBOX_MESSAGE_LIMIT = 300;
 const INBOX_CONTACT_LIMIT = 500;
+
+async function restoreInboxHistory(sessionId) {
+  if (inboxHistoryLoaded.has(sessionId)) return inboxHistoryLoaded.get(sessionId);
+  const operation = (async () => {
+    if (!isInboxHistoryConfigured()) return false;
+    try {
+      const stored = await loadInboxHistory(sessionId);
+      if (Array.isArray(stored) && stored.length) {
+        const current = inboxMessages.get(sessionId) || [];
+        const merged = new Map();
+        for (const item of stored) merged.set(item.jid + "|" + item.id, item);
+        for (const item of current) merged.set(item.jid + "|" + item.id, item);
+        const restored = [...merged.values()].sort((a, b) => a.timestamp - b.timestamp).slice(-INBOX_MESSAGE_LIMIT);
+        inboxMessages.set(sessionId, restored);
+      }
+      return true;
+    } catch (error) {
+      console.error("[INBOX HISTORY] Restore failed for " + sessionId + ":", error?.message || error);
+      return false;
+    }
+  })();
+  inboxHistoryLoaded.set(sessionId, operation);
+  return operation;
+}
+
+function persistInboxHistory(sessionId) {
+  if (!isInboxHistoryConfigured()) return;
+  const snapshot = inboxMessages.get(sessionId) || [];
+  saveInboxHistory(sessionId, snapshot).catch((error) => {
+    console.error("[INBOX HISTORY] Save failed for " + sessionId + ":", error?.message || error);
+  });
+}
 const activeLegacyBroadcasts = new Set();
 let defaultSessionId = "default";
 
@@ -269,6 +303,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
         }
         if (recent.length > INBOX_MESSAGE_LIMIT) recent.splice(0, recent.length - INBOX_MESSAGE_LIMIT);
         inboxMessages.set(sessionId, recent);
+        persistInboxHistory(sessionId);
         const msg = messages?.[0];
         if (!msg?.message) return;
         const jid = msg.key?.remoteJid;
@@ -778,6 +813,7 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/inbox") {
+        await restoreInboxHistory(sessionId);
         const recent = inboxMessages.get(sessionId) || [];
         const requestedJid = String(payload.jid || "").trim();
         const selected = requestedJid ? recent.filter((item) => item.jid === requestedJid) : recent;
@@ -804,8 +840,9 @@ const httpServer = http.createServer((req, res) => {
           ...preview,
           ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
         }));
+        persistInboxHistory(sessionId);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: "recent-live-session-only" }));
+        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
       }
 
       if (pathname === "/groups") {
