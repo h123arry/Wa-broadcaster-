@@ -9,7 +9,9 @@ test("inbox history safely falls back when Cloudflare D1 is not configured", asy
     for (const name of names) delete process.env[name];
     assert.equal(isInboxHistoryConfigured(), false);
     assert.equal(await loadInboxHistory("default"), null);
-    assert.equal(await saveInboxHistory("default", []), false);\n    assert.deepEqual(await loadInboxChatState("default"), {});\n    assert.equal(await saveInboxChatState("default", {}), false);
+    assert.equal(await saveInboxHistory("default", []), false);
+    assert.deepEqual(await loadInboxChatState("default"), {});
+    assert.equal(await saveInboxChatState("default", {}), false);
   } finally {
     for (const name of names) {
       if (previous[name] === undefined) delete process.env[name];
