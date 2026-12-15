@@ -258,6 +258,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           console.log(`[${sessionId}] WhatsApp pairing handshake is ready.`);
         }
         if (connection === "close") {
+          inboxPresence.delete(sessionId);
+          inboxPresenceSubscribed.delete(sessionId);
           entry.pairingInFlight = false;
           entry.pairingCodeIssuedAt = 0;
           const statusCode = lastDisconnect?.error?.output?.statusCode ?? null;
