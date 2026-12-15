@@ -14,7 +14,7 @@ import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, unwrapMessageContent } from "./src/inboxTools.js";
+import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -172,6 +172,24 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           if (!key?.id || !key?.remoteJid || update.status === undefined) continue;
           const item = recent.find((candidate) => candidate.id === String(key.id) && candidate.jid === String(key.remoteJid));
           if (item) item.receipt = receiptLabel(update.status);
+        }
+      });
+
+      sock.ev.on("message-receipt.update", (updates) => {
+        const recent = inboxMessages.get(sessionId) || [];
+        for (const event of updates || []) {
+          const key = event?.key;
+          const receipt = event?.receipt || {};
+          const userJid = String(receipt.userJid || "");
+          if (!key?.id || !key?.remoteJid || !userJid) continue;
+          const item = recent.find((candidate) => candidate.id === String(key.id) && candidate.jid === String(key.remoteJid));
+          if (!item) continue;
+          item.groupReceipts ||= {};
+          item.groupReceipts[userJid] = {
+            delivered: Boolean(receipt.receiptTimestamp || receipt.readTimestamp || receipt.playedTimestamp),
+            read: Boolean(receipt.readTimestamp || receipt.playedTimestamp),
+            played: Boolean(receipt.playedTimestamp),
+          };
         }
       });
 
@@ -653,6 +671,18 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify(result));
       }
 
+      if (pathname === "/presence") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const jid = String(payload.jid || "").trim();
+        const state = String(payload.state || "");
+        if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        if (!["composing", "recording", "paused"].includes(state)) throw new Error("Choose a supported chat presence state.");
+        await entry.sock.sendPresenceUpdate(state, jid);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, state }));
+      }
+
       if (pathname === "/message-action") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
@@ -768,7 +798,10 @@ const httpServer = http.createServer((req, res) => {
             for (const item of selected) if (!item.fromMe && !item.readMarkedAt && item.rawKey) item.readMarkedAt = markedAt;
           }
         }
-        const messages = selected.slice(-100).map(({ rawKey, rawMessage, ...preview }) => preview);
+        const messages = selected.slice(-100).map(({ rawKey, rawMessage, groupReceipts, ...preview }) => ({
+          ...preview,
+          ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
+        }));
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: "recent-live-session-only" }));
       }
