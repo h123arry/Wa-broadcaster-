@@ -55,6 +55,8 @@ async function restoreInboxHistory(sessionId) {
       }
       return true;
     } catch (error) {
+      // Allow the next inbox request to retry after a transient D1 failure.
+      inboxHistoryLoaded.delete(sessionId);
       console.error("[INBOX HISTORY] Restore failed for " + sessionId + ":", error?.message || error);
       return false;
     }
