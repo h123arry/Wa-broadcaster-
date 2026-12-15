@@ -35,7 +35,7 @@ const dashboardSessions = new Map();
 // Recent WhatsApp messages power the live dashboard inbox. Raw WhatsApp payloads
 // stay bounded in process memory; only sanitized previews may be persisted to D1.
 const inboxMessages = new Map();
-const inboxContacts = new Map();
+const inboxContacts = new Map();\nconst inboxPresence = new Map();\nconst inboxPresenceSubscribed = new Map();
 const inboxHistoryLoaded = new Map();
 const INBOX_MESSAGE_LIMIT = 300;
 const INBOX_CONTACT_LIMIT = 500;
@@ -176,7 +176,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       entry.pairingReady = false;
       entry.pairingReadyPromise = new Promise((resolve) => { entry.resolvePairingReady = resolve; });
       const { state, saveCreds } = await useMultiFileAuthState(authDir);
-      const sock = makeWASocket({
+      inboxPresenceSubscribed.set(sessionId, new Set());\n      const sock = makeWASocket({
         auth: state,
         logger: pino({ level: "silent" }),
         browser: Browsers.ubuntu("Chrome"),
@@ -213,6 +213,19 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           if (item) item.receipt = receiptLabel(update.status);
         }
         persistInboxHistory(sessionId);
+      });
+
+      sock.ev.on("presence.update", ({ id, presences }) => {
+        const jid = String(id || "");
+        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) return;
+        const rows = Object.values(presences || {});
+        const active = rows.filter((item) => ["composing", "recording"].includes(String(item?.lastKnownPresence || "")));
+        const online = rows.filter((item) => String(item?.lastKnownPresence || "") === "available");
+        const lastSeenValues = rows.map((item) => Number(item?.lastSeen || 0)).filter((value) => Number.isFinite(value) && value > 0);
+        const state = active.some((item) => item.lastKnownPresence === "recording") ? "recording" : active.length ? "typing" : online.length ? "online" : "offline";
+        let cache = inboxPresence.get(sessionId);
+        if (!cache) { cache = new Map(); inboxPresence.set(sessionId, cache); }
+        cache.set(jid, { state, typingCount: active.length, onlineCount: online.length, lastSeen: lastSeenValues.length ? Math.max(...lastSeenValues) : null, updatedAt: Date.now() });
       });
 
       sock.ev.on("message-receipt.update", (updates) => {
@@ -881,6 +894,17 @@ const httpServer = http.createServer((req, res) => {
         const recent = inboxMessages.get(sessionId) || [];
         const requestedJid = String(payload.jid || "").trim();
         const selected = requestedJid ? recent.filter((item) => item.jid === requestedJid) : recent;
+        if (requestedJid.endsWith("@s.whatsapp.net")) {
+          const subscribed = inboxPresenceSubscribed.get(sessionId) || new Set();
+          if (!subscribed.has(requestedJid)) {
+            const presenceEntry = await getOrRestoreSession(sessionId);
+            if (presenceEntry?.sock?.presenceSubscribe) {
+              await presenceEntry.sock.presenceSubscribe(requestedJid).catch(() => {});
+              subscribed.add(requestedJid);
+              inboxPresenceSubscribed.set(sessionId, subscribed);
+            }
+          }
+        }
         const byChat = new Map();
         for (const item of recent) {
           const previous = byChat.get(item.jid);
@@ -913,13 +937,14 @@ const httpServer = http.createServer((req, res) => {
           };
         });
         const chatState = isInboxHistoryConfigured() ? await loadInboxChatState(sessionId) : {};
+        const presence = requestedJid ? inboxPresence.get(sessionId)?.get(requestedJid) || null : null;
         if (payload.markRead && requestedJid && chatState[requestedJid]?.unread) {
           chatState[requestedJid].unread = false;
           chatState[requestedJid].updatedAt = Date.now();
           await saveInboxChatState(sessionId, chatState);
         }
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, chatState, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
+        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, chatState, presence, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
       }
 
       if (pathname === "/groups") {
