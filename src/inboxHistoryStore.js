@@ -2,6 +2,16 @@ import { isDurableStateConfigured, readDurableState, writeDurableState } from ".
 
 const HISTORY_LIMIT = 300;
 const pendingWrites = new Map();
+const preferenceMutations = new Map();
+
+function serializePreferenceMutation(key, operation) {
+  const previous = preferenceMutations.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(operation);
+  preferenceMutations.set(key, next);
+  return next.finally(() => {
+    if (preferenceMutations.get(key) === next) preferenceMutations.delete(key);
+  });
+}
 
 function stateKey(sessionId) {
   return "void_spam_inbox_history:" + String(sessionId || "default");
@@ -88,6 +98,20 @@ export async function saveInboxChatState(sessionId, value) {
   return true;
 }
 
+export function updateInboxChatPreference(sessionId, jid, field, value) {
+  if (!["pinned", "archived", "unread"].includes(field)) throw new Error("Invalid chat preference.");
+  const session = String(sessionId || "default");
+  return serializePreferenceMutation("chat:" + session, async () => {
+    const state = await loadInboxChatState(session);
+    const current = state[jid] || { pinned: false, archived: false, unread: false };
+    current[field] = value === null ? !current[field] : Boolean(value);
+    current.updatedAt = Date.now();
+    state[jid] = current;
+    await saveInboxChatState(session, state);
+    return current;
+  });
+}
+
 const CONTACT_STATE_LIMIT = 500;
 
 function safeContactState(value) {
@@ -116,4 +140,20 @@ export async function saveInboxContactState(sessionId, value) {
   if (!isDurableStateConfigured()) return false;
   await writeDurableState("void_spam_inbox_contact_state:" + String(sessionId || "default"), safeContactState(value));
   return true;
+}
+
+export function updateInboxContactPreference(sessionId, jid, action, value) {
+  if (!["favorite", "note", "label"].includes(action)) throw new Error("Invalid contact preference.");
+  const session = String(sessionId || "default");
+  return serializePreferenceMutation("contact:" + session, async () => {
+    const state = await loadInboxContactState(session);
+    const current = state[jid] || { favorite: false, note: "", label: "" };
+    if (action === "favorite") current.favorite = value === null ? !current.favorite : Boolean(value);
+    if (action === "note") current.note = String(value || "");
+    if (action === "label") current.label = String(value || "");
+    current.updatedAt = Date.now();
+    state[jid] = current;
+    await saveInboxContactState(session, state);
+    return current;
+  });
 }
