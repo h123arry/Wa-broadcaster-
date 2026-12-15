@@ -535,7 +535,7 @@ const httpServer = http.createServer((req, res) => {
   }
   let body = "";
   let bodyTooLarge = false;
-  const maxBodyBytes = pathname === "/telegram-command" ? 22 * 1024 * 1024 : 1024 * 1024;
+  const maxBodyBytes = ["/telegram-command", "/status"].includes(pathname) ? 22 * 1024 * 1024 : 1024 * 1024;
   req.on("data", (chunk) => {
     if (bodyTooLarge) return;
     body += chunk;
@@ -806,10 +806,31 @@ const httpServer = http.createServer((req, res) => {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const statusText = String(payload.text || "").trim();
-        if (!statusText || statusText.length > 700) throw new Error("A WhatsApp text status must contain 1–700 characters.");
-        await entry.sock.sendMessage("status@broadcast", { text: statusText });
+        const media = payload.media && typeof payload.media === "object" ? payload.media : null;
+        if (statusText.length > 700) throw new Error("A WhatsApp status caption must be 700 characters or fewer.");
+        if (!statusText && !media) throw new Error("Write a status update or choose an image/video.");
+        let statusPayload;
+        let statusType = "text";
+        if (media) {
+          const mediaType = String(media.mediaType || "");
+          const mimeType = String(media.mimeType || "");
+          const base64 = String(media.base64 || "");
+          if (!["image", "video"].includes(mediaType)) throw new Error("Choose an image or video status.");
+          const allowedMime = mediaType === "image" ? ["image/jpeg", "image/png", "image/webp"] : ["video/mp4"];
+          if (!allowedMime.includes(mimeType)) throw new Error("Use JPG, PNG or WebP images, or MP4 videos.");
+          if (!base64 || base64.length > 21 * 1024 * 1024) throw new Error("Status media must be 15 MB or smaller.");
+          const buffer = Buffer.from(base64, "base64");
+          if (!buffer.length || buffer.length > 15 * 1024 * 1024) throw new Error("Status media must be 15 MB or smaller.");
+          statusPayload = mediaType === "image"
+            ? { image: buffer, ...(statusText ? { caption: statusText } : {}) }
+            : { video: buffer, ...(statusText ? { caption: statusText } : {}) };
+          statusType = mediaType;
+        } else {
+          statusPayload = { text: statusText };
+        }
+        await entry.sock.sendMessage("status@broadcast", statusPayload);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, posted: true, type: "text" }));
+        return res.end(JSON.stringify({ ok: true, sessionId, posted: true, type: statusType }));
       }
 
       if (pathname === "/broadcast") {
