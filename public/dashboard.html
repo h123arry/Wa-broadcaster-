@@ -137,7 +137,7 @@ function renderInbox(data){
   const button=document.createElement('button');button.type='button';button.className='inbox-chat'+(chat.jid===selectedInboxJid?' active':'');
   const avatar=document.createElement('span');avatar.className='chat-avatar';avatar.textContent=String(chat.name||chat.jid).replace(/[^a-z0-9]/gi,'').slice(0,2).toUpperCase()||'WA';
   const info=document.createElement('span');info.className='chat-list-info';
-  const name=document.createElement('span');name.className='inbox-chat-name';name.textContent=(chat.name||chat.jid)+(prefs.unread?'  •':'');
+  const name=document.createElement('span');name.className='inbox-chat-name';name.textContent=(chat.name||chat.jid)+(chat.unreadCount?' · '+chat.unreadCount:'')+(prefs.unread?'  •':'');
   const flags=document.createElement('span');flags.className='inbox-chat-flags';flags.textContent=[prefs.pinned?'PINNED':'',prefs.archived?'ARCHIVED':'',prefs.unread?'UNREAD':''].filter(Boolean).join(' · ');
   const preview=document.createElement('span');preview.className='inbox-chat-preview';preview.textContent=(chat.isGroup?'GROUP · ':'')+(chat.lastMessage||'No messages yet');
   info.append(name,preview);if(flags.text)info.append(flags);button.append(avatar,info);button.onclick=()=>{selectedInboxJid=chat.jid;selectedInboxName=chat.name||chat.jid;selectedQuoteId='';$('replyPreview').classList.add('hidden');$('replyPreview').textContent='';loadInbox()};
