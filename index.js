@@ -899,7 +899,7 @@ const httpServer = http.createServer((req, res) => {
           if (mediaType === "audio" && messageText.trim()) throw new Error("Send audio without a caption, then send your text separately.");
           if (mediaType === "image") sendContent = { image: buffer, mimetype: mimeType, ...(messageText.trim() ? { caption: messageText } : {}) };
           else if (mediaType === "video") sendContent = { video: buffer, mimetype: mimeType, ...(messageText.trim() ? { caption: messageText } : {}) };
-          else if (mediaType === "audio") sendContent = { audio: buffer, mimetype: mimeType, ptt: mimeType === "audio/ogg" || mimeType === "audio/webm" };
+          else if (mediaType === "audio") sendContent = { audio: buffer, mimetype: mimeType === "audio/ogg" ? "audio/ogg; codecs=opus" : mimeType, ptt: mimeType === "audio/ogg" };
           else sendContent = { document: buffer, mimetype: mimeType, fileName: String(media.fileName || "document.pdf").slice(0, 120), ...(messageText.trim() ? { caption: messageText } : {}) };
         } else {
           sendContent = { text: messageText };
