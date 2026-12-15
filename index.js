@@ -806,6 +806,7 @@ const httpServer = http.createServer((req, res) => {
           if (!base64 || base64.length > 21 * 1024 * 1024) throw new Error("Attachments must be 15 MB or smaller.");
           const buffer = Buffer.from(base64, "base64");
           if (!buffer.length || buffer.length > 15 * 1024 * 1024) throw new Error("Attachments must be 15 MB or smaller.");
+          if (mediaType === "audio" && messageText.trim()) throw new Error("Send audio without a caption, then send your text separately.");
           if (mediaType === "image") sendContent = { image: buffer, mimetype: mimeType, ...(messageText.trim() ? { caption: messageText } : {}) };
           else if (mediaType === "video") sendContent = { video: buffer, mimetype: mimeType, ...(messageText.trim() ? { caption: messageText } : {}) };
           else if (mediaType === "audio") sendContent = { audio: buffer, mimetype: mimeType, ptt: mimeType === "audio/ogg" };
