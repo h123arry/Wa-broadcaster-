@@ -209,6 +209,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           const item = recent.find((candidate) => candidate.id === String(key.id) && candidate.jid === String(key.remoteJid));
           if (item) item.receipt = receiptLabel(update.status);
         }
+        persistInboxHistory(sessionId);
       });
 
       sock.ev.on("message-receipt.update", (updates) => {
@@ -227,6 +228,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
             played: Boolean(receipt.playedTimestamp),
           };
         }
+        persistInboxHistory(sessionId);
       });
 
       sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
@@ -745,6 +747,7 @@ const httpServer = http.createServer((req, res) => {
           target.rawMessage = null;
           target.isDeleted = true;
         }
+        persistInboxHistory(sessionId);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, action, messageId }));
       }
@@ -835,6 +838,7 @@ const httpServer = http.createServer((req, res) => {
             if (marked) {
               const markedAt = Date.now();
               for (const item of selected) if (!item.fromMe && !item.readMarkedAt && item.rawKey) item.readMarkedAt = markedAt;
+              persistInboxHistory(sessionId);
             }
           }
         }
@@ -842,7 +846,6 @@ const httpServer = http.createServer((req, res) => {
           ...preview,
           ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
         }));
-        persistInboxHistory(sessionId);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
       }
