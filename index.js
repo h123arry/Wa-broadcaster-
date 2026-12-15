@@ -535,7 +535,7 @@ const httpServer = http.createServer((req, res) => {
   }
   let body = "";
   let bodyTooLarge = false;
-  const maxBodyBytes = ["/telegram-command", "/status"].includes(pathname) ? 22 * 1024 * 1024 : 1024 * 1024;
+  const maxBodyBytes = ["/telegram-command", "/status", "/send"].includes(pathname) ? 22 * 1024 * 1024 : 1024 * 1024;
   req.on("data", (chunk) => {
     if (bodyTooLarge) return;
     body += chunk;
@@ -628,6 +628,21 @@ const httpServer = http.createServer((req, res) => {
         const result = await logoutWhatsAppSession(sessionId);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify(result));
+      }
+
+      if (pathname === "/react") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const jid = String(payload.jid || "").trim();
+        const messageId = String(payload.messageId || "").trim();
+        const reaction = String(payload.reaction || "");
+        if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        if (!["👍", "❤️", "😂", "😮", "😢", "🙏"].includes(reaction)) throw new Error("Choose a supported reaction.");
+        const target = (inboxMessages.get(sessionId) || []).find((item) => item.id === messageId && item.jid === jid && item.rawKey);
+        if (!target) throw new Error("That message is no longer available to react to. Refresh the conversation.");
+        await entry.sock.sendMessage(jid, { react: { text: reaction, key: target.rawKey } });
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, reacted: true }));
       }
 
       if (pathname === "/status") {
@@ -772,10 +787,32 @@ const httpServer = http.createServer((req, res) => {
         const messageText = String(payload.text || "");
         const delayMs = Number(payload.delayMs ?? 1500);
         if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid explicit WhatsApp recipient JID is required.");
-        if (!messageText.trim() || messageText.length > 4000) throw new Error("Message text must contain 1–4,000 characters.");
+        const media = payload.media && typeof payload.media === "object" ? payload.media : null;
+        if ((!messageText.trim() && !media) || messageText.length > 4000) throw new Error("Write a message or attach media. Text and captions must be 4,000 characters or fewer.");
         if (!Number.isFinite(delayMs) || delayMs < 0 || delayMs > 120000) throw new Error("Delay must be between 0 and 120 seconds.");
         if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
-        const sendContent = { text: messageText };
+        let sendContent;
+        if (media) {
+          const mimeType = String(media.mimeType || "");
+          const mediaType = String(media.mediaType || "");
+          const base64 = String(media.base64 || "");
+          const allowed = {
+            image: ["image/jpeg", "image/png", "image/webp"],
+            video: ["video/mp4"],
+            audio: ["audio/ogg", "audio/mpeg", "audio/mp4"],
+            document: ["application/pdf"],
+          };
+          if (!allowed[mediaType]?.includes(mimeType)) throw new Error("Choose a JPG, PNG, WebP image, MP4 video, supported audio file or PDF.");
+          if (!base64 || base64.length > 21 * 1024 * 1024) throw new Error("Attachments must be 15 MB or smaller.");
+          const buffer = Buffer.from(base64, "base64");
+          if (!buffer.length || buffer.length > 15 * 1024 * 1024) throw new Error("Attachments must be 15 MB or smaller.");
+          if (mediaType === "image") sendContent = { image: buffer, mimetype: mimeType, ...(messageText.trim() ? { caption: messageText } : {}) };
+          else if (mediaType === "video") sendContent = { video: buffer, mimetype: mimeType, ...(messageText.trim() ? { caption: messageText } : {}) };
+          else if (mediaType === "audio") sendContent = { audio: buffer, mimetype: mimeType, ptt: mimeType === "audio/ogg" };
+          else sendContent = { document: buffer, mimetype: mimeType, fileName: String(media.fileName || "document.pdf").slice(0, 120), ...(messageText.trim() ? { caption: messageText } : {}) };
+        } else {
+          sendContent = { text: messageText };
+        }
         const mentionNumbers = [...new Set([...messageText.matchAll(/@([1-9][0-9]{7,14})/g)].map((match) => match[1]))];
         if (mentionNumbers.length > 10) throw new Error("Mention up to 10 people in one message.");
         if (jid.endsWith("@g.us") && mentionNumbers.length) {
