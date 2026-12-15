@@ -1018,8 +1018,8 @@ const httpServer = http.createServer((req, res) => {
           const numbers = [...new Set((Array.isArray(payload.participants) ? payload.participants : []).map((value) => String(value || "").trim()).filter(Boolean))];
           if (!numbers.length || numbers.length > 10 || numbers.some((value) => !/^(?:[1-9][0-9]{7,14}|[1-9][0-9]{7,14}@s\\.whatsapp\\.net)$/.test(value))) throw new Error("Enter 1–10 valid phone numbers or WhatsApp contact JIDs.");
           const participants = numbers.map((value) => value.includes("@") ? value : value + "@s.whatsapp.net");
-          const memberSet = new Set((metadata.participants || []).map((participant) => String(participant.id || "").split(":")[0] + "@s.whatsapp.net"));
-          if (participants.some((jid) => jid.split(":")[0] === String(entry.sock.user.id || "").split(":")[0])) throw new Error("You cannot remove or change your own admin role here.");
+          const memberSet = new Set((metadata.participants || []).map((participant) => String(participant.id || "").split(":")[0].replace(/@.*$/, "") + "@s.whatsapp.net"));
+          if (participants.some((jid) => jid.split("@")[0].split(":")[0] === String(entry.sock.user.id || "").split("@")[0].split(":")[0])) throw new Error("You cannot remove or change your own admin role here.");
           if (operation !== "add" && participants.some((jid) => !memberSet.has(jid))) throw new Error("Every selected contact must already be a group participant.");
           if (operation === "add" && participants.some((jid) => memberSet.has(jid))) throw new Error("One or more selected contacts are already in this group.");
           await entry.sock.groupParticipantsUpdate(groupJid, participants, operation);
