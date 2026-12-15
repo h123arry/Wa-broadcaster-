@@ -17,6 +17,8 @@ The private dashboard at `/` is an installable Progressive Web App (PWA). It kee
 
 - A global active WhatsApp session switcher and session creation / disconnect controls.
 - Direct WhatsApp pairing from the browser.
+- Recent inbox history and per-session chat organization (pin, archive, unread) backed by the existing Cloudflare D1 state store when configured.
+- Native WhatsApp message forwarding for live messages still available in the linked session's bounded memory window; older restored previews remain readable but cannot be forwarded without the original WhatsApp payload.
 - Group inventory, search, group metadata, participant roles, and an explicit invitation-link join flow.
 - A live inbox for messages observed while the selected WhatsApp session is running, with conversation search, quoted replies, quick reactions, direct private conversations, and group replies. Send supported photos, MP4 video, audio and PDF attachments. Group mentions can be inserted from the verified participant list; the server checks membership before sending.
 - A WhatsApp Status composer for text, photo and MP4 video updates to an explicitly selected audience of up to 100 contacts. Baileys delivery must be verified on the linked phone; the web app does not claim that a successful send call guarantees status distribution.
