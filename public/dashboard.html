@@ -103,7 +103,7 @@ function appendInboxMediaPreview(message,bubble,url){
  else if(type==='video'){element=document.createElement('video');element.controls=true;element.playsInline=true;element.preload='metadata';element.src=url}
  else if(type==='audio'){element=document.createElement('audio');element.controls=true;element.preload='metadata';element.src=url}
  else {element=document.createElement('a');element.href=url;element.target='_blank';element.rel='noopener noreferrer';element.textContent='Open document'}
- element.classList.add('inbox-media-preview');bubble.append(element);
+ element.classList.add('inbox-media-preview');if(type==='video'||type==='audio')element.addEventListener('ended',()=>loadInbox());bubble.append(element);
 }
 async function loadInboxMedia(message,bubble,button){
  const key=message.jid+'|'+message.id;
@@ -189,7 +189,7 @@ function renderInbox(data){
  });
  if(wasNearBottom)thread.scrollTop=thread.scrollHeight;else thread.scrollTop=previousScroll;
 }
-async function loadInbox(){const list=$('inboxChatList');if(!list.childElementCount)list.textContent='Loading conversations…';try{const data=await api('/inbox',{sessionId:selectedSessionId(),jid:selectedInboxJid,markRead:Boolean(selectedInboxJid&&$('markReadOnOpen')?.checked)});if(!selectedInboxJid&&data.chats?.length)selectedInboxJid=data.chats[0].jid;renderInbox(data)}catch(error){list.textContent=error.message}}
+async function loadInbox(){const list=$('inboxChatList');if(!list.childElementCount)list.textContent='Loading conversations…';try{const data=await api('/inbox',{sessionId:selectedSessionId(),jid:selectedInboxJid,markRead:Boolean(selectedInboxJid&&$('markReadOnOpen')?.checked)});if(!selectedInboxJid&&data.chats?.length)selectedInboxJid=data.chats[0].jid;const playing=$('inboxMessages').querySelector('audio,video');if(playing&&!playing.paused){lastInboxData=data;return}renderInbox(data)}catch(error){list.textContent=error.message}}
 async function loadContacts(){const box=$('contactList');box.textContent='Loading contacts…';try{const data=await api('/contacts',{sessionId:selectedSessionId()});contactRows=data.contacts||[];contactState=data.contactState||{};renderContacts()}catch(error){box.textContent=error.message}}
 function renderContacts(){
  const box=$('contactList');box.replaceChildren();
