@@ -8,7 +8,7 @@ import pino from "pino";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
-  useMultiFileAuthState,
+  useMultiFileAuthState,\n  downloadMediaMessage,
 } from "@whiskeysockets/baileys";
 import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
@@ -754,6 +754,28 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, action, messageId }));
       }
 
+      if (pathname === "/inbox-media") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const jid = String(payload.jid || "").trim();
+        const messageId = String(payload.messageId || "").trim();
+        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        const target = findRecentMessage(inboxMessages.get(sessionId), jid, messageId);
+        if (!target?.rawMessage || !target.rawKey || target.isDeleted) throw new Error("This media is no longer available in the live session cache.");
+        const content = unwrapMessageContent(target.rawMessage);
+        const mediaKind = content.imageMessage ? "image" : content.videoMessage ? "video" : content.audioMessage ? "audio" : content.documentMessage ? "document" : content.stickerMessage ? "sticker" : "";
+        if (!mediaKind) throw new Error("This message does not contain downloadable media.");
+        const mediaNode = content[mediaKind + "Message"];
+        const mimeType = String(mediaNode?.mimetype || "");
+        const allowed = /^(?:image\\/(?:jpeg|png|webp|gif)|video\\/mp4|audio\\/(?:ogg|mpeg|mp4|webm)|application\\/pdf)$/i;
+        if (!allowed.test(mimeType)) throw new Error("This media type is not supported in the web inbox.");
+        const message = { key: target.rawKey, message: target.rawMessage, messageTimestamp: Math.floor(Number(target.timestamp || Date.now()) / 1000) };
+        const buffer = await downloadMediaMessage(message, "buffer", {}, { logger: pino({ level: "silent" }), reuploadRequest: entry.sock.updateMediaMessage });
+        if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > 15 * 1024 * 1024) throw new Error("Media is empty or exceeds the 15 MB preview limit.");
+        res.writeHead(200, { "Content-Type": mimeType, "Content-Length": buffer.length, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "inline" });
+        return res.end(buffer);
+      }
+
       if (pathname === "/forward-message") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
@@ -876,11 +898,17 @@ const httpServer = http.createServer((req, res) => {
             }
           }
         }
-        const messages = selected.slice(-100).map(({ rawKey, rawMessage, groupReceipts, ...preview }) => ({
-          ...preview,
-          rawAvailable: Boolean(rawMessage && !preview.isDeleted),
-          ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
-        }));
+        const messages = selected.slice(-100).map(({ rawKey, rawMessage, groupReceipts, ...preview }) => {
+          const content = rawMessage ? unwrapMessageContent(rawMessage) : {};
+          const mediaKind = content.imageMessage ? "image" : content.videoMessage ? "video" : content.audioMessage ? "audio" : content.documentMessage ? "document" : content.stickerMessage ? "sticker" : "";
+          const mediaNode = mediaKind ? content[mediaKind + "Message"] : null;
+          return {
+            ...preview,
+            rawAvailable: Boolean(rawMessage && !preview.isDeleted),
+            ...(mediaKind ? { mediaKind, mediaMimeType: String(mediaNode?.mimetype || "").slice(0, 100), mediaCaption: String(mediaNode?.caption || mediaNode?.fileName || "").slice(0, 300) } : {}),
+            ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
+          };
+        });
         const chatState = isInboxHistoryConfigured() ? await loadInboxChatState(sessionId) : {};
         if (payload.markRead && requestedJid && chatState[requestedJid]?.unread) {
           chatState[requestedJid].unread = false;
