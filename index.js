@@ -754,6 +754,21 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, action, messageId }));
       }
 
+      if (pathname === "/forward-message") {
+        const entry = await getOrRestoreSession(sessionId);
+        if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
+        const sourceJid = String(payload.sourceJid || "").trim();
+        const targetJid = String(payload.targetJid || "").trim();
+        const messageId = String(payload.messageId || "").trim();
+        const validJid = /^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/;
+        if (!validJid.test(sourceJid) || !validJid.test(targetJid)) throw new Error("Choose valid source and destination WhatsApp chats.");
+        const target = findRecentMessage(inboxMessages.get(sessionId), sourceJid, messageId);
+        if (!target?.rawMessage || target.isDeleted) throw new Error("This message is no longer available to forward. Refresh the conversation.");
+        await entry.sock.sendMessage(targetJid, { forward: target.rawMessage });
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, forwarded: true, targetJid }));
+      }
+
       if (pathname === "/poll") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
