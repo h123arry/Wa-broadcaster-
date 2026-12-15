@@ -686,7 +686,7 @@ const httpServer = http.createServer((req, res) => {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const jid = String(payload.jid || "").trim();
-        if (!/^\\d{5,40}-\\d{5,40}@g\.us$/.test(jid)) throw new Error("Polls can only be created in a WhatsApp group.");
+        if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(jid)) throw new Error("Polls can only be created in a WhatsApp group.");
         const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
         if (!Object.prototype.hasOwnProperty.call(groups || {}, jid)) throw new Error("This group is not part of the selected WhatsApp account.");
         const poll = validatePoll(payload.question, payload.options, payload.selectableCount ?? 1);
