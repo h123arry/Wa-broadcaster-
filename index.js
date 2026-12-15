@@ -878,6 +878,7 @@ const httpServer = http.createServer((req, res) => {
         }
         const messages = selected.slice(-100).map(({ rawKey, rawMessage, groupReceipts, ...preview }) => ({
           ...preview,
+          rawAvailable: Boolean(rawMessage && !preview.isDeleted),
           ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
         }));
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
