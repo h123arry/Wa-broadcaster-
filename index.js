@@ -15,7 +15,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
-import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory } from "./src/inboxHistoryStore.js";
+import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState } from "./src/inboxHistoryStore.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -819,6 +819,23 @@ const httpServer = http.createServer((req, res) => {
         }));
       }
 
+      if (pathname === "/inbox-chat-action") {
+        const jid = String(payload.jid || "").trim();
+        const action = String(payload.action || "");
+        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        if (!["pin", "archive", "unread"].includes(action)) throw new Error("Choose pin, archive or unread.");
+        if (!isInboxHistoryConfigured()) throw new Error("Chat organization needs the configured Cloudflare D1 store.");
+        const state = await loadInboxChatState(sessionId);
+        const current = state[jid] || { pinned: false, archived: false, unread: false };
+        const field = action === "pin" ? "pinned" : action === "archive" ? "archived" : "unread";
+        current[field] = typeof payload.value === "boolean" ? payload.value : !current[field];
+        current.updatedAt = Date.now();
+        state[jid] = current;
+        await saveInboxChatState(sessionId, state);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, jid, state: current }));
+      }
+
       if (pathname === "/inbox") {
         await restoreInboxHistory(sessionId);
         const recent = inboxMessages.get(sessionId) || [];
@@ -849,7 +866,7 @@ const httpServer = http.createServer((req, res) => {
           ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
         }));
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
+        const chatState = isInboxHistoryConfigured() ? await loadInboxChatState(sessionId) : {};\n        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, chatState, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
       }
 
       if (pathname === "/groups") {
