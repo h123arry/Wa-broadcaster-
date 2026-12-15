@@ -5,6 +5,7 @@ import {
   findRecentMessage,
   normalizeContact,
   receiptLabel,
+  summarizeGroupReceipts,
   validateOwnMessageAction,
   validatePoll,
 } from "../src/inboxTools.js";
@@ -47,4 +48,12 @@ test("poll validation requires unique bounded options and a valid selection coun
   });
   assert.equal(validatePoll("Lunch?", ["Rice", "Rice"], 1).ok, false);
   assert.equal(validatePoll("Lunch?", ["Only one"], 1).ok, false);
+});
+
+test("group receipt summaries count recipients without exposing their identifiers", () => {
+  assert.deepEqual(summarizeGroupReceipts({
+    a: { delivered: true, read: true },
+    b: { delivered: true },
+    c: { played: true },
+  }), { delivered: 3, read: 2, played: 1 });
 });
