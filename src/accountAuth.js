@@ -1,0 +1,195 @@
+import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
+
+const scrypt = promisify(scryptCallback);
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const PASSWORD_BYTES = 64;
+const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+
+const env = () => ({
+  accountId: String(process.env.CF_ACCOUNT_ID || "").trim(),
+  databaseId: String(process.env.CF_D1_DATABASE_ID || "").trim(),
+  token: String(process.env.CF_API_TOKEN || "").trim(),
+});
+
+export function normalizeEmail(value) {
+  const email = String(value || "").trim().toLowerCase();
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("Enter a valid email address.");
+  }
+  return email;
+}
+
+export function normalizeUsername(value) {
+  const username = String(value || "").trim().toLowerCase();
+  if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+    throw new Error("Username must be 3–24 characters using letters, numbers or underscores.");
+  }
+  return username;
+}
+
+export function normalizeDisplayName(value) {
+  const name = String(value || "").trim().replace(/\s+/g, " ");
+  if (!name || name.length > 40) throw new Error("Display name must contain 1–40 characters.");
+  return name;
+}
+
+export function validatePassword(value) {
+  const password = String(value || "");
+  if (password.length < 10 || password.length > 128) {
+    throw new Error("Password must be 10–128 characters.");
+  }
+  return password;
+}
+
+export function hashSessionToken(token) {
+  return createHash("sha256").update(String(token)).digest("hex");
+}
+
+export async function hashPassword(password) {
+  const salt = randomBytes(16);
+  const derived = await scrypt(validatePassword(password), salt, PASSWORD_BYTES, SCRYPT_OPTIONS);
+  return `scrypt$${salt.toString("hex")}$${Buffer.from(derived).toString("hex")}`;
+}
+
+export async function verifyPassword(password, stored) {
+  const [scheme, saltHex, hashHex] = String(stored || "").split("$");
+  if (scheme !== "scrypt" || !/^[a-f0-9]{32}$/i.test(saltHex || "") || !/^[a-f0-9]{128}$/i.test(hashHex || "")) return false;
+  const candidate = await scrypt(String(password || ""), Buffer.from(saltHex, "hex"), PASSWORD_BYTES, SCRYPT_OPTIONS);
+  const expected = Buffer.from(hashHex, "hex");
+  return timingSafeEqual(Buffer.from(candidate), expected);
+}
+
+async function query(sql, params = []) {
+  const config = env();
+  if (!config.accountId || !config.databaseId || !config.token) {
+    throw new Error("Cloudflare account authentication is not configured. Set CF_ACCOUNT_ID, CF_D1_DATABASE_ID and CF_API_TOKEN.");
+  }
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/query`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
+      body: JSON.stringify({ sql, params }),
+      signal: AbortSignal.timeout(15000),
+    }
+  );
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload?.success === false || payload?.errors?.length) {
+    const detail = (payload?.errors || []).map((item) => item.message).filter(Boolean).join("; ");
+    throw new Error(`Cloudflare D1 account query failed (${response.status}): ${detail || response.statusText}`);
+  }
+  return payload?.result?.[0] || null;
+}
+
+let schemaPromise;
+export async function ensureAccountSchema() {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await query("CREATE TABLE IF NOT EXISTS app_users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE COLLATE NOCASE, username TEXT NOT NULL UNIQUE COLLATE NOCASE, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, avatar_url TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)");
+      await query("CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)");
+      await query("CREATE INDEX IF NOT EXISTS app_sessions_user_id_idx ON app_sessions(user_id)");
+      await query("CREATE INDEX IF NOT EXISTS app_sessions_expires_at_idx ON app_sessions(expires_at)");
+    })().catch((error) => { schemaPromise = null; throw error; });
+  }
+  return schemaPromise;
+}
+
+function publicUser(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    username: row.username,
+    displayName: row.display_name,
+    avatarUrl: row.avatar_url || null,
+    createdAt: row.created_at,
+  };
+}
+
+export async function createAccount({ email, username, displayName, password }) {
+  await ensureAccountSchema();
+  const normalizedEmail = normalizeEmail(email);
+  const normalizedUsername = normalizeUsername(username);
+  const name = normalizeDisplayName(displayName || username);
+  const passwordHash = await hashPassword(password);
+  const id = randomBytes(16).toString("hex");
+  const now = new Date().toISOString();
+  try {
+    await query(
+      "INSERT INTO app_users (id,email,username,display_name,password_hash,created_at,updated_at) VALUES (?,?,?,?,?,?,?)",
+      [id, normalizedEmail, normalizedUsername, name, passwordHash, now, now]
+    );
+  } catch (error) {
+    const message = String(error?.message || "");
+    if (/unique|constraint/i.test(message)) throw new Error("That email or username is already registered.");
+    throw error;
+  }
+  return publicUser({ id, email: normalizedEmail, username: normalizedUsername, display_name: name, created_at: now });
+}
+
+export async function authenticateAccount({ email, password }) {
+  await ensureAccountSchema();
+  const normalizedEmail = normalizeEmail(email);
+  const result = await query("SELECT * FROM app_users WHERE email = ? COLLATE NOCASE LIMIT 1", [normalizedEmail]);
+  const user = result?.results?.[0];
+  // A fixed dummy hash is intentionally not used here: unknown accounts return the same
+  // public error, while the password hash itself is never exposed to callers.
+  if (!user || !(await verifyPassword(password, user.password_hash))) {
+    throw new Error("Email or password is incorrect.");
+  }
+  return publicUser(user);
+}
+
+export async function createAccountSession(userId) {
+  await ensureAccountSchema();
+  const token = randomBytes(32).toString("base64url");
+  const now = new Date().toISOString();
+  const expiresAt = Date.now() + SESSION_TTL_MS;
+  await query("INSERT INTO app_sessions (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)", [
+    hashSessionToken(token), String(userId), expiresAt, now,
+  ]);
+  return { token, expiresAt };
+}
+
+export async function resolveAccountSession(token) {
+  if (!token || String(token).length > 200) return null;
+  await ensureAccountSchema();
+  const result = await query(
+    "SELECT u.id,u.email,u.username,u.display_name,u.avatar_url,u.created_at FROM app_sessions s JOIN app_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? LIMIT 1",
+    [hashSessionToken(token), Date.now()]
+  );
+  return publicUser(result?.results?.[0] || null);
+}
+
+export async function revokeAccountSession(token) {
+  if (!token) return false;
+  await ensureAccountSchema();
+  await query("DELETE FROM app_sessions WHERE token_hash=?", [hashSessionToken(token)]);
+  return true;
+}
+
+export async function updateAccountProfile(userId, { username, displayName }) {
+  await ensureAccountSchema();
+  const normalizedUsername = normalizeUsername(username);
+  const name = normalizeDisplayName(displayName);
+  const now = new Date().toISOString();
+  try {
+    await query("UPDATE app_users SET username=?,display_name=?,updated_at=? WHERE id=?", [
+      normalizedUsername, name, now, String(userId),
+    ]);
+  } catch (error) {
+    if (/unique|constraint/i.test(String(error?.message || ""))) throw new Error("That username is already in use.");
+    throw error;
+  }
+  const result = await query(
+    "SELECT id,email,username,display_name,avatar_url,created_at FROM app_users WHERE id=? LIMIT 1",
+    [String(userId)]
+  );
+  const user = publicUser(result?.results?.[0]);
+  if (!user) throw new Error("Account not found.");
+  return user;
+}
+
+export const ACCOUNT_SESSION_COOKIE = "void_account";
+export const ACCOUNT_SESSION_TTL_SECONDS = SESSION_TTL_MS / 1000;
