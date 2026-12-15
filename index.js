@@ -659,7 +659,7 @@ const httpServer = http.createServer((req, res) => {
         const jid = String(payload.jid || "").trim();
         const messageId = String(payload.messageId || "").trim();
         const action = String(payload.action || "");
-        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
+        if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
         const target = findRecentMessage(inboxMessages.get(sessionId), jid, messageId);
         const validation = validateOwnMessageAction(target, action);
         if (!validation.ok) throw new Error(validation.error);
@@ -686,7 +686,7 @@ const httpServer = http.createServer((req, res) => {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const jid = String(payload.jid || "").trim();
-        if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(jid)) throw new Error("Polls can only be created in a WhatsApp group.");
+        if (!/^\\d{5,40}-\\d{5,40}@g\.us$/.test(jid)) throw new Error("Polls can only be created in a WhatsApp group.");
         const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
         if (!Object.prototype.hasOwnProperty.call(groups || {}, jid)) throw new Error("This group is not part of the selected WhatsApp account.");
         const poll = validatePoll(payload.question, payload.options, payload.selectableCount ?? 1);
@@ -889,7 +889,7 @@ const httpServer = http.createServer((req, res) => {
           const allowed = {
             image: ["image/jpeg", "image/png", "image/webp"],
             video: ["video/mp4"],
-            audio: ["audio/ogg", "audio/mpeg", "audio/mp4"],
+            audio: ["audio/ogg", "audio/mpeg", "audio/mp4", "audio/webm"],
             document: ["application/pdf"],
           };
           if (!allowed[mediaType]?.includes(mimeType)) throw new Error("Choose a JPG, PNG, WebP image, MP4 video, supported audio file or PDF.");
@@ -899,7 +899,7 @@ const httpServer = http.createServer((req, res) => {
           if (mediaType === "audio" && messageText.trim()) throw new Error("Send audio without a caption, then send your text separately.");
           if (mediaType === "image") sendContent = { image: buffer, mimetype: mimeType, ...(messageText.trim() ? { caption: messageText } : {}) };
           else if (mediaType === "video") sendContent = { video: buffer, mimetype: mimeType, ...(messageText.trim() ? { caption: messageText } : {}) };
-          else if (mediaType === "audio") sendContent = { audio: buffer, mimetype: mimeType, ptt: mimeType === "audio/ogg" };
+          else if (mediaType === "audio") sendContent = { audio: buffer, mimetype: mimeType, ptt: mimeType === "audio/ogg" || mimeType === "audio/webm" };
           else sendContent = { document: buffer, mimetype: mimeType, fileName: String(media.fileName || "document.pdf").slice(0, 120), ...(messageText.trim() ? { caption: messageText } : {}) };
         } else {
           sendContent = { text: messageText };
