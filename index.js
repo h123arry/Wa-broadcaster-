@@ -35,7 +35,9 @@ const dashboardSessions = new Map();
 // Recent WhatsApp messages power the live dashboard inbox. Raw WhatsApp payloads
 // stay bounded in process memory; only sanitized previews may be persisted to D1.
 const inboxMessages = new Map();
-const inboxContacts = new Map();\nconst inboxPresence = new Map();\nconst inboxPresenceSubscribed = new Map();
+const inboxContacts = new Map();
+const inboxPresence = new Map();
+const inboxPresenceSubscribed = new Map();
 const inboxHistoryLoaded = new Map();
 const INBOX_MESSAGE_LIMIT = 300;
 const INBOX_CONTACT_LIMIT = 500;
@@ -176,7 +178,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       entry.pairingReady = false;
       entry.pairingReadyPromise = new Promise((resolve) => { entry.resolvePairingReady = resolve; });
       const { state, saveCreds } = await useMultiFileAuthState(authDir);
-      inboxPresenceSubscribed.set(sessionId, new Set());\n      const sock = makeWASocket({
+      inboxPresenceSubscribed.set(sessionId, new Set());
+      const sock = makeWASocket({
         auth: state,
         logger: pino({ level: "silent" }),
         browser: Browsers.ubuntu("Chrome"),
