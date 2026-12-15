@@ -19,6 +19,8 @@ The private dashboard at `/` is an installable Progressive Web App (PWA). It kee
 - Direct WhatsApp pairing from the browser.
 - On-demand image, video, audio, sticker and PDF previews in the inbox, downloaded from the linked WhatsApp session only when requested.
 - Live contact/group presence indicators for online, typing and recording states while a conversation is open; presence is transient and cleared on disconnect.
+- Per-account contact favorites, private notes and labels stored in D1.
+- Admin-only group subject/description updates and participant add, remove, promote and demote controls with server-side admin verification.
 - Recent inbox history and per-session chat organization (pin, archive, unread) backed by the existing Cloudflare D1 state store when configured.
 - Native WhatsApp message forwarding for live messages still available in the linked session's bounded memory window; older restored previews remain readable but cannot be forwarded without the original WhatsApp payload.
 - Group inventory, search, group metadata, participant roles, and an explicit invitation-link join flow.
