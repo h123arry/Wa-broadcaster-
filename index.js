@@ -15,6 +15,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
+import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory } from "./src/inboxHistoryStore.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -30,12 +31,49 @@ const sessions = new Map();
 const browserSessions = new Set(["default"]);
 registerWhatsAppSessions(sessions);
 const dashboardSessions = new Map();
-// Recent WhatsApp messages power the live dashboard inbox. This is intentionally
-// bounded and process-local; it never writes private message content to disk.
+// Recent WhatsApp messages power the live dashboard inbox. Raw WhatsApp payloads
+// stay bounded in process memory; only sanitized previews may be persisted to D1.
 const inboxMessages = new Map();
 const inboxContacts = new Map();
+const inboxHistoryLoaded = new Map();
 const INBOX_MESSAGE_LIMIT = 300;
 const INBOX_CONTACT_LIMIT = 500;
+
+async function restoreInboxHistory(sessionId) {
+  if (inboxHistoryLoaded.has(sessionId)) return inboxHistoryLoaded.get(sessionId);
+  const operation = (async () => {
+    if (!isInboxHistoryConfigured()) return false;
+    try {
+      const stored = await loadInboxHistory(sessionId);
+      if (Array.isArray(stored) && stored.length) {
+        const current = inboxMessages.get(sessionId) || [];
+        const merged = new Map();
+        for (const item of stored) merged.set(item.jid + "|" + item.id, item);
+        for (const item of current) merged.set(item.jid + "|" + item.id, item);
+        const restored = [...merged.values()].sort((a, b) => a.timestamp - b.timestamp).slice(-INBOX_MESSAGE_LIMIT);
+        inboxMessages.set(sessionId, restored);
+      }
+      return true;
+    } catch (error) {
+      // Allow the next inbox request to retry after a transient D1 failure.
+      inboxHistoryLoaded.delete(sessionId);
+      console.error("[INBOX HISTORY] Restore failed for " + sessionId + ":", error?.message || error);
+      return false;
+    }
+  })();
+  inboxHistoryLoaded.set(sessionId, operation);
+  return operation;
+}
+
+function persistInboxHistory(sessionId) {
+  if (!isInboxHistoryConfigured()) return;
+  // Restore first so an early live event cannot overwrite history before it is loaded.
+  restoreInboxHistory(sessionId)
+    .then((restored) => restored ? saveInboxHistory(sessionId, inboxMessages.get(sessionId) || []) : false)
+    .catch((error) => {
+      console.error("[INBOX HISTORY] Save failed for " + sessionId + ":", error?.message || error);
+    });
+}
 const activeLegacyBroadcasts = new Set();
 let defaultSessionId = "default";
 
@@ -173,6 +211,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           const item = recent.find((candidate) => candidate.id === String(key.id) && candidate.jid === String(key.remoteJid));
           if (item) item.receipt = receiptLabel(update.status);
         }
+        persistInboxHistory(sessionId);
       });
 
       sock.ev.on("message-receipt.update", (updates) => {
@@ -191,6 +230,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
             played: Boolean(receipt.playedTimestamp),
           };
         }
+        persistInboxHistory(sessionId);
       });
 
       sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
@@ -269,6 +309,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
         }
         if (recent.length > INBOX_MESSAGE_LIMIT) recent.splice(0, recent.length - INBOX_MESSAGE_LIMIT);
         inboxMessages.set(sessionId, recent);
+        persistInboxHistory(sessionId);
         const msg = messages?.[0];
         if (!msg?.message) return;
         const jid = msg.key?.remoteJid;
@@ -708,6 +749,7 @@ const httpServer = http.createServer((req, res) => {
           target.rawMessage = null;
           target.isDeleted = true;
         }
+        persistInboxHistory(sessionId);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, action, messageId }));
       }
@@ -778,6 +820,7 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/inbox") {
+        await restoreInboxHistory(sessionId);
         const recent = inboxMessages.get(sessionId) || [];
         const requestedJid = String(payload.jid || "").trim();
         const selected = requestedJid ? recent.filter((item) => item.jid === requestedJid) : recent;
@@ -797,6 +840,7 @@ const httpServer = http.createServer((req, res) => {
             if (marked) {
               const markedAt = Date.now();
               for (const item of selected) if (!item.fromMe && !item.readMarkedAt && item.rawKey) item.readMarkedAt = markedAt;
+              persistInboxHistory(sessionId);
             }
           }
         }
@@ -805,7 +849,7 @@ const httpServer = http.createServer((req, res) => {
           ...(groupReceipts ? { groupReceiptCounts: summarizeGroupReceipts(groupReceipts) } : {}),
         }));
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: "recent-live-session-only" }));
+        return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
       }
 
       if (pathname === "/groups") {

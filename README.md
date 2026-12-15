@@ -27,7 +27,7 @@ The private dashboard at `/` is an installable Progressive Web App (PWA). It kee
 - An owner-only Telegram command console that executes the existing bot controller's commands, renders replies and inline confirmation buttons, and accepts image/video attachments up to 15 MB.
 - An offline-cached app shell and browser install support. API operations still require a live connection.
 
-The inbox currently keeps a bounded set of recent message previews in process memory. It is not a historical WhatsApp backup and is cleared when the Render process restarts. Full historical sync is intentionally not enabled.
+The inbox keeps a bounded set of recent message previews (up to 300 per WhatsApp session). When the Cloudflare D1 durable-state variables are configured, these previews are restored after Render restarts and updated as new messages arrive. Persisted history contains text/previews and basic message metadata only; raw WhatsApp message payloads and media are not stored. Without D1 configuration, the inbox falls back to process memory and recent history is cleared when the Render process restarts. Full historical WhatsApp device sync is intentionally not enabled.
 
 The Telegram panel integrates the existing Telegram **bot controller**. It does not sign in as a personal Telegram user or mirror a personal Telegram account's private chats and groups. Telegram Bot API access is limited to the bot's available updates, commands, and chats in which the bot is present and authorized.
 
