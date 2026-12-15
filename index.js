@@ -770,6 +770,8 @@ const httpServer = http.createServer((req, res) => {
         const mimeType = String(mediaNode?.mimetype || "");
         const allowed = /^(?:image\/(?:jpeg|png|webp|gif)|video\/mp4|audio\/(?:ogg|mpeg|mp4|webm)|application\/pdf)$/i;
         if (!allowed.test(mimeType)) throw new Error("This media type is not supported in the web inbox.");
+        const declaredSize = Number(mediaNode?.fileLength || 0);
+        if (declaredSize > 15 * 1024 * 1024) throw new Error("Media exceeds the 15 MB inbox preview limit.");
         const message = { key: target.rawKey, message: target.rawMessage, messageTimestamp: Math.floor(Number(target.timestamp || Date.now()) / 1000) };
         const buffer = await downloadMediaMessage(message, "buffer", {}, { logger: pino({ level: "silent" }), reuploadRequest: entry.sock.updateMediaMessage });
         if (!Buffer.isBuffer(buffer) || !buffer.length || buffer.length > 15 * 1024 * 1024) throw new Error("Media is empty or exceeds the 15 MB preview limit.");
