@@ -18,7 +18,7 @@ The private dashboard at `/` is an installable Progressive Web App (PWA). It kee
 - A global active WhatsApp session switcher and session creation / disconnect controls.
 - Direct WhatsApp pairing from the browser.
 - Group inventory, search, group metadata, participant roles, and an explicit invitation-link join flow.
-- A live inbox for messages observed while the selected WhatsApp session is running, with quoted replies, direct private conversations, and group replies. Group mentions can be inserted from the verified participant list; the server checks membership before sending.
+- A live inbox for messages observed while the selected WhatsApp session is running, with conversation search, quoted replies, quick reactions, direct private conversations, and group replies. Send supported photos, MP4 video, audio and PDF attachments. Group mentions can be inserted from the verified participant list; the server checks membership before sending.
 - A WhatsApp Status composer for text, photo and MP4 video updates to an explicitly selected audience of up to 100 contacts. Baileys delivery must be verified on the linked phone; the web app does not claim that a successful send call guarantees status distribution.
 - A searchable command library sourced from the real installed plugin engine. Running a command sends its reply to the selected WhatsApp account's own chat.
 - A Telegram bot status panel that checks the configured bot and fetches its live Bot API command menu.
