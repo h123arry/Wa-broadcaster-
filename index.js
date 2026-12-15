@@ -16,7 +16,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
-import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState } from "./src/inboxHistoryStore.js";
+import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState, updateInboxChatPreference, updateInboxContactPreference } from "./src/inboxHistoryStore.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -844,22 +844,16 @@ const httpServer = http.createServer((req, res) => {
         if (!/^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(jid)) throw new Error("A valid WhatsApp contact is required.");
         if (!["favorite", "note", "label"].includes(action)) throw new Error("Choose favorite, note or label.");
         if (!isInboxHistoryConfigured()) throw new Error("Contact organization needs the configured Cloudflare D1 store.");
-        const state = await loadInboxContactState(sessionId);
-        const current = state[jid] || { favorite: false, note: "", label: "" };
-        if (action === "favorite") current.favorite = typeof payload.value === "boolean" ? payload.value : !current.favorite;
+        let value = typeof payload.value === "boolean" ? payload.value : null;
         if (action === "note") {
-          const note = String(payload.value || "").trim();
-          if (note.length > 240) throw new Error("Contact notes must be 240 characters or fewer.");
-          current.note = note;
+          value = String(payload.value || "").trim();
+          if (value.length > 240) throw new Error("Contact notes must be 240 characters or fewer.");
         }
         if (action === "label") {
-          const label = String(payload.value || "").trim();
-          if (label.length > 40) throw new Error("Contact labels must be 40 characters or fewer.");
-          current.label = label;
+          value = String(payload.value || "").trim();
+          if (value.length > 40) throw new Error("Contact labels must be 40 characters or fewer.");
         }
-        current.updatedAt = Date.now();
-        state[jid] = current;
-        await saveInboxContactState(sessionId, state);
+        const current = await updateInboxContactPreference(sessionId, jid, action, value);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, jid, state: current }));
       }
@@ -922,13 +916,9 @@ const httpServer = http.createServer((req, res) => {
         if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) throw new Error("A valid WhatsApp conversation is required.");
         if (!["pin", "archive", "unread"].includes(action)) throw new Error("Choose pin, archive or unread.");
         if (!isInboxHistoryConfigured()) throw new Error("Chat organization needs the configured Cloudflare D1 store.");
-        const state = await loadInboxChatState(sessionId);
-        const current = state[jid] || { pinned: false, archived: false, unread: false };
         const field = action === "pin" ? "pinned" : action === "archive" ? "archived" : "unread";
-        current[field] = typeof payload.value === "boolean" ? payload.value : !current[field];
-        current.updatedAt = Date.now();
-        state[jid] = current;
-        await saveInboxChatState(sessionId, state);
+        const value = typeof payload.value === "boolean" ? payload.value : null;
+        const current = await updateInboxChatPreference(sessionId, jid, field, value);
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, jid, state: current }));
       }
