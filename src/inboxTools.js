@@ -72,8 +72,9 @@ export function validateOwnMessageAction(item, action, now = Date.now()) {
 }
 
 export function normalizeContact(contact = {}) {
-  const id = String(contact.id || contact.jid || "").trim();
-  if (!/^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(id)) return null;
+  const candidates = [contact.id, contact.jid, contact.phoneNumber].map((value) => String(value || "").trim());
+  const id = candidates.find((value) => /^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(value)) || "";
+  if (!id) return null;
   const name = String(contact.name || contact.notify || contact.verifiedName || id.split("@")[0]).trim().slice(0, 100);
   return { id, name, notify: String(contact.notify || "").slice(0, 100), verifiedName: String(contact.verifiedName || "").slice(0, 100) };
 }
