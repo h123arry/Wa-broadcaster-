@@ -16,7 +16,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
-import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState } from "./src/inboxHistoryStore.js";
+import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState } from "./src/inboxHistoryStore.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -826,6 +826,32 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, posted: true }));
       }
 
+      if (pathname === "/contact-action") {
+        const jid = String(payload.jid || "").trim();
+        const action = String(payload.action || "");
+        if (!/^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(jid)) throw new Error("A valid WhatsApp contact is required.");
+        if (!["favorite", "note", "label"].includes(action)) throw new Error("Choose favorite, note or label.");
+        if (!isInboxHistoryConfigured()) throw new Error("Contact organization needs the configured Cloudflare D1 store.");
+        const state = await loadInboxContactState(sessionId);
+        const current = state[jid] || { favorite: false, note: "", label: "" };
+        if (action === "favorite") current.favorite = typeof payload.value === "boolean" ? payload.value : !current.favorite;
+        if (action === "note") {
+          const note = String(payload.value || "").trim();
+          if (note.length > 240) throw new Error("Contact notes must be 240 characters or fewer.");
+          current.note = note;
+        }
+        if (action === "label") {
+          const label = String(payload.value || "").trim();
+          if (label.length > 40) throw new Error("Contact labels must be 40 characters or fewer.");
+          current.label = label;
+        }
+        current.updatedAt = Date.now();
+        state[jid] = current;
+        await saveInboxContactState(sessionId, state);
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, sessionId, jid, state: current }));
+      }
+
       if (pathname === "/contacts") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
@@ -837,8 +863,9 @@ const httpServer = http.createServer((req, res) => {
           }
         }
         const contacts = [...cache.values()].sort((a, b) => a.name.localeCompare(b.name)).map(({ id, name, notify, verifiedName }) => ({ id, name, notify, verifiedName }));
+        const contactState = isInboxHistoryConfigured() ? await loadInboxContactState(sessionId) : {};
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-        return res.end(JSON.stringify({ ok: true, sessionId, contacts, source: "linked-session-contact-events-and-recent-conversations" }));
+        return res.end(JSON.stringify({ ok: true, sessionId, contacts, contactState, source: "linked-session-contact-events-and-recent-conversations" }));
       }
 
       if (pathname === "/react") {
