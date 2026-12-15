@@ -785,7 +785,7 @@ const httpServer = http.createServer((req, res) => {
         const mediaKind = content.imageMessage ? "image" : content.videoMessage ? "video" : content.audioMessage ? "audio" : content.documentMessage ? "document" : content.stickerMessage ? "sticker" : "";
         if (!mediaKind) throw new Error("This message does not contain downloadable media.");
         const mediaNode = content[mediaKind + "Message"];
-        const mimeType = String(mediaNode?.mimetype || "");
+        const mimeType = String(mediaNode?.mimetype || "").split(";")[0].trim();
         const allowed = /^(?:image\/(?:jpeg|png|webp|gif)|video\/mp4|audio\/(?:ogg|mpeg|mp4|webm)|application\/pdf)$/i;
         if (!allowed.test(mimeType)) throw new Error("This media type is not supported in the web inbox.");
         const declaredSize = Number(mediaNode?.fileLength || 0);
@@ -940,8 +940,16 @@ const httpServer = http.createServer((req, res) => {
         const byChat = new Map();
         for (const item of recent) {
           const previous = byChat.get(item.jid);
-          if (!previous || item.timestamp >= previous.timestamp) {
-            byChat.set(item.jid, { jid: item.jid, name: item.chatName || item.jid, isGroup: item.isGroup, lastMessage: item.text, timestamp: item.timestamp });
+          const unreadCount = !item.fromMe && !item.readMarkedAt ? 1 : 0;
+          if (!previous) {
+            byChat.set(item.jid, { jid: item.jid, name: item.chatName || item.jid, isGroup: item.isGroup, lastMessage: item.text, timestamp: item.timestamp, unreadCount });
+          } else {
+            previous.unreadCount += unreadCount;
+            if (item.timestamp >= previous.timestamp) {
+              previous.name = item.chatName || item.jid;
+              previous.lastMessage = item.text;
+              previous.timestamp = item.timestamp;
+            }
           }
         }
         const chats = [...byChat.values()].sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
