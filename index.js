@@ -65,10 +65,12 @@ async function restoreInboxHistory(sessionId) {
 
 function persistInboxHistory(sessionId) {
   if (!isInboxHistoryConfigured()) return;
-  const snapshot = inboxMessages.get(sessionId) || [];
-  saveInboxHistory(sessionId, snapshot).catch((error) => {
-    console.error("[INBOX HISTORY] Save failed for " + sessionId + ":", error?.message || error);
-  });
+  // Restore first so an early live event cannot overwrite history before it is loaded.
+  restoreInboxHistory(sessionId)
+    .then(() => saveInboxHistory(sessionId, inboxMessages.get(sessionId) || []))
+    .catch((error) => {
+      console.error("[INBOX HISTORY] Save failed for " + sessionId + ":", error?.message || error);
+    });
 }
 const activeLegacyBroadcasts = new Set();
 let defaultSessionId = "default";
