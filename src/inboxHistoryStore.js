@@ -63,7 +63,7 @@ function safeChatState(value) {
   const result = {};
   if (!value || typeof value !== "object" || Array.isArray(value)) return result;
   for (const [jid, item] of Object.entries(value).slice(0, CHAT_STATE_LIMIT)) {
-    if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) continue;
+    if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) continue;
     if (!item || typeof item !== "object") continue;
     result[jid] = {
       pinned: Boolean(item.pinned),
