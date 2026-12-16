@@ -742,7 +742,7 @@ const httpServer = http.createServer((req, res) => {
   }
   let body = "";
   let bodyTooLarge = false;
-  const maxBodyBytes = ["/telegram-command", "/status", "/send"].includes(pathname) ? 22 * 1024 * 1024 : pathname === "/account/avatar" ? 7 * 1024 * 1024 : 1024 * 1024;
+  const maxBodyBytes = ["/telegram-command", "/status", "/send", "/blast/start"].includes(pathname) ? 22 * 1024 * 1024 : pathname === "/account/avatar" ? 7 * 1024 * 1024 : 1024 * 1024;
   req.on("data", (chunk) => {
     if (bodyTooLarge) return;
     body += chunk;
