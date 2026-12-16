@@ -404,6 +404,15 @@ export async function recordTelegramPaymentSuccess({ reference, telegramId, amou
     );
     await query("UPDATE app_telegram_payments SET applied_at=? WHERE reference=? AND telegram_id=? AND status='success' AND applied_at IS NULL", [appliedAt, String(reference), String(telegramId)]);
   }
+  const link = await query("SELECT user_id FROM app_telegram_links WHERE telegram_id=? LIMIT 1", [String(telegramId)]);
+  if (link?.results?.[0]?.user_id) {
+    const current = await getTelegramBillingStatus(telegramId);
+    if (current.expiresAt) {
+      await query("INSERT INTO app_entitlements (user_id,expires_at,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET expires_at=MAX(app_entitlements.expires_at,excluded.expires_at),updated_at=excluded.updated_at", [
+        link.results[0].user_id, current.expiresAt, new Date().toISOString(),
+      ]);
+    }
+  }
   return { ...(await getTelegramBillingStatus(telegramId)), alreadyApplied: Boolean(payment.applied_at) };
 }
 
