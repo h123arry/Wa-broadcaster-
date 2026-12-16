@@ -1203,6 +1203,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       }
       if (["/start", "/menu", "/help", "/ping"].includes(text)) {
         if (text === "/ping") return say(chatId, "VOID SPAM Telegram controller is online.");
+        let status = { active: false };
+        try { status = await getTelegramBillingStatus(userKey); } catch {}
+        if (status.active && (text === "/start" || text === "/menu")) return showMenu(chatId);
         return say(chatId, "Welcome to VOID SPAM.\n\nTo use WhatsApp pairing, campaigns, groups and messaging, activate your 30-day membership first.\n\nUse /subscribe to pay securely or /plan to check your access.");
       }
       let status;
