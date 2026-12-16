@@ -14,10 +14,10 @@ import makeWASocket, {
 import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID, timingSafeEqual, createHash, createHmac } from "node:crypto";
 import {
   createAccount, authenticateAccount, createAccountSession, resolveAccountSession,
-  revokeAccountSession, updateAccountProfile, updateAccountPassword,
+  revokeAccountSession, updateAccountProfile, updateAccountPassword, updateAccountAvatar,
   getOrCreateDefaultWorkspaceSession, createWorkspaceSession, listWorkspaceSessions,
   ownsWorkspaceSession, ACCOUNT_SESSION_COOKIE, ACCOUNT_SESSION_TTL_SECONDS,
 } from "./src/accountAuth.js";
@@ -29,6 +29,65 @@ const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
 const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
 const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || "./wa_sessions");
 const VOID_SPAM_MENU_IMAGE_URL = "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png";
+function sha256Hex(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+function hmacBuffer(key, value) {
+  return createHmac("sha256", key).update(value).digest();
+}
+async function uploadAccountAvatar(userId, mimeType, bytes) {
+  const accountId = String(process.env.R2_ACCOUNT_ID || process.env.CF_ACCOUNT_ID || "").trim();
+  const bucket = String(process.env.R2_BUCKET_NAME || "").trim();
+  const accessKey = String(process.env.R2_ACCESS_KEY_ID || "").trim();
+  const secretKey = String(process.env.R2_SECRET_ACCESS_KEY || "").trim();
+  const publicBase = String(process.env.R2_PUBLIC_BASE_URL || "").trim().replace(/\\/$/, "");
+  if (!accountId || !bucket || !accessKey || !secretKey || !publicBase) {
+    throw new Error("Profile image storage is not configured yet. The owner must configure the Cloudflare R2 bucket and access keys.");
+  }
+  const formats = {
+    "image/jpeg": { ext: "jpg", valid: bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff },
+    "image/png": { ext: "png", valid: bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) },
+    "image/webp": { ext: "webp", valid: bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP" },
+  };
+  const format = formats[mimeType];
+  if (!format || !format.valid) throw new Error("The image content does not match a supported JPG, PNG or WebP file.");
+  const key = "avatars/" + String(userId) + "/" + randomUUID() + "." + format.ext;
+  const host = accountId + ".r2.cloudflarestorage.com";
+  const canonicalUri = "/" + encodeURIComponent(bucket) + "/" + key.split("/").map(encodeURIComponent).join("/");
+  const now = new Date();
+  const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+  const dateStamp = amzDate.slice(0, 8);
+  const payloadHash = sha256Hex(bytes);
+  const canonicalHeaders = "content-type:" + mimeType + "\\n" +
+    "host:" + host + "\\n" +
+    "x-amz-content-sha256:" + payloadHash + "\\n" +
+    "x-amz-date:" + amzDate + "\\n";
+  const signedHeaders = "content-type;host;x-amz-content-sha256;x-amz-date";
+  const canonicalRequest = ["PUT", canonicalUri, "", canonicalHeaders, signedHeaders, payloadHash].join("\\n");
+  const scope = dateStamp + "/auto/s3/aws4_request";
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\\n");
+  const dateKey = hmacBuffer(Buffer.from("AWS4" + secretKey), dateStamp);
+  const regionKey = hmacBuffer(dateKey, "auto");
+  const serviceKey = hmacBuffer(regionKey, "s3");
+  const signingKey = hmacBuffer(serviceKey, "aws4_request");
+  const signature = createHmac("sha256", signingKey).update(stringToSign).digest("hex");
+  const authorization = "AWS4-HMAC-SHA256 Credential=" + accessKey + "/" + scope +
+    ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
+  const response = await fetch("https://" + host + canonicalUri, {
+    method: "PUT",
+    headers: {
+      "content-type": mimeType,
+      "x-amz-content-sha256": payloadHash,
+      "x-amz-date": amzDate,
+      authorization,
+    },
+    body: bytes,
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!response.ok) throw new Error("Cloudflare R2 could not store the profile image (HTTP " + response.status + ").");
+  return publicBase + "/" + key.split("/").map(encodeURIComponent).join("/");
+}
+
 
 const engine = new PluginEngine();
 await engine.loadPlugins();
@@ -645,7 +704,7 @@ const httpServer = http.createServer((req, res) => {
   }
   let body = "";
   let bodyTooLarge = false;
-  const maxBodyBytes = ["/telegram-command", "/status", "/send"].includes(pathname) ? 22 * 1024 * 1024 : 1024 * 1024;
+  const maxBodyBytes = ["/telegram-command", "/status", "/send"].includes(pathname) ? 22 * 1024 * 1024 : pathname === "/account/avatar" ? 7 * 1024 * 1024 : 1024 * 1024;
   req.on("data", (chunk) => {
     if (bodyTooLarge) return;
     body += chunk;
@@ -707,6 +766,20 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/account/profile") {
         if (!accountUser) throw new Error("Account sign-in is required.");
         const user = await updateAccountProfile(accountUser.id, payload);
+        return res.end(JSON.stringify({ ok: true, user }));
+      }
+
+      if (pathname === "/account/avatar") {
+        if (!accountUser) throw new Error("Account sign-in is required.");
+        const mimeType = String(payload.mimeType || "").toLowerCase();
+        const encoded = String(payload.base64 || "");
+        if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType) || !encoded || encoded.length > 6 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+          throw new Error("Choose a JPG, PNG or WebP profile image up to 4 MB.");
+        }
+        const bytes = Buffer.from(encoded, "base64");
+        if (!bytes.length || bytes.length > 4 * 1024 * 1024) throw new Error("Profile images must be 4 MB or smaller.");
+        const avatarUrl = await uploadAccountAvatar(accountUser.id, mimeType, bytes);
+        const user = await updateAccountAvatar(accountUser.id, avatarUrl);
         return res.end(JSON.stringify({ ok: true, user }));
       }
 
