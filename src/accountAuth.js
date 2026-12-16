@@ -92,6 +92,9 @@ export async function ensureAccountSchema() {
       await query("CREATE INDEX IF NOT EXISTS app_sessions_expires_at_idx ON app_sessions(expires_at)");
       await query("CREATE TABLE IF NOT EXISTS app_workspace_sessions (session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, label TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(user_id,label))");
       await query("CREATE INDEX IF NOT EXISTS app_workspace_sessions_user_id_idx ON app_workspace_sessions(user_id)");
+      await query("CREATE TABLE IF NOT EXISTS app_payments (reference TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
+      await query("CREATE INDEX IF NOT EXISTS app_payments_user_id_idx ON app_payments(user_id)");
+      await query("CREATE TABLE IF NOT EXISTS app_entitlements (user_id TEXT PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, updated_at TEXT NOT NULL)");
     })().catch((error) => { schemaPromise = null; throw error; });
   }
   return schemaPromise;
@@ -263,4 +266,85 @@ export async function updateAccountPassword(userId, currentPassword, newPassword
   await query("UPDATE app_users SET password_hash=?,updated_at=? WHERE id=?", [passwordHash, new Date().toISOString(), String(userId)]);
   await query("DELETE FROM app_sessions WHERE user_id=?", [String(userId)]);
   return true;
+}
+
+async function batch(statements) {
+  const config = env();
+  if (!config.accountId || !config.databaseId || !config.token) {
+    throw new Error("Cloudflare account authentication is not configured. Set CF_ACCOUNT_ID, CF_D1_DATABASE_ID and CF_API_TOKEN.");
+  }
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/batch`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
+      body: JSON.stringify(statements.map((item) => ({ sql: item.sql, params: item.params || [] }))),
+      signal: AbortSignal.timeout(15000),
+    }
+  );
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || payload?.success === false || payload?.errors?.length) {
+    const detail = (payload?.errors || []).map((item) => item.message).filter(Boolean).join("; ");
+    throw new Error(`Cloudflare D1 billing transaction failed (${response.status}): ${detail || response.statusText}`);
+  }
+  return payload?.result || [];
+}
+
+export async function getAccountBillingStatus(userId) {
+  await ensureAccountSchema();
+  const result = await query("SELECT expires_at FROM app_entitlements WHERE user_id=? LIMIT 1", [String(userId)]);
+  const expiresAt = Number(result?.results?.[0]?.expires_at || 0);
+  return { active: expiresAt > Date.now(), expiresAt: expiresAt || null };
+}
+
+export async function saveAccountPayment({ reference, userId, amountKobo, currency = "NGN" }) {
+  await ensureAccountSchema();
+  const ref = String(reference || "").trim();
+  const amount = Number(amountKobo);
+  if (!/^[A-Za-z0-9_-]{8,100}$/.test(ref) || !Number.isSafeInteger(amount) || amount < 100) {
+    throw new Error("Invalid payment reference or amount.");
+  }
+  const now = new Date().toISOString();
+  await query(
+    "INSERT INTO app_payments (reference,user_id,amount_kobo,currency,status,created_at) VALUES (?,?,?,?,?,?)",
+    [ref, String(userId), amount, String(currency), "pending", now]
+  );
+  return true;
+}
+
+export async function getAccountPayment(reference) {
+  await ensureAccountSchema();
+  const result = await query("SELECT reference,user_id,amount_kobo,currency,status,expires_at FROM app_payments WHERE reference=? LIMIT 1", [String(reference)]);
+  return result?.results?.[0] || null;
+}
+
+export async function recordAccountPaymentSuccess({ reference, userId, amountKobo, paidAt, durationMs = 30 * 24 * 60 * 60 * 1000 }) {
+  await ensureAccountSchema();
+  const payment = await getAccountPayment(reference);
+  if (!payment || payment.user_id !== String(userId)) throw new Error("Payment reference does not belong to this account.");
+  if (Number(payment.amount_kobo) !== Number(amountKobo) || payment.currency !== "NGN") throw new Error("Payment amount or currency does not match the selected plan.");
+  if (payment.status === "success" && Number(payment.expires_at) > 0) {
+    return { active: Number(payment.expires_at) > Date.now(), expiresAt: Number(payment.expires_at), alreadyApplied: true };
+  }
+  const now = Date.now();
+  const status = await getAccountBillingStatus(userId);
+  const expiresAt = Math.max(now, Number(status.expiresAt || 0)) + durationMs;
+  const timestamp = new Date(Number(paidAt) || now).toISOString();
+  const appliedAt = new Date().toISOString();
+  await batch([
+    {
+      sql: "UPDATE app_payments SET status='success',paid_at=?,expires_at=? WHERE reference=? AND user_id=? AND status='pending' AND amount_kobo=? AND currency='NGN'",
+      params: [timestamp, expiresAt, String(reference), String(userId), Number(amountKobo)],
+    },
+    {
+      sql: "INSERT INTO app_entitlements (user_id,expires_at,updated_at) SELECT user_id,expires_at,? FROM app_payments WHERE reference=? AND user_id=? AND status='success' AND applied_at IS NULL ON CONFLICT(user_id) DO UPDATE SET expires_at=MAX(app_entitlements.expires_at,excluded.expires_at),updated_at=excluded.updated_at",
+      params: [appliedAt, String(reference), String(userId)],
+    },
+    {
+      sql: "UPDATE app_payments SET applied_at=? WHERE reference=? AND user_id=? AND status='success' AND applied_at IS NULL",
+      params: [appliedAt, String(reference), String(userId)],
+    },
+  ]);
+  const current = await getAccountBillingStatus(userId);
+  return { ...current, alreadyApplied: false };
 }
