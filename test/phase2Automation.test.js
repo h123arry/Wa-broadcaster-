@@ -62,7 +62,7 @@ test("non-owner cannot create or mutate workflows", async () => {
   const before = sent.length;
   await command.run({ ...ctx, sender: "stranger@s.whatsapp.net" }, "add hello | world");
   assert.equal(sent.length, before + 1);
-  assert.match(sent.at(-1)[1].text, /restricted to the bot owner/);
+  assert.match(sent.at(-1)[1].text, /restricted to the (?:bot )?owner of the current WhatsApp account/);
 });
 
 test.after(async () => {
