@@ -8,6 +8,7 @@ import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVau
 import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { getCampaignSnapshot } from "./promoBridge.js";
+import { getTelegramBillingStatus, saveTelegramPayment, normalizeEmail } from "./accountAuth.js";
 
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
@@ -266,6 +267,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
         [{ text: "📈 Join job monitor", callback_data: "joinstatus" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
+        [{ text: "💳 Subscription", callback_data: "billing:status" }, { text: "⚡ Subscribe / Renew", callback_data: "billing:subscribe" }],
         [{ text: "🎯 Audience Studio", callback_data: "audience" }, { text: "🧩 Templates", callback_data: "templates" }],
         [{ text: "📊 Campaign Analytics", callback_data: "analytics" }, { text: "🗓 Schedules", callback_data: "scheduled" }],
         [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
@@ -300,6 +302,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function registerTelegramMenu() {
     const commands = [
       { command: "start", description: "Open the control centre" },
+      { command: "subscribe", description: "Purchase 30 days of VOID SPAM access" },
+      { command: "plan", description: "Check your access and renewal date" },
       { command: "app", description: "Open the interactive app experience" },
       { command: "ping", description: "Check controller response speed" },
       { command: "dashboard", description: "Live sessions and system overview" },
@@ -341,6 +345,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       { command: "ccancel", description: "Cancel a scheduled campaign" },
       { command: "statuspost", description: "Publish a WhatsApp status update" },
       { command: "groupstatus", description: "Publish a status to a selected group" },
+      { command: "gstatus", description: "Open group status publishing" },
       { command: "message", description: "Send a private WhatsApp message" },
       { command: "inbox", description: "Toggle private-message forwarding" },
       { command: "jobs", description: "View active promotion jobs" },
@@ -1154,15 +1159,57 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     const chatId = chat.id;
     const text = String(message.text || message.caption || "").trim();
-    if (ownerIds.size === 0) {
-      if (text === "/id") return say(chatId, "Your Telegram numeric ID: " + user.id + "\n\nSend this ID to the bot owner so it can be added to TELEGRAM_OWNER_IDS. Control access is locked until an owner is configured.");
-      return say(chatId, "🔒 VOID SPAM access is locked because TELEGRAM_OWNER_IDS is not configured. Send /id to retrieve your numeric Telegram ID, then ask the owner to configure the allowlist.");
-    }
-    if (!isOwner(user.id)) {
-      await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
-      return;
-    }
     const userKey = String(user.id);
+    if (!isOwner(user.id)) {
+      const subscriptionTask = pending.get(userKey);
+      if (subscriptionTask?.type === "subscribe_email" && subscriptionTask.expires >= Date.now() && !text.startsWith("/")) {
+        try {
+          const email = normalizeEmail(text);
+          const secret = String(process.env.PAYSTACK_SECRET_KEY || "").trim();
+          const amount = Number(process.env.VOID_SPAM_MONTHLY_PRICE_KOBO || 0);
+          const appUrl = String(process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\\/$/, "");
+          if (!secret || !Number.isSafeInteger(amount) || amount < 100 || !appUrl) throw new Error("Online subscription checkout is not configured yet. Please try again later.");
+          const response = await fetch("https://api.paystack.co/transaction/initialize", {
+            method: "POST",
+            headers: { authorization: "Bearer " + secret, "content-type": "application/json" },
+            body: JSON.stringify({
+              email, amount, currency: "NGN", callback_url: appUrl + "/?payment=complete",
+              metadata: { telegram_user_id: userKey, plan: "telegram_monthly_access", period_days: 30 },
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.status || !result.data?.authorization_url || !result.data?.reference) throw new Error(result.message || "Could not start secure checkout.");
+          await saveTelegramPayment({ reference: result.data.reference, telegramId: userKey, email, amountKobo: amount });
+          pending.delete(userKey);
+          return say(chatId, "Your 30-day VOID SPAM Telegram access checkout is ready.\n\nComplete payment securely here:\n" + result.data.authorization_url + "\n\nYour access activates automatically after Paystack confirms payment.");
+        } catch (error) {
+          return say(chatId, "I couldn't start checkout: " + String(error.message || error).slice(0, 240) + "\nSend /subscribe to try again.");
+        }
+      }
+      if (text === "/subscribe") {
+        pending.set(userKey, { type: "subscribe_email", expires: Date.now() + 10 * 60_000 });
+        return say(chatId, "VOID SPAM MEMBERSHIP\n\nEnter the email address you want to use for your secure Paystack payment. A successful payment activates 30 days of Telegram access.");
+      }
+      if (text === "/plan") {
+        try {
+          const status = await getTelegramBillingStatus(userKey);
+          return say(chatId, status.active
+            ? "YOUR MEMBERSHIP\n\nStatus: ACTIVE\nAccess until: " + new Date(status.expiresAt).toLocaleString()
+            : "YOUR MEMBERSHIP\n\nStatus: NOT ACTIVE\nUse /subscribe to purchase 30 days of access.");
+        } catch {
+          return say(chatId, "Membership status is temporarily unavailable. Please try again later.");
+        }
+      }
+      if (["/start", "/menu", "/help", "/ping"].includes(text)) {
+        if (text === "/ping") return say(chatId, "VOID SPAM Telegram controller is online.");
+        return say(chatId, "Welcome to VOID SPAM.\n\nTo use WhatsApp pairing, campaigns, groups and messaging, activate your 30-day membership first.\n\nUse /subscribe to pay securely or /plan to check your access.");
+      }
+      let status;
+      try { status = await getTelegramBillingStatus(userKey); }
+      catch { return say(chatId, "Subscription services are temporarily unavailable. Please try again later."); }
+      if (!status.active) return say(chatId, "Your VOID SPAM Telegram membership is not active. Use /subscribe to activate 30 days of access, or /plan to check your status.");
+    }
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
     if (!text && !media) return;
 
@@ -1704,9 +1751,23 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const data = query.data;
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
-    if (ownerIds.size === 0 || !isOwner(userId)) {
-      await say(chatId, "🔒 Access is restricted. Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID.");
-      return;
+    if (!isOwner(userId)) {
+      if (data === "billing:subscribe") {
+        pending.set(String(userId), { type: "subscribe_email", expires: Date.now() + 10 * 60_000 });
+        return say(chatId, "Enter the email address you want to use for your secure Paystack payment.");
+      }
+      if (data === "billing:status") {
+        try {
+          const status = await getTelegramBillingStatus(userId);
+          return say(chatId, status.active
+            ? "MEMBERSHIP ACTIVE · Until " + new Date(status.expiresAt).toLocaleString()
+            : "MEMBERSHIP NOT ACTIVE · Use /subscribe to purchase 30 days of access.");
+        } catch { return say(chatId, "Membership status is temporarily unavailable."); }
+      }
+      let status;
+      try { status = await getTelegramBillingStatus(userId); }
+      catch { return say(chatId, "Subscription services are temporarily unavailable."); }
+      if (!status.active) return say(chatId, "Activate your VOID SPAM membership with /subscribe before using these controls.");
     }
 
     if (data.startsWith("nav:")) return handleAppNavigation(query);
