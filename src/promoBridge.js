@@ -1067,14 +1067,14 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
   if (reqUrl === "/job/status") {
     const jobId = String(payload.jobId || "");
     const job = liveJobs.get(jobId);
-    if (!job) return { ok: false, error: "Job not found" };
+    if (!job || job.sessionId !== sessionId) return { ok: false, error: "Job not found" };
     return { ok: true, job };
   }
 
   if (reqUrl === "/job/stop") {
     const jobId = String(payload.jobId || "");
     const job = liveJobs.get(jobId);
-    if (!job) return { ok: false, error: "Job not found" };
+    if (!job || job.sessionId !== sessionId) return { ok: false, error: "Job not found" };
     job.status = "stopped";
     return { ok: true, jobId, status: "stopped" };
   }
