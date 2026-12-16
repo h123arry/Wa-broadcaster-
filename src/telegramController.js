@@ -1167,7 +1167,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           const email = normalizeEmail(text);
           const secret = String(process.env.PAYSTACK_SECRET_KEY || "").trim();
           const amount = Number(process.env.VOID_SPAM_MONTHLY_PRICE_KOBO || 0);
-          const appUrl = String(process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\\/$/, "");
+          const appUrl = String(process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
           if (!secret || !Number.isSafeInteger(amount) || amount < 100 || !appUrl) throw new Error("Online subscription checkout is not configured yet. Please try again later.");
           const response = await fetch("https://api.paystack.co/transaction/initialize", {
             method: "POST",
