@@ -16,7 +16,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual, createHash, createHmac } from "node:crypto";
 import {
-  createAccount, authenticateAccount, createAccountSession, resolveAccountSession, createEmailVerificationToken, verifyAccountEmail, findAccountByEmail, createPasswordResetToken, resetAccountPassword,
+  createAccount, authenticateAccount, createAccountSession, resolveAccountSession, createEmailVerificationToken, verifyAccountEmail, findAccountByEmail, createPasswordResetToken, resetAccountPassword, createTelegramLinkCode, linkTelegramAccount, getLinkedTelegramAccount, unlinkTelegramAccountByUser, unlinkTelegramAccountByTelegram,
   revokeAccountSession, updateAccountProfile, updateAccountPassword, updateAccountAvatar,
   getOrCreateDefaultWorkspaceSession, createWorkspaceSession, listWorkspaceSessions,
   ownsWorkspaceSession, getAccountBillingStatus, saveAccountPayment, getAccountPayment, recordAccountPaymentSuccess, getTelegramPayment, recordTelegramPaymentSuccess, ACCOUNT_SESSION_COOKIE, ACCOUNT_SESSION_TTL_SECONDS,
@@ -778,7 +778,7 @@ const httpServer = http.createServer((req, res) => {
 
       const accountUser = accountCookieToken ? await resolveAccountSession(accountCookieToken) : null;
       const billingStatus = accountUser ? await getAccountBillingStatus(accountUser.id) : null;
-      const billingExemptPaths = new Set(["/account/me", "/account/profile", "/account/password", "/account/avatar", "/account/logout", "/account/verify-email", "/account/verification/resend", "/account/password/request-reset", "/account/password/reset", "/dashboard/logout", "/billing/status", "/billing/initialize", "/billing/verify"]);
+      const billingExemptPaths = new Set(["/account/me", "/account/profile", "/account/password", "/account/avatar", "/account/logout", "/account/verify-email", "/account/verification/resend", "/account/password/request-reset", "/account/password/reset", "/account/telegram/link-code", "/account/telegram/link-status", "/account/telegram/unlink", "/dashboard/logout", "/billing/status", "/billing/initialize", "/billing/verify"]);
       if (accountUser && !billingStatus.active && !billingExemptPaths.has(pathname)) {
         res.writeHead(402, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: false, error: "An active VOID SPAM subscription is required. Open Account → Subscription to continue.", code: "SUBSCRIPTION_REQUIRED" }));
@@ -971,6 +971,21 @@ const httpServer = http.createServer((req, res) => {
         if (!accountUser) throw new Error("Account sign-in is required.");
         const user = await updateAccountProfile(accountUser.id, payload);
         return res.end(JSON.stringify({ ok: true, user }));
+      }
+
+      if (pathname === "/account/telegram/link-code") {
+        if (!accountUser) throw new Error("Account sign-in is required.");
+        return res.end(JSON.stringify({ ok: true, ...(await createTelegramLinkCode(accountUser.id)) }));
+      }
+
+      if (pathname === "/account/telegram/link-status") {
+        if (!accountUser) throw new Error("Account sign-in is required.");
+        return res.end(JSON.stringify({ ok: true, ...(await getLinkedTelegramAccount(accountUser.id)) }));
+      }
+
+      if (pathname === "/account/telegram/unlink") {
+        if (!accountUser) throw new Error("Account sign-in is required.");
+        return res.end(JSON.stringify({ ok: true, ...(await unlinkTelegramAccountByUser(accountUser.id)) }));
       }
 
       if (pathname === "/account/avatar") {
