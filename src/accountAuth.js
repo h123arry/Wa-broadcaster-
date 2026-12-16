@@ -246,7 +246,7 @@ export async function ownsWorkspaceSession(userId, sessionId) {
 export async function updateAccountAvatar(userId, avatarUrl) {
   await ensureAccountSchema();
   const url = String(avatarUrl || "").trim();
-  if (!url || url.length > 1000 || !/^https:\\/\\//i.test(url)) throw new Error("A valid profile image URL is required.");
+  if (!url || url.length > 1000 || !/^https:\/\//i.test(url)) throw new Error("A valid profile image URL is required.");
   await query("UPDATE app_users SET avatar_url=?,updated_at=? WHERE id=?", [url, new Date().toISOString(), String(userId)]);
   const result = await query("SELECT id,email,username,display_name,avatar_url,created_at FROM app_users WHERE id=? LIMIT 1", [String(userId)]);
   const user = publicUser(result?.results?.[0]);
