@@ -1413,8 +1413,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         return say(chatId, "READY TO PUBLISH WHATSAPP STATUS\n\n" + (text || "[Media attachment]") + "\n\nPublish this to your normal WhatsApp Status?", { reply_markup: { inline_keyboard: [[{ text: "Publish status", callback_data: "confirm_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
       }
       if (vaultTask.type === "group_status_all_targets") {
-        const targets = [...new Set(text.split(/[\\n,]+/).map((value) => value.trim()).filter(Boolean))];
-        if (!targets.length || targets.length > 100 || targets.some((jid) => !/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(jid))) {
+        const targets = [...new Set(text.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean))];
+        if (!targets.length || targets.length > 100 || targets.some((jid) => !/^\d{5,40}-\d{5,40}@g\.us$/.test(jid))) {
           return say(chatId, "Send 1–100 exact WhatsApp group IDs separated by commas. No other text is accepted.");
         }
         const entry = getSession(vaultTask.sessionId);
