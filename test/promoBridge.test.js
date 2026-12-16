@@ -73,6 +73,33 @@ test("direct messaging rejects group JIDs", async () => {
   );
 });
 
+test("bulk group delivery rejects targets outside the account and unsafe pacing", async () => {
+  const { ctx } = makeContext();
+  await assert.rejects(promo.handleBlastAndJoinRoute("/blast/start", {
+    mode: "gcast", targets: ["120363000000000000-9999999999@g.us"], text: "Not a member",
+  }, ctx), /belonging to this connected account/);
+  await assert.rejects(promo.handleBlastAndJoinRoute("/blast/start", {
+    mode: "gcast", targets: ["120363000000000000-1234567890@g.us"], text: "Too slow", delayMs: 500000,
+  }, ctx), /between 4 and 120 seconds/);
+});
+
+test("only one group delivery job can run per WhatsApp session", async () => {
+  const { ctx, groupJid } = makeContext();
+  let release;
+  const original = await ctx.createOrGetSession();
+  original.sock.sendMessage = () => new Promise((resolve) => { release = resolve; });
+  ctx.createOrGetSession = async () => original;
+  const started = await promo.handleBlastAndJoinRoute("/blast/start", {
+    mode: "gcast", targets: [groupJid], text: "One active job", delayMs: 4000,
+  }, ctx);
+  await new Promise((resolve) => setImmediate(resolve));
+  await assert.rejects(promo.handleBlastAndJoinRoute("/blast/start", {
+    mode: "gcast", targets: [groupJid], text: "Second job", delayMs: 4000,
+  }, ctx), /already running/);
+  await promo.handleBlastAndJoinRoute("/job/stop", { jobId: started.jobId }, ctx);
+  release?.({ key: { id: "stopped-job" } });
+});
+
 test("campaign job status and stop are isolated by WhatsApp session", async () => {
   const { ctx, groupJid } = makeContext();
   const started = await promo.handleBlastAndJoinRoute("/blast/start", {
