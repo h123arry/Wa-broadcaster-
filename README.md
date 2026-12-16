@@ -180,3 +180,17 @@ The web workspace now has a separate account-authentication path backed by Cloud
 The legacy owner dashboard-password login remains available for service administration. New account authentication requires the existing D1 variables above. Profile picture uploads additionally require a dedicated R2 bucket and these environment variables: `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_PUBLIC_BASE_URL`. Create an R2 API token scoped only to the dedicated VOID SPAM avatar bucket. Do not reuse the NEXORA media bucket or commit any credentials.
 
 **Release limitation:** payment/subscription enforcement, email verification and account recovery still need to be completed before this can be distributed as a paid public service. Do not advertise paid account access as enabled until those flows and the account-isolation tests have passed. The account workspace migration is not a reason to delete or rename the existing owner's WhatsApp session directory.
+
+
+## Paid account access
+
+The web account flow includes a Paystack checkout and verification path. A successful verified payment grants 30 days of access. The server verifies transaction status, amount, currency and account email before updating the D1 entitlement; the signed Paystack webhook is also supported. The web API returns HTTP 402 for workspace operations when an account has no active entitlement.
+
+Before enabling distribution, configure:
+
+- `PAYSTACK_SECRET_KEY`: Paystack secret key stored only in Render environment variables.
+- `VOID_SPAM_MONTHLY_PRICE_KOBO`: monthly price in kobo (for example, NGN 1,500 is `150000`).
+- `PUBLIC_APP_URL`: the public HTTPS app URL used as the Paystack callback.
+- A Paystack webhook pointing to `https://YOUR-APP-DOMAIN/billing/webhook`, with the same secret key configured in Render.
+
+The first billing release is a 30-day prepaid access period, not an auto-renewing subscription. The owner must choose the actual price before opening checkout to customers. Do not publish a price or accept real payments until the live Paystack account, webhook, refund/support process and test-mode flow have been verified. Telegram users are still on the existing separate bot access path; account/payment linking and paid-entitlement enforcement for Telegram must be completed before charging for Telegram access.
