@@ -90,6 +90,8 @@ export async function ensureAccountSchema() {
       await query("CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)");
       await query("CREATE INDEX IF NOT EXISTS app_sessions_user_id_idx ON app_sessions(user_id)");
       await query("CREATE INDEX IF NOT EXISTS app_sessions_expires_at_idx ON app_sessions(expires_at)");
+      await query("CREATE TABLE IF NOT EXISTS app_workspace_sessions (session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, label TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(user_id,label))");
+      await query("CREATE INDEX IF NOT EXISTS app_workspace_sessions_user_id_idx ON app_workspace_sessions(user_id)");
     })().catch((error) => { schemaPromise = null; throw error; });
   }
   return schemaPromise;
@@ -193,3 +195,60 @@ export async function updateAccountProfile(userId, { username, displayName }) {
 
 export const ACCOUNT_SESSION_COOKIE = "void_account";
 export const ACCOUNT_SESSION_TTL_SECONDS = SESSION_TTL_MS / 1000;
+
+
+export async function getOrCreateDefaultWorkspaceSession(userId) {
+  await ensureAccountSchema();
+  const owner = String(userId || "");
+  if (!/^[a-f0-9]{32}$/i.test(owner)) throw new Error("Invalid account.");
+  let result = await query("SELECT session_id,label,created_at FROM app_workspace_sessions WHERE user_id=? ORDER BY created_at ASC LIMIT 1", [owner]);
+  let row = result?.results?.[0];
+  if (!row) {
+    const sessionId = "w_" + owner.slice(0, 8) + "_" + randomBytes(4).toString("hex");
+    const now = new Date().toISOString();
+    await query("INSERT INTO app_workspace_sessions (session_id,user_id,label,created_at) VALUES (?,?,?,?)", [sessionId, owner, "My WhatsApp", now]);
+    row = { session_id: sessionId, label: "My WhatsApp", created_at: now };
+  }
+  return { id: row.session_id, label: row.label, createdAt: row.created_at };
+}
+
+export async function createWorkspaceSession(userId, label) {
+  await ensureAccountSchema();
+  const owner = String(userId || "");
+  if (!/^[a-f0-9]{32}$/i.test(owner)) throw new Error("Invalid account.");
+  const cleanLabel = String(label || "").trim().replace(/\\s+/g, " ");
+  if (!cleanLabel || cleanLabel.length > 24) throw new Error("Session name must contain 1–24 characters.");
+  const sessionId = "w_" + owner.slice(0, 8) + "_" + randomBytes(5).toString("hex");
+  const now = new Date().toISOString();
+  try {
+    await query("INSERT INTO app_workspace_sessions (session_id,user_id,label,created_at) VALUES (?,?,?,?)", [sessionId, owner, cleanLabel, now]);
+  } catch (error) {
+    if (/unique|constraint/i.test(String(error?.message || ""))) throw new Error("You already have a session with that name.");
+    throw error;
+  }
+  return { id: sessionId, label: cleanLabel, createdAt: now, status: "not_paired", connected: false };
+}
+
+export async function listWorkspaceSessions(userId) {
+  await ensureAccountSchema();
+  const result = await query("SELECT session_id,label,created_at FROM app_workspace_sessions WHERE user_id=? ORDER BY created_at ASC", [String(userId)]);
+  return (result?.results || []).map((row) => ({ id: row.session_id, label: row.label, createdAt: row.created_at }));
+}
+
+export async function ownsWorkspaceSession(userId, sessionId) {
+  if (!userId || !sessionId) return false;
+  await ensureAccountSchema();
+  const result = await query("SELECT 1 AS owned FROM app_workspace_sessions WHERE user_id=? AND session_id=? LIMIT 1", [String(userId), String(sessionId)]);
+  return Boolean(result?.results?.[0]?.owned);
+}
+
+export async function updateAccountPassword(userId, currentPassword, newPassword) {
+  await ensureAccountSchema();
+  const result = await query("SELECT password_hash FROM app_users WHERE id=? LIMIT 1", [String(userId)]);
+  const row = result?.results?.[0];
+  if (!row || !(await verifyPassword(currentPassword, row.password_hash))) throw new Error("Current password is incorrect.");
+  const passwordHash = await hashPassword(newPassword);
+  await query("UPDATE app_users SET password_hash=?,updated_at=? WHERE id=?", [passwordHash, new Date().toISOString(), String(userId)]);
+  await query("DELETE FROM app_sessions WHERE user_id=?", [String(userId)]);
+  return true;
+}
