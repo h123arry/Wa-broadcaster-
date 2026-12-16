@@ -906,7 +906,7 @@ const httpServer = http.createServer((req, res) => {
         const session = await createAccountSession(user.id);
         res.writeHead(200, {
           "Content-Type": "application/json", "Cache-Control": "no-store",
-          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
         });
         return res.end(JSON.stringify({ ok: true, user }));
       }
@@ -916,7 +916,7 @@ const httpServer = http.createServer((req, res) => {
         const session = await createAccountSession(user.id);
         res.writeHead(200, {
           "Content-Type": "application/json", "Cache-Control": "no-store",
-          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
         });
         return res.end(JSON.stringify({ ok: true, user }));
       }
@@ -962,7 +962,7 @@ const httpServer = http.createServer((req, res) => {
         await revokeAccountSession(accountCookieToken);
         res.writeHead(200, {
           "Content-Type": "application/json", "Cache-Control": "no-store",
-          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`,
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`,
         });
         return res.end(JSON.stringify({ ok: true }));
       }
@@ -992,7 +992,7 @@ const httpServer = http.createServer((req, res) => {
         await updateAccountPassword(accountUser.id, payload.currentPassword, payload.newPassword);
         res.writeHead(200, {
           "Content-Type": "application/json", "Cache-Control": "no-store",
-          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`,
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`,
         });
         return res.end(JSON.stringify({ ok: true, reauthenticationRequired: true }));
       }
@@ -1024,7 +1024,7 @@ const httpServer = http.createServer((req, res) => {
         await revokeAccountSession(accountCookieToken).catch(() => {});
         res.writeHead(200, {
           "Content-Type": "application/json", "Cache-Control": "no-store",
-          "Set-Cookie": "wb_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0, void_account=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
+          "Set-Cookie": "wb_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0, void_account=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0",
         });
         return res.end(JSON.stringify({ ok: true }));
       }
