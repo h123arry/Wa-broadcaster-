@@ -1494,7 +1494,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (vaultTask?.type === "community_vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
       if (!isOwner(user.id)) { pending.delete(userKey); return say(chatId, "Owner authorization is required for shared vault imports."); }
-      const rawLinks = text.split(/\\s+/).filter(Boolean);
+      const rawLinks = text.split(/\s+/).filter(Boolean);
       if (rawLinks.length > 5000) return say(chatId, "This import contains more than 5,000 entries. Split it into smaller batches; your import prompt is still active.");
       const result = await addCommunityVaultLinks(rawLinks, "owner:" + user.id);
       pending.delete(userKey);
