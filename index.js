@@ -1658,7 +1658,7 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
 
-telegramController = startTelegramController({ requestPairingForSession, reconnectSession: reconnectWhatsAppSession, createOrGetSession, getSession, logoutSession: logoutWhatsAppSession, sessions, engine, campaignRoute: (route, payload, ctx) => route === "/blast/start" ? handleBlastAndJoinRoute(route, payload, ctx) : handlePromoRoute(route, payload, ctx) });
+telegramController = startTelegramController({ requestPairingForSession, reconnectSession: reconnectWhatsAppSession, createOrGetSession, getSession, logoutSession: logoutWhatsAppSession, sessions, engine, campaignRoute: (route, payload, ctx) => ["/blast/start", "/job/status", "/job/stop"].includes(route) ? handleBlastAndJoinRoute(route, payload, ctx) : handlePromoRoute(route, payload, ctx) });
 
 let shuttingDown = false;
 function shutdown(signal) {
