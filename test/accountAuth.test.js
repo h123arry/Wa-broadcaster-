@@ -88,3 +88,45 @@ test("email verification and password reset tokens are claimed atomically once",
     if (previousEnv.token === undefined) delete process.env.CF_API_TOKEN; else process.env.CF_API_TOKEN = previousEnv.token;
   }
 });
+
+
+test("Telegram account link codes are consumed with a conditional one-time claim", async () => {
+  const previousEnv = {
+    account: process.env.CF_ACCOUNT_ID,
+    database: process.env.CF_D1_DATABASE_ID,
+    token: process.env.CF_API_TOKEN,
+  };
+  const originalFetch = globalThis.fetch;
+  const statements = [];
+  process.env.CF_ACCOUNT_ID = "account";
+  process.env.CF_D1_DATABASE_ID = "database";
+  process.env.CF_API_TOKEN = "test-token";
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    statements.push(body.sql);
+    let rows = [];
+    if (body.sql.includes("SELECT user_id FROM app_telegram_link_codes")) rows = [{ user_id: "user-1" }];
+    if (body.sql.includes("UPDATE app_telegram_link_codes SET used_at")) rows = [{ user_id: "user-1" }];
+    return {
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => ({ success: true, result: [{ results: rows }] }),
+    };
+  };
+  try {
+    const { linkTelegramAccount } = await import("../src/accountAuth.js");
+    const result = await linkTelegramAccount("ABCDEF123456", "123456789");
+    assert.equal(result.linked, true);
+    const claims = statements.filter((sql) => sql.includes("UPDATE app_telegram_link_codes SET used_at"));
+    assert.equal(claims.length, 1);
+    assert.match(claims[0], /expires_at\s*>\s*\?/i);
+    assert.match(claims[0], /used_at\s+IS\s+NULL/i);
+    assert.match(claims[0], /RETURNING user_id/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previousEnv.account === undefined) delete process.env.CF_ACCOUNT_ID; else process.env.CF_ACCOUNT_ID = previousEnv.account;
+    if (previousEnv.database === undefined) delete process.env.CF_D1_DATABASE_ID; else process.env.CF_D1_DATABASE_ID = previousEnv.database;
+    if (previousEnv.token === undefined) delete process.env.CF_API_TOKEN; else process.env.CF_API_TOKEN = previousEnv.token;
+  }
+});
