@@ -230,8 +230,12 @@ export async function createWorkspaceSession(userId, label) {
   await ensureAccountSchema();
   const owner = String(userId || "");
   if (!/^[a-f0-9]{32}$/i.test(owner)) throw new Error("Invalid account.");
-  const cleanLabel = String(label || "").trim().replace(/\\s+/g, " ");
+  const cleanLabel = String(label || "").trim().replace(/\s+/g, " ");
   if (!cleanLabel || cleanLabel.length > 24) throw new Error("Session name must contain 1–24 characters.");
+  const configuredLimit = Number(process.env.VOID_SPAM_MAX_SESSIONS || 3);
+  const sessionLimit = Number.isSafeInteger(configuredLimit) ? Math.min(10, Math.max(1, configuredLimit)) : 3;
+  const count = await query("SELECT COUNT(*) AS total FROM app_workspace_sessions WHERE user_id=?", [owner]);
+  if (Number(count?.results?.[0]?.total || 0) >= sessionLimit) throw new Error("Your plan allows up to " + sessionLimit + " WhatsApp sessions.");
   const sessionId = "w_" + owner.slice(0, 8) + "_" + randomBytes(5).toString("hex");
   const now = new Date().toISOString();
   try {
