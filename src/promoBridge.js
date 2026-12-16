@@ -984,6 +984,8 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
 
+    const activeJob = [...liveJobs.values()].find((job) => job.sessionId === sessionId && job.status === "running");
+    if (activeJob) throw new Error("Another group delivery job is already running for this WhatsApp session. Monitor or stop it before starting another.");
     const mode = String(payload.mode || "gcast").toLowerCase(); // "gcast" or "gstatus"
     if (!["gcast", "gstatus"].includes(mode)) throw new Error("Mode must be gcast or gstatus.");
     const text = String(payload.text || "");
@@ -991,9 +993,13 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     const media = String(payload.mediaBase64 || "");
     const mediaType = String(payload.mediaType || "image");
     const caption = String(payload.caption || "");
-    const delayMs = Math.max(4000, Number(payload.delayMs || 5000));
+    const delayMs = Number(payload.delayMs || 5000);
+    if (!Number.isFinite(delayMs) || delayMs < 4000 || delayMs > 120000) throw new Error("Group delivery delay must be between 4 and 120 seconds.");
+    if (text.length > (mode === "gstatus" ? 7000 : 4000) || caption.length > 7000) throw new Error("Group delivery text is too long.");
+    if (media && (media.length > 20 * 1024 * 1024 || !["image", "video"].includes(mediaType))) throw new Error("Group media must be a supported image or video within the upload limit.");
+    if (imageUrl && (!/^https:\/\//i.test(imageUrl) || imageUrl.length > 2000)) throw new Error("Image URL must be a valid HTTPS URL.");
 
-    let targets = Array.isArray(payload.targets) ? payload.targets.filter(Boolean) : [];
+    let targets = Array.isArray(payload.targets) ? [...new Set(payload.targets.filter(Boolean).map(String))] : [];
     const groupNames = new Map();
     const allGroups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
     for (const g of Object.values(allGroups || {})) {
@@ -1007,7 +1013,7 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     }
     if (!text && !media && !imageUrl) throw new Error("Provide text or media before starting the job.");
 
-    const jobId = `${mode}_${sessionId}_${Date.now()}`;
+    const jobId = `${mode}_${sessionId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const job = {
       jobId,
       type: mode,
