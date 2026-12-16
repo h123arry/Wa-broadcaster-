@@ -996,8 +996,8 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     const delayMs = Number(payload.delayMs || 5000);
     if (!Number.isFinite(delayMs) || delayMs < 4000 || delayMs > 120000) throw new Error("Group delivery delay must be between 4 and 120 seconds.");
     if (text.length > (mode === "gstatus" ? 7000 : 4000) || caption.length > 7000) throw new Error("Group delivery text is too long.");
-    if (media && (media.length > 20 * 1024 * 1024 || !["image", "video"].includes(mediaType))) throw new Error("Group media must be a supported image or video within the upload limit.");
-    if (imageUrl && (!/^https:\/\//i.test(imageUrl) || imageUrl.length > 2000)) throw new Error("Image URL must be a valid HTTPS URL.");
+    if (media && (media.length > 20 * 1024 * 1024 || !["image", "video"].includes(mediaType) || !/^[A-Za-z0-9+/]+={0,2}$/.test(media))) throw new Error("Group media must be a supported base64 image or video within the upload limit.");
+    if (imageUrl && (mode === "gstatus" || !/^https:\/\//i.test(imageUrl) || imageUrl.length > 2000)) throw new Error("Remote image URLs are only supported for GCAST; Group Status V2 requires an uploaded media file.");
 
     let targets = Array.isArray(payload.targets) ? [...new Set(payload.targets.filter(Boolean).map(String))] : [];
     const groupNames = new Map();
