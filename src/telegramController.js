@@ -8,7 +8,7 @@ import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVau
 import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { getCampaignSnapshot } from "./promoBridge.js";
-import { getTelegramBillingStatus, saveTelegramPayment, normalizeEmail } from "./accountAuth.js";
+import { getTelegramBillingStatus, saveTelegramPayment, normalizeEmail, linkTelegramAccount, unlinkTelegramAccountByTelegram } from "./accountAuth.js";
 
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
@@ -305,6 +305,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const commands = [
       { command: "start", description: "Open the control centre" },
       { command: "subscribe", description: "Purchase 30 days of VOID SPAM access" },
+      { command: "link", description: "Link Telegram to your web account" },
+      { command: "unlink", description: "Unlink Telegram from your web account" },
       { command: "plan", description: "Check your access and renewal date" },
       { command: "app", description: "Open the interactive app experience" },
       { command: "ping", description: "Check controller response speed" },
@@ -1208,6 +1210,25 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const chatId = chat.id;
     const text = String(message.text || message.caption || "").trim();
     const userKey = String(user.id);
+    if (text === "/link" || text.startsWith("/link ")) {
+      const code = text.slice("/link".length).trim();
+      if (!code) return say(chatId, "To link your web account, open Account → Telegram in the VOID SPAM web app, generate a one-time code, then send /link YOURCODE here.");
+      try {
+        const linked = await linkTelegramAccount(code, userKey);
+        const billing = await getTelegramBillingStatus(userKey);
+        return say(chatId, "Telegram linked successfully to your VOID SPAM web account.\n\n" + (billing.active ? "Your paid membership is active on both web and Telegram." : "You can now pay on either the web app or Telegram. A successful payment will unlock both linked channels."));
+      } catch (error) {
+        return say(chatId, "Could not link your account: " + String(error.message || error).slice(0, 250));
+      }
+    }
+    if (text === "/unlink") {
+      try {
+        const result = await unlinkTelegramAccountByTelegram(userKey);
+        return say(chatId, result.unlinked ? "Your Telegram account has been unlinked from the web account. Any independently purchased Telegram access remains valid until expiry." : "This Telegram account is not linked to a web account.");
+      } catch (error) {
+        return say(chatId, "Could not unlink your account: " + String(error.message || error).slice(0, 200));
+      }
+    }
     if (!isOwner(user.id)) {
       const subscriptionTask = pending.get(userKey);
       if (subscriptionTask?.type === "subscribe_email" && subscriptionTask.expires >= Date.now() && !text.startsWith("/")) {
