@@ -523,8 +523,16 @@ export async function linkTelegramAccount(code, telegramId) {
     throw new Error("This VOID SPAM account already has a different Telegram account linked.");
   }
   const now = new Date().toISOString();
+  // Claim the one-time code after checking both sides of the proposed link.
+  // The conditional write prevents two Telegram accounts from redeeming it concurrently.
+  const claimed = await query(
+    "UPDATE app_telegram_link_codes SET used_at=? WHERE token_hash=? AND expires_at>? AND used_at IS NULL RETURNING user_id",
+    [now, hashSessionToken(rawCode), Date.now()]
+  );
+  if (claimed?.results?.[0]?.user_id !== row.user_id) {
+    throw new Error("That link code is invalid or expired. Generate a new code in the web app.");
+  }
   await query("INSERT INTO app_telegram_links (telegram_id,user_id,linked_at) VALUES (?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET user_id=excluded.user_id,linked_at=excluded.linked_at", [id, row.user_id, now]);
-  await query("UPDATE app_telegram_link_codes SET used_at=? WHERE token_hash=? AND used_at IS NULL", [now, hashSessionToken(rawCode)]);
   const telegramEntitlement = await query("SELECT expires_at FROM app_telegram_entitlements WHERE telegram_id=? LIMIT 1", [id]);
   const telegramExpiry = Number(telegramEntitlement?.results?.[0]?.expires_at || 0);
   if (telegramExpiry > Date.now()) {
