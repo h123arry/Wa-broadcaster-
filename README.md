@@ -194,3 +194,10 @@ Before enabling distribution, configure:
 - A Paystack webhook pointing to `https://YOUR-APP-DOMAIN/billing/webhook`, with the same secret key configured in Render.
 
 The first billing release is a 30-day prepaid access period, not an auto-renewing subscription. The owner must choose the actual price before opening checkout to customers. Do not publish a price or accept real payments until the live Paystack account, webhook, refund/support process and test-mode flow have been verified. Telegram users are still on the existing separate bot access path; account/payment linking and paid-entitlement enforcement for Telegram must be completed before charging for Telegram access.
+
+
+### Telegram paid access
+
+The Telegram controller supports member self-service checkout using `/subscribe` and `/plan`. Members provide an email, receive a Paystack checkout link, and gain 30 days of Telegram access only after the signed webhook verifies the matching transaction. The configured `TELEGRAM_OWNER_IDS` remain exempt from member billing and retain owner-only controls. Other Telegram users must have an active D1 entitlement to use WhatsApp pairing, campaigns, group and messaging commands.
+
+The web app and Telegram bot maintain separate entitlement records. A web payment does not automatically unlock Telegram access, and a Telegram payment does not automatically unlock the web app. The same Paystack key and monthly price configuration are used for both.
