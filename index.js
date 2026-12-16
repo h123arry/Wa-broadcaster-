@@ -1663,10 +1663,7 @@ const httpServer = http.createServer((req, res) => {
         }
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
-        const rawCmd = String(payload.command || "").trim();
         if (!rawCmd || rawCmd.length > 500) throw new Error("Enter a WhatsApp command up to 500 characters.");
-        const prefix = engine.config.prefix || "!";
-        const clean = rawCmd.startsWith(prefix) ? rawCmd.slice(prefix.length).trim() : rawCmd;
         const [cmdName, ...rest] = clean.split(/\s+/);
         const args = rest.join(" ");
         const jid = String(entry.sock.user.id || "").replace(/:\d+@/, "@");
