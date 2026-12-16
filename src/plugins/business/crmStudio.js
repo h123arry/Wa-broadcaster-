@@ -16,7 +16,7 @@ export default {
       name: "lead",
       desc: "Add a lead: !lead add Name | contact | source",
       run: async ({ sock, jid, sender, sessionId }, args) => {
-        try { requireOwner(sender); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
+        try { requireOwner(sender, sock?.user?.id); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
         const [action, ...parts] = String(args || "").trim().split(/\s+/);
         if (action === "add") {
           const [name, contact, source] = parts.join(" ").split("|").map((value) => clean(value, 180));
@@ -71,7 +71,7 @@ export default {
       name: "leads",
       desc: "List your CRM leads by pipeline stage",
       run: async ({ sock, jid, sender, sessionId }) => {
-        try { requireOwner(sender); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
+        try { requireOwner(sender, sock?.user?.id); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
         const state = await readExpansionState();
         const rows = (state.leads || []).filter((row) => scoped(row, sender, sessionId)).slice(-50).reverse();
         const counts = [...STAGES].map((stage) => stage + ": " + rows.filter((row) => row.stage === stage).length).join(" · ");
@@ -83,7 +83,7 @@ export default {
       name: "crmreport",
       desc: "Show lead pipeline conversion and source breakdown",
       run: async ({ sock, jid, sender, sessionId }) => {
-        try { requireOwner(sender); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
+        try { requireOwner(sender, sock?.user?.id); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
         const state = await readExpansionState();
         const rows = (state.leads || []).filter((row) => scoped(row, sender, sessionId));
         const stageLines = [...STAGES].map((stage) => "• " + stage + ": " + rows.filter((row) => row.stage === stage).length);

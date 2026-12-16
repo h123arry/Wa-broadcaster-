@@ -1,3 +1,4 @@
+import { isConfiguredOwner } from "../../expansionStore.js";
 export default {
   name: "session-insights",
   category: "system",
@@ -7,7 +8,8 @@ export default {
       name: "accountinfo",
       aliases: ["waaccount"],
       desc: "Show the current WhatsApp account and connection details",
-      run: async ({ sock, jid, sessionId, session, sessions }) => {
+      run: async ({ sock, jid, sender, sessionId, session, sessions }) => {
+        if (!isConfiguredOwner(sender)) return sock.sendMessage(jid, { text: "Account diagnostics are available inside your private VOID SPAM web workspace." });
         const current = session || sessions?.get?.(sessionId || "default");
         const user = current?.sock?.user || sock?.user || null;
         const status = current?.status || "unknown";
@@ -29,7 +31,8 @@ export default {
       name: "connectioncheck",
       aliases: ["wacheck"],
       desc: "Check WhatsApp socket readiness and session state",
-      run: async ({ sock, jid, sessionId, session, sessions }) => {
+      run: async ({ sock, jid, sender, sessionId, session, sessions }) => {
+        if (!isConfiguredOwner(sender)) return sock.sendMessage(jid, { text: "Connection diagnostics are available inside your private VOID SPAM web workspace." });
         const current = session || sessions?.get?.(sessionId || "default");
         const socketReady = Boolean(current?.sock?.user && (current.sock.ws?.isOpen === true || current.sock.ws?.readyState === 1));
         const status = current?.status || "not_loaded";

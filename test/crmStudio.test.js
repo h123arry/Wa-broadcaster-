@@ -48,11 +48,22 @@ test("CRM lead lifecycle persists stages and bounded notes", async () => {
 test("CRM data is isolated by owner and WhatsApp session", async () => {
   const stranger = { ...ctx, sender: "other@s.whatsapp.net" };
   await listCommand.run(stranger);
-  assert.match(messages.at(-1)[1].text, /restricted to the bot owner/);
+  assert.match(messages.at(-1)[1].text, /restricted to the (?:bot )?owner of the current WhatsApp account/);
 
   const otherSession = { ...ctx, sessionId: "another-session" };
   await listCommand.run(otherSession);
   assert.match(messages.at(-1)[1].text, /No leads yet/);
+});
+
+test("a member can manage CRM data for their own WhatsApp session only", async () => {
+  const memberJid = "member@s.whatsapp.net";
+  const member = { ...ctx, sock: { ...ctx.sock, user: { id: memberJid } }, sender: memberJid, sessionId: "member-session" };
+  await leadCommand.run(member, "add Member Shop | member@example.test | signup");
+  const state = await store.readExpansionState();
+  assert.ok(state.leads.some((row) => row.name === "Member Shop" && row.sessionId === "member-session"));
+  const stranger = { ...member, sender: "stranger@s.whatsapp.net" };
+  await listCommand.run(stranger);
+  assert.match(messages.at(-1)[1].text, /restricted to the owner of the current WhatsApp account/);
 });
 
 test.after(async () => {

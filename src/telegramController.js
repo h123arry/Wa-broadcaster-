@@ -8,6 +8,7 @@ import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVau
 import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { getCampaignSnapshot } from "./promoBridge.js";
+import { getTelegramBillingStatus, saveTelegramPayment, normalizeEmail, linkTelegramAccount, unlinkTelegramAccountByTelegram } from "./accountAuth.js";
 
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
@@ -29,6 +30,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     console.error("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS is empty. All controller actions are locked until the owner allowlist is configured.");
   }
   const pending = new Map();
+  const groupStatusJobs = new Map();
   const joinJobs = new Map();
   const joinQueues = new Map();
   const joinDrafts = new Map();
@@ -266,9 +268,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
         [{ text: "📈 Join job monitor", callback_data: "joinstatus" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
+        [{ text: "💳 Subscription", callback_data: "billing:status" }, { text: "⚡ Subscribe / Renew", callback_data: "billing:subscribe" }],
         [{ text: "🎯 Audience Studio", callback_data: "audience" }, { text: "🧩 Templates", callback_data: "templates" }],
         [{ text: "📊 Campaign Analytics", callback_data: "analytics" }, { text: "🗓 Schedules", callback_data: "scheduled" }],
-        [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
+        [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "🌐 Group Status All", callback_data: "groupstatusall" }],
+        [{ text: "💬 Message", callback_data: "message" }],
         [{ text: "📥 Inbox ON", callback_data: "inbox_on" }, { text: "📴 Inbox OFF", callback_data: "inbox_off" }],
         [{ text: "🔗 Link vault", callback_data: "vault" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
         [{ text: "🧠 Expansion tools", callback_data: "expansion" }],
@@ -300,6 +304,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function registerTelegramMenu() {
     const commands = [
       { command: "start", description: "Open the control centre" },
+      { command: "subscribe", description: "Purchase 30 days of VOID SPAM access" },
+      { command: "link", description: "Link Telegram to your web account" },
+      { command: "unlink", description: "Unlink Telegram from your web account" },
+      { command: "plan", description: "Check your access and renewal date" },
       { command: "app", description: "Open the interactive app experience" },
       { command: "ping", description: "Check controller response speed" },
       { command: "dashboard", description: "Live sessions and system overview" },
@@ -341,6 +349,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       { command: "ccancel", description: "Cancel a scheduled campaign" },
       { command: "statuspost", description: "Publish a WhatsApp status update" },
       { command: "groupstatus", description: "Publish a status to a selected group" },
+      { command: "gstatus", description: "Publish a status to one selected group" },
+      { command: "gstatusall", description: "Publish a status to explicitly selected groups" },
+      { command: "gstatusjobs", description: "Monitor your group status jobs" },
+      { command: "gstatusstop", description: "Stop your latest group status job" },
       { command: "message", description: "Send a private WhatsApp message" },
       { command: "inbox", description: "Toggle private-message forwarding" },
       { command: "jobs", description: "View active promotion jobs" },
@@ -644,6 +656,49 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return say(chatId, "Choose one group by sending its exact group ID (JID):\n\n" + (lines.join("\n\n") || "No groups found.") + (groups.length > 35 ? "\n\nShowing 35. Use /groups for the full list." : ""));
     } catch (error) {
       return say(chatId, "Could not load groups: " + String(error.message || error).slice(0, 250));
+    }
+  }
+ 
+  async function handleGroupStatusAll(chatId, userId) {
+    const sid = sessionIdFor(userId);
+    const entry = getSession(sid);
+    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first.");
+    try {
+      const groups = Object.values(await entry.sock.groupFetchAllParticipating());
+      const lines = groups.slice(0, 100).map((g) => (g.subject || "Unnamed group") + "\n" + g.id);
+      if (!lines.length) return say(chatId, "No WhatsApp groups were found on this session.");
+      pending.set(String(userId), { type: "group_status_all_targets", sessionId: sid, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "GROUP STATUS ALL · SELECT TARGETS\n\nCopy and send the exact group IDs you want, separated by commas. You can select up to 100 groups. Nothing is sent automatically.\n\n" + lines.join("\n\n"));
+    } catch (error) {
+      return say(chatId, "Could not load groups: " + String(error.message || error).slice(0, 250));
+    }
+  }
+
+  async function showGroupStatusJobs(chatId, userId) {
+    const ids = groupStatusJobs.get(String(userId)) || [];
+    if (!ids.length) return say(chatId, "No group status jobs have been started in this bot session.");
+    const rows = [];
+    for (const jobId of ids.slice(0, 8)) {
+      try {
+        const result = await campaignRoute("/job/status", { jobId }, { sessionId: sessionIdFor(userId), createOrGetSession });
+        if (result?.job) {
+          const job = result.job;
+          rows.push(jobId + " · " + String(job.status || "unknown").toUpperCase() + "\n" + job.processed + "/" + job.total + " processed · " + job.sent + " sent · " + job.failed + " failed" + (job.currentItem ? "\nCurrent: " + job.currentItem : ""));
+        }
+      } catch {}
+    }
+    return say(chatId, "GROUP STATUS JOBS\n\n" + (rows.join("\n\n") || "No live job details are available. Jobs are kept in memory until the service restarts."));
+  }
+
+  async function stopLatestGroupStatusJob(chatId, userId) {
+    const ids = groupStatusJobs.get(String(userId)) || [];
+    const jobId = ids[0];
+    if (!jobId) return say(chatId, "You have no group status job to stop.");
+    try {
+      const result = await campaignRoute("/job/stop", { jobId }, { sessionId: sessionIdFor(userId), createOrGetSession });
+      return say(chatId, result?.ok ? "Group status job stopped: " + jobId : "Could not stop that job. It may already be complete.");
+    } catch (error) {
+      return say(chatId, "Could not stop the job: " + String(error.message || error).slice(0, 200));
     }
   }
 
@@ -1154,15 +1209,79 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     const chatId = chat.id;
     const text = String(message.text || message.caption || "").trim();
-    if (ownerIds.size === 0) {
-      if (text === "/id") return say(chatId, "Your Telegram numeric ID: " + user.id + "\n\nSend this ID to the bot owner so it can be added to TELEGRAM_OWNER_IDS. Control access is locked until an owner is configured.");
-      return say(chatId, "🔒 VOID SPAM access is locked because TELEGRAM_OWNER_IDS is not configured. Send /id to retrieve your numeric Telegram ID, then ask the owner to configure the allowlist.");
+    const userKey = String(user.id);
+    if (text === "/link" || text.startsWith("/link ")) {
+      const code = text.slice("/link".length).trim();
+      if (!code) return say(chatId, "To link your web account, open Account → Telegram in the VOID SPAM web app, generate a one-time code, then send /link YOURCODE here.");
+      try {
+        const linked = await linkTelegramAccount(code, userKey);
+        const billing = await getTelegramBillingStatus(userKey);
+        return say(chatId, "Telegram linked successfully to your VOID SPAM web account.\n\n" + (billing.active ? "Your paid membership is active on both web and Telegram." : "You can now pay on either the web app or Telegram. A successful payment will unlock both linked channels."));
+      } catch (error) {
+        return say(chatId, "Could not link your account: " + String(error.message || error).slice(0, 250));
+      }
+    }
+    if (text === "/unlink") {
+      try {
+        const result = await unlinkTelegramAccountByTelegram(userKey);
+        return say(chatId, result.unlinked ? "Your Telegram account has been unlinked from the web account. Any independently purchased Telegram access remains valid until expiry." : "This Telegram account is not linked to a web account.");
+      } catch (error) {
+        return say(chatId, "Could not unlink your account: " + String(error.message || error).slice(0, 200));
+      }
     }
     if (!isOwner(user.id)) {
-      await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
-      return;
+      const subscriptionTask = pending.get(userKey);
+      if (subscriptionTask?.type === "subscribe_email" && subscriptionTask.expires >= Date.now() && !text.startsWith("/")) {
+        try {
+          const email = normalizeEmail(text);
+          const secret = String(process.env.PAYSTACK_SECRET_KEY || "").trim();
+          const amount = Number(process.env.VOID_SPAM_MONTHLY_PRICE_KOBO || 0);
+          const appUrl = String(process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
+          if (!secret || !Number.isSafeInteger(amount) || amount < 100 || !appUrl) throw new Error("Online subscription checkout is not configured yet. Please try again later.");
+          const response = await fetch("https://api.paystack.co/transaction/initialize", {
+            method: "POST",
+            headers: { authorization: "Bearer " + secret, "content-type": "application/json" },
+            body: JSON.stringify({
+              email, amount, currency: "NGN", callback_url: appUrl + "/?payment=complete",
+              metadata: { telegram_user_id: userKey, plan: "telegram_monthly_access", period_days: 30 },
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.status || !result.data?.authorization_url || !result.data?.reference) throw new Error(result.message || "Could not start secure checkout.");
+          await saveTelegramPayment({ reference: result.data.reference, telegramId: userKey, email, amountKobo: amount });
+          pending.delete(userKey);
+          return say(chatId, "Your 30-day VOID SPAM Telegram access checkout is ready.\n\nComplete payment securely here:\n" + result.data.authorization_url + "\n\nYour access activates automatically after Paystack confirms payment.");
+        } catch (error) {
+          return say(chatId, "I couldn't start checkout: " + String(error.message || error).slice(0, 240) + "\nSend /subscribe to try again.");
+        }
+      }
+      if (text === "/subscribe") {
+        pending.set(userKey, { type: "subscribe_email", expires: Date.now() + 10 * 60_000 });
+        return say(chatId, "VOID SPAM MEMBERSHIP\n\nEnter the email address you want to use for your secure Paystack payment. A successful payment activates 30 days of Telegram access.");
+      }
+      if (text === "/plan") {
+        try {
+          const status = await getTelegramBillingStatus(userKey);
+          return say(chatId, status.active
+            ? "YOUR MEMBERSHIP\n\nStatus: ACTIVE\nAccess until: " + new Date(status.expiresAt).toLocaleString()
+            : "YOUR MEMBERSHIP\n\nStatus: NOT ACTIVE\nUse /subscribe to purchase 30 days of access.");
+        } catch {
+          return say(chatId, "Membership status is temporarily unavailable. Please try again later.");
+        }
+      }
+      if (["/start", "/menu", "/help", "/ping"].includes(text)) {
+        if (text === "/ping") return say(chatId, "VOID SPAM Telegram controller is online.");
+        let status = { active: false };
+        try { status = await getTelegramBillingStatus(userKey); } catch {}
+        if (status.active && (text === "/start" || text === "/menu")) return showMenu(chatId);
+        return say(chatId, "Welcome to VOID SPAM.\n\nTo use WhatsApp pairing, campaigns, groups and messaging, activate your 30-day membership first.\n\nUse /subscribe to pay securely or /plan to check your access.");
+      }
+      let status;
+      try { status = await getTelegramBillingStatus(userKey); }
+      catch { return say(chatId, "Subscription services are temporarily unavailable. Please try again later."); }
+      if (!status.active) return say(chatId, "Your VOID SPAM Telegram membership is not active. Use /subscribe to activate 30 days of access, or /plan to check your status.");
     }
-    const userKey = String(user.id);
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
     if (!text && !media) return;
 
@@ -1205,7 +1324,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (text === "/app") return renderAppScreen(chatId, user.id, "home");
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
-    if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
+    if (text === "/groupstatus" || text === "/gstatus") return handleGroupStatus(chatId, user.id);
+    if (text === "/gstatusall") return handleGroupStatusAll(chatId, user.id);
+    if (text === "/gstatusjobs") return showGroupStatusJobs(chatId, user.id);
+    if (text === "/gstatusstop") return stopLatestGroupStatusJob(chatId, user.id);
     if (text === "/message") return handleDirectMessage(chatId, user.id);
     if (text === "/inbox on") {
       inboxEnabled.add(String(user.id));
@@ -1345,6 +1467,25 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         pending.set(userKey, { type: "confirm_status", sessionId: vaultTask.sessionId, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
         return say(chatId, "READY TO PUBLISH WHATSAPP STATUS\n\n" + (text || "[Media attachment]") + "\n\nPublish this to your normal WhatsApp Status?", { reply_markup: { inline_keyboard: [[{ text: "Publish status", callback_data: "confirm_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
       }
+      if (vaultTask.type === "group_status_all_targets") {
+        const targets = [...new Set(text.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean))];
+        if (!targets.length || targets.length > 100 || targets.some((jid) => !/^\d{5,40}-\d{5,40}@g\.us$/.test(jid))) {
+          return say(chatId, "Send 1–100 exact WhatsApp group IDs separated by commas. No other text is accepted.");
+        }
+        const entry = getSession(vaultTask.sessionId);
+        if (!entry?.sock?.user) { pending.delete(userKey); return say(chatId, "Your WhatsApp session is no longer connected. Pair again."); }
+        const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
+        if (targets.some((jid) => !Object.prototype.hasOwnProperty.call(groups || {}, jid))) {
+          return say(chatId, "One or more selected group IDs are not part of your connected WhatsApp account. Check the IDs and send them again.");
+        }
+        pending.set(userKey, { type: "group_status_all_content", sessionId: vaultTask.sessionId, targets, expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "Selected " + targets.length + " group(s). Now send the status text or attach one photo/video with an optional caption.");
+      }
+      if (vaultTask.type === "group_status_all_content") {
+        if (!text && !media) return say(chatId, "Send status text or attach a photo/video.");
+        pending.set(userKey, { type: "confirm_group_status_all", sessionId: vaultTask.sessionId, targets: vaultTask.targets, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
+        return say(chatId, "GROUP STATUS ALL · REVIEW\n\nSelected groups: " + vaultTask.targets.length + "\n\n" + (text || "[Media attachment]") + "\n\nThis publishes a Group Status V2 to each selected group, not a normal group message. Confirm sending?", { reply_markup: { inline_keyboard: [[{ text: "Publish to selected groups", callback_data: "confirm_group_status_all" }, { text: "Cancel", callback_data: "cancel" }]] } });
+      }
       if (vaultTask.type === "group_status_target") {
         const groupJid = text.trim();
         if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) return say(chatId, "That group ID doesn't look valid. Copy the exact group ID from the list.");
@@ -1374,7 +1515,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (vaultTask?.type === "community_vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
       if (!isOwner(user.id)) { pending.delete(userKey); return say(chatId, "Owner authorization is required for shared vault imports."); }
-      const rawLinks = text.split(/\\s+/).filter(Boolean);
+      const rawLinks = text.split(/\s+/).filter(Boolean);
       if (rawLinks.length > 5000) return say(chatId, "This import contains more than 5,000 entries. Split it into smaller batches; your import prompt is still active.");
       const result = await addCommunityVaultLinks(rawLinks, "owner:" + user.id);
       pending.delete(userKey);
@@ -1391,7 +1532,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return;
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus or /gstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
@@ -1704,9 +1845,23 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const data = query.data;
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
-    if (ownerIds.size === 0 || !isOwner(userId)) {
-      await say(chatId, "🔒 Access is restricted. Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID.");
-      return;
+    if (!isOwner(userId)) {
+      if (data === "billing:subscribe") {
+        pending.set(String(userId), { type: "subscribe_email", expires: Date.now() + 10 * 60_000 });
+        return say(chatId, "Enter the email address you want to use for your secure Paystack payment.");
+      }
+      if (data === "billing:status") {
+        try {
+          const status = await getTelegramBillingStatus(userId);
+          return say(chatId, status.active
+            ? "MEMBERSHIP ACTIVE · Until " + new Date(status.expiresAt).toLocaleString()
+            : "MEMBERSHIP NOT ACTIVE · Use /subscribe to purchase 30 days of access.");
+        } catch { return say(chatId, "Membership status is temporarily unavailable."); }
+      }
+      let status;
+      try { status = await getTelegramBillingStatus(userId); }
+      catch { return say(chatId, "Subscription services are temporarily unavailable."); }
+      if (!status.active) return say(chatId, "Activate your VOID SPAM membership with /subscribe before using these controls.");
     }
 
     if (data.startsWith("nav:")) return handleAppNavigation(query);
@@ -1776,6 +1931,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (data === "reconnect" || data === "sessions:reconnect") return handleReconnect(chatId, userId);
     if (data === "statuspost") return handleStatusPost(chatId, userId);
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
+    if (data === "groupstatusall") return handleGroupStatusAll(chatId, userId);
     if (data === "message") return handleDirectMessage(chatId, userId);
     if (data.startsWith("read:")) {
       const token = data.slice(5);
@@ -1890,22 +2046,30 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       pending.delete(String(userId));
       return say(chatId, "Cancelled.", { reply_markup: menuKeyboard() });
     }
-    if (["confirm_status", "confirm_group_status", "confirm_dm"].includes(data)) {
+    if (["confirm_status", "confirm_group_status", "confirm_group_status_all", "confirm_dm"].includes(data)) {
       const task = pending.get(String(userId));
-      const expectedType = data === "confirm_status" ? "confirm_status" : data === "confirm_group_status" ? "confirm_group_status" : "confirm_dm";
+      const expectedType = data === "confirm_status" ? "confirm_status" : data === "confirm_group_status" ? "confirm_group_status" : data === "confirm_group_status_all" ? "confirm_group_status_all" : "confirm_dm";
       if (!task || task.type !== expectedType || task.expires < Date.now()) return say(chatId, "This confirmation expired. Start the action again.");
       pending.delete(String(userId));
-      const route = data === "confirm_status" ? "/status/publish" : data === "confirm_group_status" ? "/group/status" : "/message/send";
+      const route = data === "confirm_status" ? "/status/publish" : data === "confirm_group_status" ? "/group/status" : data === "confirm_group_status_all" ? "/blast/start" : "/message/send";
       const payload = data === "confirm_dm"
         ? { jid: task.jid, text: task.text }
-        : { text: task.text, mediaBase64: task.mediaBase64, mediaType: task.mediaType, ...(data === "confirm_group_status" ? { groupJid: task.groupJid } : {}) };
+        : data === "confirm_group_status_all"
+          ? { mode: "gstatus", targets: task.targets, text: task.text, mediaBase64: task.mediaBase64, mediaType: task.mediaType, caption: task.text, delayMs: 5000 }
+          : { text: task.text, mediaBase64: task.mediaBase64, mediaType: task.mediaType, ...(data === "confirm_group_status" ? { groupJid: task.groupJid } : {}) };
       try {
         const result = await campaignRoute(route, payload, { sessionId: task.sessionId, createOrGetSession });
+        if (data === "confirm_group_status_all" && result?.jobId) {
+          const rows = groupStatusJobs.get(String(userId)) || [];
+          groupStatusJobs.set(String(userId), [result.jobId, ...rows.filter((id) => id !== result.jobId)].slice(0, 10));
+        }
         return say(chatId, data === "confirm_status"
           ? "WhatsApp Status published successfully. Message ID: " + (result.messageId || "accepted")
           : data === "confirm_group_status"
             ? "Group status published successfully. Message ID: " + (result.messageId || "accepted")
-            : "Message sent to " + task.jid + ". Message ID: " + (result.messageId || "accepted"), { reply_markup: menuKeyboard() });
+            : data === "confirm_group_status_all"
+              ? "Group Status job started for " + result.total + " selected groups. Job ID: " + result.jobId + ". Use /gstatusjobs to monitor progress."
+              : "Message sent to " + task.jid + ". Message ID: " + (result.messageId || "accepted"), { reply_markup: menuKeyboard() });
       } catch (error) {
         return say(chatId, "Action failed: " + String(error.message || error).slice(0, 350), { reply_markup: menuKeyboard() });
       }

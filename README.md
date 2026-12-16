@@ -155,3 +155,56 @@ Audience, template, workflow, AI context, per-contact AI consent, CRM lead and a
 - `BOT_DATA_DIR`: private runtime directory for workflow state, AI context and audit history (default `./data`).
 
 Runtime expansion data is written with restrictive file permissions and atomic replacement. Do not commit `data/`, `wa_sessions/`, `auth_session/`, API keys, pairing codes, or Telegram tokens. An ignore rule does not remove credentials or personal data already present in Git history; those require separate credential rotation and history cleanup.
+
+
+## Account authentication foundation (not enabled yet)
+
+The account-authentication groundwork is being added separately from the current shared dashboard login. `src/accountAuth.js` provides Cloudflare D1-backed account records, unique email/username constraints, scrypt password hashing, hashed opaque session tokens, persistent sessions, and profile-name updates.
+
+This module is not wired into the live dashboard yet. The existing `DASHBOARD_PASSWORD` login remains active until the full multi-user migration is complete. Do not enable public registration or replace the current login by setting environment variables alone.
+
+Before account registration is exposed, the application must enforce ownership checks for every WhatsApp session and every Telegram/browser operation, move browser WhatsApp credentials into per-user namespaces, isolate inbox history and campaign data by account, and add account recovery/email verification and profile-image storage. Profile image uploads require a private, validated Cloudflare R2 flow; arbitrary avatar URLs are not accepted by this foundation. Existing owner sessions must be migrated deliberately without deleting or overwriting their WhatsApp credentials.
+
+
+## Multi-account web workspace (release work in progress)
+
+The web workspace now has a separate account-authentication path backed by Cloudflare D1:
+
+- Email/password registration and sign-in.
+- Scrypt password hashes; plaintext passwords are never stored.
+- Persistent opaque session tokens stored as SHA-256 digests in D1.
+- Editable username and display name, plus password change.
+- Per-account WhatsApp workspace records. A browser account can only list and operate WhatsApp sessions registered to that account; Telegram-owned sessions and the owner Telegram command console are not exposed to normal web accounts.
+- Profile picture uploads validate JPG/PNG/WebP signatures and store objects in a dedicated Cloudflare R2 bucket.
+
+The legacy owner dashboard-password login remains available for service administration. New account authentication requires the existing D1 variables above. Profile picture uploads additionally require a dedicated R2 bucket and these environment variables: `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_PUBLIC_BASE_URL`. Create an R2 API token scoped only to the dedicated VOID SPAM avatar bucket. Do not reuse the NEXORA media bucket or commit any credentials.
+
+**Release limitation:** payment/subscription enforcement, email verification and account recovery still need to be completed before this can be distributed as a paid public service. Do not advertise paid account access as enabled until those flows and the account-isolation tests have passed. The account workspace migration is not a reason to delete or rename the existing owner's WhatsApp session directory.
+
+
+## Paid account access
+
+The web account flow includes a Paystack checkout and verification path. A successful verified payment grants 30 days of access. The server verifies transaction status, amount, currency and account email before updating the D1 entitlement; the signed Paystack webhook is also supported. The web API returns HTTP 402 for workspace operations when an account has no active entitlement.
+
+Before enabling distribution, configure:
+
+- `PAYSTACK_SECRET_KEY`: Paystack secret key stored only in Render environment variables.
+- `VOID_SPAM_MONTHLY_PRICE_KOBO`: monthly price in kobo (for example, NGN 1,500 is `150000`).
+- `PUBLIC_APP_URL`: the public HTTPS app URL used as the Paystack callback.
+- A Paystack webhook pointing to `https://YOUR-APP-DOMAIN/billing/webhook`, with the same secret key configured in Render.
+
+The first billing release is a 30-day prepaid access period, not an auto-renewing subscription. The owner must choose the actual price before opening checkout to customers. Do not publish a price or accept real payments until the live Paystack account, webhook, refund/support process and test-mode flow have been verified. Telegram users are still on the existing separate bot access path; account/payment linking and paid-entitlement enforcement for Telegram must be completed before charging for Telegram access.
+
+
+### Telegram paid access
+
+The Telegram controller supports member self-service checkout using `/subscribe` and `/plan`. Members provide an email, receive a Paystack checkout link, and gain 30 days of Telegram access only after the signed webhook verifies the matching transaction. The configured `TELEGRAM_OWNER_IDS` remain exempt from member billing and retain owner-only controls. Other Telegram users must have an active D1 entitlement to use WhatsApp pairing, campaigns, group and messaging commands.
+
+The web app and Telegram bot can share one paid membership when the user links them. In the web app, open Account → Telegram and generate a one-time code; in Telegram, send `/link CODE`. A successful payment through either linked channel unlocks both for the same 30-day period. Unlinked Telegram users can still purchase Telegram-only access. The same Paystack key and monthly price configuration are used for both.
+
+
+### Email verification and account recovery
+
+Web accounts must verify their email before sign-in. Verification links expire after 24 hours. Password-reset links expire after 30 minutes and revoke existing sessions when used. Transactional email is sent through Resend. Configure `RESEND_API_KEY`, a verified sender in `EMAIL_FROM`, and `PUBLIC_APP_URL` in the Render service environment before enabling registration. The API returns a generic response for password-reset requests so it does not reveal whether an email is registered.
+
+Web accounts can create up to three WhatsApp workspaces by default. Set `VOID_SPAM_MAX_SESSIONS` to a value from 1 to 10 to change the service limit; the default workspace counts toward the limit.
