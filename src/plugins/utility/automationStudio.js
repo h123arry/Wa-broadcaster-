@@ -21,7 +21,7 @@ export default {
             ? "⚙️ *YOUR WORKFLOWS*\n" + rows.map((w,i) => (i+1) + ". " + w.id + " · " + (w.enabled ? "ON" : "PAUSED") + " · “" + w.keyword + "” → " + w.reply).join("\n")
             : "No workflows yet. Create one with !workflow add keyword | reply text" });
         }
-        try { requireOwner(sender); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
+        try { requireOwner(sender, sock?.user?.id); } catch (error) { return sock.sendMessage(jid, { text: "⛔ " + error.message }); }
         if (action === "add") {
           const raw = rest.join(" ");
           const [keyword, ...replyParts] = raw.split("|");
