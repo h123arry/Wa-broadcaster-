@@ -778,7 +778,7 @@ const httpServer = http.createServer((req, res) => {
 
       const accountUser = accountCookieToken ? await resolveAccountSession(accountCookieToken) : null;
       const billingStatus = accountUser ? await getAccountBillingStatus(accountUser.id) : null;
-      const billingExemptPaths = new Set(["/account/me", "/account/profile", "/account/password", "/account/avatar", "/account/logout", "/dashboard/logout", "/billing/status", "/billing/initialize", "/billing/verify"]);
+      const billingExemptPaths = new Set(["/account/me", "/account/profile", "/account/password", "/account/avatar", "/account/logout", "/account/verify-email", "/account/verification/resend", "/account/password/request-reset", "/account/password/reset", "/dashboard/logout", "/billing/status", "/billing/initialize", "/billing/verify"]);
       if (accountUser && !billingStatus.active && !billingExemptPaths.has(pathname)) {
         res.writeHead(402, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: false, error: "An active VOID SPAM subscription is required. Open Account → Subscription to continue.", code: "SUBSCRIPTION_REQUIRED" }));
