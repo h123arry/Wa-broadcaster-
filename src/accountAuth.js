@@ -278,7 +278,7 @@ async function batch(statements) {
     {
       method: "POST",
       headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
-      body: JSON.stringify(statements.map((item) => ({ sql: item.sql, params: item.params || [] }))),
+      body: JSON.stringify({ batch: statements.map((item) => ({ sql: item.sql, params: (item.params || []).map((value) => String(value)) })) }),
       signal: AbortSignal.timeout(15000),
     }
   );
