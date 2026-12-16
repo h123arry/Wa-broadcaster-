@@ -200,7 +200,7 @@ The first billing release is a 30-day prepaid access period, not an auto-renewin
 
 The Telegram controller supports member self-service checkout using `/subscribe` and `/plan`. Members provide an email, receive a Paystack checkout link, and gain 30 days of Telegram access only after the signed webhook verifies the matching transaction. The configured `TELEGRAM_OWNER_IDS` remain exempt from member billing and retain owner-only controls. Other Telegram users must have an active D1 entitlement to use WhatsApp pairing, campaigns, group and messaging commands.
 
-The web app and Telegram bot maintain separate entitlement records. A web payment does not automatically unlock Telegram access, and a Telegram payment does not automatically unlock the web app. The same Paystack key and monthly price configuration are used for both.
+The web app and Telegram bot can share one paid membership when the user links them. In the web app, open Account → Telegram and generate a one-time code; in Telegram, send `/link CODE`. A successful payment through either linked channel unlocks both for the same 30-day period. Unlinked Telegram users can still purchase Telegram-only access. The same Paystack key and monthly price configuration are used for both.
 
 
 ### Email verification and account recovery
