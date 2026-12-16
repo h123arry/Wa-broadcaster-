@@ -30,6 +30,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     console.error("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS is empty. All controller actions are locked until the owner allowlist is configured.");
   }
   const pending = new Map();
+  const groupStatusJobs = new Map();
   const joinJobs = new Map();
   const joinQueues = new Map();
   const joinDrafts = new Map();
@@ -347,6 +348,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       { command: "groupstatus", description: "Publish a status to a selected group" },
       { command: "gstatus", description: "Publish a status to one selected group" },
       { command: "gstatusall", description: "Publish a status to explicitly selected groups" },
+      { command: "gstatusjobs", description: "Monitor your group status jobs" },
+      { command: "gstatusstop", description: "Stop your latest group status job" },
       { command: "message", description: "Send a private WhatsApp message" },
       { command: "inbox", description: "Toggle private-message forwarding" },
       { command: "jobs", description: "View active promotion jobs" },
@@ -665,6 +668,34 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return say(chatId, "GROUP STATUS ALL · SELECT TARGETS\n\nCopy and send the exact group IDs you want, separated by commas. You can select up to 100 groups. Nothing is sent automatically.\n\n" + lines.join("\n\n"));
     } catch (error) {
       return say(chatId, "Could not load groups: " + String(error.message || error).slice(0, 250));
+    }
+  }
+
+  async function showGroupStatusJobs(chatId, userId) {
+    const ids = groupStatusJobs.get(String(userId)) || [];
+    if (!ids.length) return say(chatId, "No group status jobs have been started in this bot session.");
+    const rows = [];
+    for (const jobId of ids.slice(0, 8)) {
+      try {
+        const result = await campaignRoute("/job/status", { jobId }, { sessionId: sessionIdFor(userId), createOrGetSession });
+        if (result?.job) {
+          const job = result.job;
+          rows.push(jobId + " · " + String(job.status || "unknown").toUpperCase() + "\n" + job.processed + "/" + job.total + " processed · " + job.sent + " sent · " + job.failed + " failed" + (job.currentItem ? "\nCurrent: " + job.currentItem : ""));
+        }
+      } catch {}
+    }
+    return say(chatId, "GROUP STATUS JOBS\n\n" + (rows.join("\n\n") || "No live job details are available. Jobs are kept in memory until the service restarts."));
+  }
+
+  async function stopLatestGroupStatusJob(chatId, userId) {
+    const ids = groupStatusJobs.get(String(userId)) || [];
+    const jobId = ids[0];
+    if (!jobId) return say(chatId, "You have no group status job to stop.");
+    try {
+      const result = await campaignRoute("/job/stop", { jobId }, { sessionId: sessionIdFor(userId), createOrGetSession });
+      return say(chatId, result?.ok ? "Group status job stopped: " + jobId : "Could not stop that job. It may already be complete.");
+    } catch (error) {
+      return say(chatId, "Could not stop the job: " + String(error.message || error).slice(0, 200));
     }
   }
 
@@ -1273,6 +1304,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
     if (text === "/groupstatus" || text === "/gstatus") return handleGroupStatus(chatId, user.id);
     if (text === "/gstatusall") return handleGroupStatusAll(chatId, user.id);
+    if (text === "/gstatusjobs") return showGroupStatusJobs(chatId, user.id);
+    if (text === "/gstatusstop") return stopLatestGroupStatusJob(chatId, user.id);
     if (text === "/message") return handleDirectMessage(chatId, user.id);
     if (text === "/inbox on") {
       inboxEnabled.add(String(user.id));
@@ -2004,6 +2037,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           : { text: task.text, mediaBase64: task.mediaBase64, mediaType: task.mediaType, ...(data === "confirm_group_status" ? { groupJid: task.groupJid } : {}) };
       try {
         const result = await campaignRoute(route, payload, { sessionId: task.sessionId, createOrGetSession });
+        if (data === "confirm_group_status_all" && result?.jobId) {
+          const rows = groupStatusJobs.get(String(userId)) || [];
+          groupStatusJobs.set(String(userId), [result.jobId, ...rows.filter((id) => id !== result.jobId)].slice(0, 10));
+        }
         return say(chatId, data === "confirm_status"
           ? "WhatsApp Status published successfully. Message ID: " + (result.messageId || "accepted")
           : data === "confirm_group_status"
