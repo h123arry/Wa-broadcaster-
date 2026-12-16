@@ -19,7 +19,7 @@ import {
   createAccount, authenticateAccount, createAccountSession, resolveAccountSession,
   revokeAccountSession, updateAccountProfile, updateAccountPassword, updateAccountAvatar,
   getOrCreateDefaultWorkspaceSession, createWorkspaceSession, listWorkspaceSessions,
-  ownsWorkspaceSession, ACCOUNT_SESSION_COOKIE, ACCOUNT_SESSION_TTL_SECONDS,
+  ownsWorkspaceSession, getAccountBillingStatus, saveAccountPayment, getAccountPayment, recordAccountPaymentSuccess, ACCOUNT_SESSION_COOKIE, ACCOUNT_SESSION_TTL_SECONDS,
 } from "./src/accountAuth.js";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
 import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState, updateInboxChatPreference, updateInboxContactPreference } from "./src/inboxHistoryStore.js";
@@ -29,6 +29,27 @@ const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
 const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
 const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || "./wa_sessions");
 const VOID_SPAM_MENU_IMAGE_URL = "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png";
+
+function paystackSecret() {
+  return String(process.env.PAYSTACK_SECRET_KEY || "").trim();
+}
+function monthlyPriceKobo() {
+  const amount = Number(process.env.VOID_SPAM_MONTHLY_PRICE_KOBO || 0);
+  return Number.isSafeInteger(amount) && amount >= 100 ? amount : 0;
+}
+async function verifyPaystackTransaction(reference) {
+  const secret = paystackSecret();
+  if (!secret) throw new Error("Paystack is not configured yet.");
+  const response = await fetch("https://api.paystack.co/transaction/verify/" + encodeURIComponent(reference), {
+    headers: { authorization: "Bearer " + secret },
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.status || !payload.data) {
+    throw new Error(payload.message || "Paystack could not verify this payment.");
+  }
+  return payload.data;
+}
 function sha256Hex(value) {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -697,7 +718,7 @@ const httpServer = http.createServer((req, res) => {
   const suppliedKey = Buffer.from(String(req.headers["x-bridge-key"] || ""));
   const expectedKey = Buffer.from(TG_BRIDGE_KEY);
   const bridgeAuthorized = suppliedKey.length === expectedKey.length && timingSafeEqual(suppliedKey, expectedKey);
-  const publicAccountPaths = new Set(["/account/register", "/account/login", "/account/me"]);
+  const publicAccountPaths = new Set(["/account/register", "/account/login", "/account/me", "/billing/webhook"]);
   if (!publicAccountPaths.has(pathname) && pathname !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized && !accountCookieToken) {
     res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     return res.end(JSON.stringify({ ok: false, error: "Sign in or create your VOID SPAM account first." }));
@@ -721,6 +742,92 @@ const httpServer = http.createServer((req, res) => {
       const payload = body ? JSON.parse(body) : {};
 
       const accountUser = accountCookieToken ? await resolveAccountSession(accountCookieToken) : null;
+      const billingStatus = accountUser ? await getAccountBillingStatus(accountUser.id) : null;
+      const billingExemptPaths = new Set(["/account/me", "/account/profile", "/account/password", "/account/avatar", "/account/logout", "/dashboard/logout", "/billing/status", "/billing/initialize", "/billing/verify"]);
+      if (accountUser && !billingStatus.active && !billingExemptPaths.has(pathname)) {
+        res.writeHead(402, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: false, error: "An active VOID SPAM subscription is required. Open Account → Subscription to continue.", code: "SUBSCRIPTION_REQUIRED" }));
+      }
+
+      if (pathname === "/billing/webhook") {
+        const secret = paystackSecret();
+        const signature = String(req.headers["x-paystack-signature"] || "");
+        if (!secret || !signature) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          return res.end(JSON.stringify({ ok: false }));
+        }
+        const expected = createHmac("sha512", secret).update(body).digest("hex");
+        const receivedBytes = Buffer.from(signature);
+        const expectedBytes = Buffer.from(expected);
+        if (receivedBytes.length !== expectedBytes.length || !timingSafeEqual(receivedBytes, expectedBytes)) {
+          res.writeHead(401, { "Content-Type": "application/json" });
+          return res.end(JSON.stringify({ ok: false }));
+        }
+        if (payload?.event === "charge.success" && payload?.data?.reference) {
+          const payment = await getAccountPayment(payload.data.reference);
+          if (payment) {
+            const transaction = await verifyPaystackTransaction(payment.reference);
+            if (transaction.status === "success" && Number(transaction.amount) === Number(payment.amount_kobo) && String(transaction.currency) === "NGN") {
+              await recordAccountPaymentSuccess({
+                reference: payment.reference, userId: payment.user_id,
+                amountKobo: transaction.amount,
+                paidAt: Number(transaction.paid_at ? Date.parse(transaction.paid_at) : Date.now()),
+              });
+            }
+          }
+        }
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ received: true }));
+      }
+
+      if (pathname === "/billing/status") {
+        if (!accountUser) throw new Error("Sign in to view subscription status.");
+        return res.end(JSON.stringify({
+          ok: true, ...billingStatus, configured: Boolean(paystackSecret() && monthlyPriceKobo()),
+          amountKobo: monthlyPriceKobo(), currency: "NGN", periodDays: 30,
+        }));
+      }
+
+      if (pathname === "/billing/initialize") {
+        if (!accountUser) throw new Error("Sign in before starting a subscription.");
+        const amount = monthlyPriceKobo();
+        const secret = paystackSecret();
+        const appUrl = String(process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\\/$/, "");
+        if (!amount || !secret || !appUrl) throw new Error("Paid access is not configured. The owner must set PAYSTACK_SECRET_KEY, VOID_SPAM_MONTHLY_PRICE_KOBO and PUBLIC_APP_URL.");
+        const response = await fetch("https://api.paystack.co/transaction/initialize", {
+          method: "POST",
+          headers: { authorization: "Bearer " + secret, "content-type": "application/json" },
+          body: JSON.stringify({
+            email: accountUser.email, amount, currency: "NGN",
+            callback_url: appUrl + "/?payment=complete",
+            metadata: { user_id: accountUser.id, plan: "monthly_access", period_days: 30 },
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.status || !result.data?.authorization_url || !result.data?.reference) {
+          throw new Error(result.message || "Could not start Paystack checkout.");
+        }
+        await saveAccountPayment({ reference: result.data.reference, userId: accountUser.id, amountKobo: amount, currency: "NGN" });
+        return res.end(JSON.stringify({ ok: true, authorizationUrl: result.data.authorization_url, reference: result.data.reference }));
+      }
+
+      if (pathname === "/billing/verify") {
+        if (!accountUser) throw new Error("Sign in to verify this payment.");
+        const reference = String(payload.reference || "").trim();
+        const payment = await getAccountPayment(reference);
+        if (!payment || payment.user_id !== accountUser.id) throw new Error("Payment reference does not belong to your account.");
+        const transaction = await verifyPaystackTransaction(reference);
+        if (transaction.status !== "success") throw new Error("Payment has not been completed yet.");
+        if (Number(transaction.amount) !== Number(payment.amount_kobo) || String(transaction.currency) !== "NGN") throw new Error("Payment amount or currency does not match your subscription.");
+        if (String(transaction.customer?.email || "").toLowerCase() !== accountUser.email.toLowerCase()) throw new Error("The payment email does not match your VOID SPAM account.");
+        const status = await recordAccountPaymentSuccess({
+          reference, userId: accountUser.id, amountKobo: transaction.amount,
+          paidAt: Number(transaction.paid_at ? Date.parse(transaction.paid_at) : Date.now()),
+        });
+        return res.end(JSON.stringify({ ok: true, ...status }));
+      }
+
       if (!publicAccountPaths.has(pathname) && pathname !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized && !accountUser) {
         res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: false, error: "Your session expired. Please sign in again." }));
@@ -751,7 +858,7 @@ const httpServer = http.createServer((req, res) => {
           res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
           return res.end(JSON.stringify({ ok: false, error: "Sign in to continue." }));
         }
-        return res.end(JSON.stringify({ ok: true, user: accountUser }));
+        return res.end(JSON.stringify({ ok: true, user: accountUser, billing: billingStatus }));
       }
 
       if (pathname === "/account/logout") {
