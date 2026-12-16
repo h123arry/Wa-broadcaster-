@@ -73,6 +73,23 @@ test("direct messaging rejects group JIDs", async () => {
   );
 });
 
+test("campaign job status and stop are isolated by WhatsApp session", async () => {
+  const { ctx, groupJid } = makeContext();
+  const started = await promo.handleBlastAndJoinRoute("/blast/start", {
+    mode: "gcast", targets: [groupJid], text: "Member campaign", delayMs: 4000,
+  }, ctx);
+  assert.ok(started.jobId);
+  const ownerStatus = await promo.handleBlastAndJoinRoute("/job/status", { jobId: started.jobId }, ctx);
+  assert.equal(ownerStatus.ok, true);
+  const otherSession = { ...ctx, sessionId: "tg_20002" };
+  const leakedStatus = await promo.handleBlastAndJoinRoute("/job/status", { jobId: started.jobId }, otherSession);
+  assert.deepEqual(leakedStatus, { ok: false, error: "Job not found" });
+  const blockedStop = await promo.handleBlastAndJoinRoute("/job/stop", { jobId: started.jobId }, otherSession);
+  assert.deepEqual(blockedStop, { ok: false, error: "Job not found" });
+  const allowedStop = await promo.handleBlastAndJoinRoute("/job/stop", { jobId: started.jobId }, ctx);
+  assert.equal(allowedStop.status, "stopped");
+});
+
 test("legacy dashboard broadcasts share the campaign concurrency guard", () => {
   const sessionId = "tg_10001";
   assert.equal(promo.isCampaignActive(sessionId), false);
