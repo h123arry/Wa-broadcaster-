@@ -1593,6 +1593,14 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/run-cmd") {
+        const rawCmd = String(payload.command || "").trim();
+        const prefix = engine.config.prefix || "!";
+        const clean = rawCmd.startsWith(prefix) ? rawCmd.slice(prefix.length).trim() : rawCmd;
+        const [requestedCommand] = clean.split(/\\s+/);
+        const restrictedAccountCommands = new Set(["health", "bothealth", "sessions", "sessionlist", "features", "featurelist", "feature", "accountinfo", "waaccount", "autopilot", "audit", "ownercheck"]);
+        if (accountUser && restrictedAccountCommands.has(String(requestedCommand || "").toLowerCase())) {
+          throw new Error("That service-wide control is reserved for the VOID SPAM owner. Your own WhatsApp workspace remains available.");
+        }
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const rawCmd = String(payload.command || "").trim();
