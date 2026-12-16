@@ -95,6 +95,9 @@ export async function ensureAccountSchema() {
       await query("CREATE TABLE IF NOT EXISTS app_payments (reference TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
       await query("CREATE INDEX IF NOT EXISTS app_payments_user_id_idx ON app_payments(user_id)");
       await query("CREATE TABLE IF NOT EXISTS app_entitlements (user_id TEXT PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, updated_at TEXT NOT NULL)");
+      await query("CREATE TABLE IF NOT EXISTS app_telegram_payments (reference TEXT PRIMARY KEY, telegram_id TEXT NOT NULL, email TEXT NOT NULL, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
+      await query("CREATE INDEX IF NOT EXISTS app_telegram_payments_user_idx ON app_telegram_payments(telegram_id)");
+      await query("CREATE TABLE IF NOT EXISTS app_telegram_entitlements (telegram_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, updated_at TEXT NOT NULL)");
     })().catch((error) => { schemaPromise = null; throw error; });
   }
   return schemaPromise;
@@ -347,4 +350,63 @@ export async function recordAccountPaymentSuccess({ reference, userId, amountKob
   ]);
   const current = await getAccountBillingStatus(userId);
   return { ...current, alreadyApplied: false };
+}
+
+export async function getTelegramBillingStatus(telegramId) {
+  await ensureAccountSchema();
+  const result = await query("SELECT expires_at FROM app_telegram_entitlements WHERE telegram_id=? LIMIT 1", [String(telegramId)]);
+  const expiresAt = Number(result?.results?.[0]?.expires_at || 0);
+  return { active: expiresAt > Date.now(), expiresAt: expiresAt || null };
+}
+
+export async function saveTelegramPayment({ reference, telegramId, email, amountKobo, currency = "NGN" }) {
+  await ensureAccountSchema();
+  const id = String(telegramId || "");
+  const address = normalizeEmail(email);
+  const amount = Number(amountKobo);
+  const ref = String(reference || "").trim();
+  if (!/^\\d{5,20}$/.test(id) || !/^[A-Za-z0-9_-]{8,100}$/.test(ref) || !Number.isSafeInteger(amount) || amount < 100) {
+    throw new Error("Invalid Telegram payment details.");
+  }
+  await query(
+    "INSERT INTO app_telegram_payments (reference,telegram_id,email,amount_kobo,currency,status,created_at) VALUES (?,?,?,?,?,?,?)",
+    [ref, id, address, amount, String(currency), "pending", new Date().toISOString()]
+  );
+  return true;
+}
+
+export async function getTelegramPayment(reference) {
+  await ensureAccountSchema();
+  const result = await query("SELECT reference,telegram_id,email,amount_kobo,currency,status,expires_at FROM app_telegram_payments WHERE reference=? LIMIT 1", [String(reference)]);
+  return result?.results?.[0] || null;
+}
+
+export async function recordTelegramPaymentSuccess({ reference, telegramId, amountKobo, paidAt, durationMs = 30 * 24 * 60 * 60 * 1000 }) {
+  await ensureAccountSchema();
+  const payment = await getTelegramPayment(reference);
+  if (!payment || payment.telegram_id !== String(telegramId)) throw new Error("Telegram payment reference does not match the account.");
+  if (Number(payment.amount_kobo) !== Number(amountKobo) || payment.currency !== "NGN") throw new Error("Telegram payment amount or currency does not match the plan.");
+  if (payment.status === "success" && Number(payment.expires_at) > 0) {
+    return { active: Number(payment.expires_at) > Date.now(), expiresAt: Number(payment.expires_at), alreadyApplied: true };
+  }
+  const now = Date.now();
+  const current = await getTelegramBillingStatus(telegramId);
+  const expiresAt = Math.max(now, Number(current.expiresAt || 0)) + durationMs;
+  const paid = new Date(Number(paidAt) || now).toISOString();
+  const applied = new Date().toISOString();
+  await batch([
+    {
+      sql: "UPDATE app_telegram_payments SET status='success',paid_at=?,expires_at=? WHERE reference=? AND telegram_id=? AND status='pending' AND amount_kobo=? AND currency='NGN'",
+      params: [paid, expiresAt, String(reference), String(telegramId), Number(amountKobo)],
+    },
+    {
+      sql: "INSERT INTO app_telegram_entitlements (telegram_id,expires_at,updated_at) SELECT telegram_id,expires_at,? FROM app_telegram_payments WHERE reference=? AND telegram_id=? AND status='success' AND applied_at IS NULL ON CONFLICT(telegram_id) DO UPDATE SET expires_at=MAX(app_telegram_entitlements.expires_at,excluded.expires_at),updated_at=excluded.updated_at",
+      params: [applied, String(reference), String(telegramId)],
+    },
+    {
+      sql: "UPDATE app_telegram_payments SET applied_at=? WHERE reference=? AND telegram_id=? AND status='success' AND applied_at IS NULL",
+      params: [applied, String(reference), String(telegramId)],
+    },
+  ]);
+  return getTelegramBillingStatus(telegramId);
 }
