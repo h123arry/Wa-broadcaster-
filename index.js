@@ -19,7 +19,7 @@ import {
   createAccount, authenticateAccount, createAccountSession, resolveAccountSession,
   revokeAccountSession, updateAccountProfile, updateAccountPassword, updateAccountAvatar,
   getOrCreateDefaultWorkspaceSession, createWorkspaceSession, listWorkspaceSessions,
-  ownsWorkspaceSession, getAccountBillingStatus, saveAccountPayment, getAccountPayment, recordAccountPaymentSuccess, ACCOUNT_SESSION_COOKIE, ACCOUNT_SESSION_TTL_SECONDS,
+  ownsWorkspaceSession, getAccountBillingStatus, saveAccountPayment, getAccountPayment, recordAccountPaymentSuccess, getTelegramPayment, recordTelegramPaymentSuccess, ACCOUNT_SESSION_COOKIE, ACCOUNT_SESSION_TTL_SECONDS,
 } from "./src/accountAuth.js";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
 import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState, updateInboxChatPreference, updateInboxContactPreference } from "./src/inboxHistoryStore.js";
@@ -767,12 +767,24 @@ const httpServer = http.createServer((req, res) => {
           const payment = await getAccountPayment(payload.data.reference);
           if (payment) {
             const transaction = await verifyPaystackTransaction(payment.reference);
-            if (transaction.status === "success" && Number(transaction.amount) === Number(payment.amount_kobo) && String(transaction.currency) === "NGN") {
+            if (transaction.status === "success" && Number(transaction.amount) === Number(payment.amount_kobo) && String(transaction.currency) === "NGN" && String(transaction.customer?.email || "").toLowerCase() === String(payment.email || "").toLowerCase()) {
               await recordAccountPaymentSuccess({
                 reference: payment.reference, userId: payment.user_id,
                 amountKobo: transaction.amount,
                 paidAt: Number(transaction.paid_at ? Date.parse(transaction.paid_at) : Date.now()),
               });
+            }
+          } else {
+            const telegramPayment = await getTelegramPayment(payload.data.reference);
+            if (telegramPayment) {
+              const transaction = await verifyPaystackTransaction(telegramPayment.reference);
+              if (transaction.status === "success" && Number(transaction.amount) === Number(telegramPayment.amount_kobo) && String(transaction.currency) === "NGN" && String(transaction.customer?.email || "").toLowerCase() === String(telegramPayment.email || "").toLowerCase()) {
+                await recordTelegramPaymentSuccess({
+                  reference: telegramPayment.reference, telegramId: telegramPayment.telegram_id,
+                  amountKobo: transaction.amount,
+                  paidAt: Number(transaction.paid_at ? Date.parse(transaction.paid_at) : Date.now()),
+                });
+              }
             }
           }
         }
