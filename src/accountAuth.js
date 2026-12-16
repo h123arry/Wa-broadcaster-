@@ -95,9 +95,11 @@ export async function ensureAccountSchema() {
       await query("CREATE INDEX IF NOT EXISTS app_workspace_sessions_user_id_idx ON app_workspace_sessions(user_id)");
       await query("CREATE TABLE IF NOT EXISTS app_payments (reference TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
       await query("CREATE INDEX IF NOT EXISTS app_payments_user_id_idx ON app_payments(user_id)");
+      await query("CREATE UNIQUE INDEX IF NOT EXISTS app_payments_one_pending_per_user_idx ON app_payments(user_id) WHERE status='pending'");
       await query("CREATE TABLE IF NOT EXISTS app_entitlements (user_id TEXT PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, updated_at TEXT NOT NULL)");
       await query("CREATE TABLE IF NOT EXISTS app_telegram_payments (reference TEXT PRIMARY KEY, telegram_id TEXT NOT NULL, email TEXT NOT NULL, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
       await query("CREATE INDEX IF NOT EXISTS app_telegram_payments_user_idx ON app_telegram_payments(telegram_id)");
+      await query("CREATE UNIQUE INDEX IF NOT EXISTS app_telegram_payments_one_pending_per_user_idx ON app_telegram_payments(telegram_id) WHERE status='pending'");
       await query("CREATE TABLE IF NOT EXISTS app_telegram_entitlements (telegram_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, updated_at TEXT NOT NULL)");
     })().catch((error) => { schemaPromise = null; throw error; });
   }
@@ -318,39 +320,35 @@ export async function saveAccountPayment({ reference, userId, amountKobo, curren
 
 export async function getAccountPayment(reference) {
   await ensureAccountSchema();
-  const result = await query("SELECT reference,user_id,amount_kobo,currency,status,expires_at FROM app_payments WHERE reference=? LIMIT 1", [String(reference)]);
+  const result = await query("SELECT reference,user_id,amount_kobo,currency,status,expires_at,applied_at FROM app_payments WHERE reference=? LIMIT 1", [String(reference)]);
   return result?.results?.[0] || null;
 }
 
 export async function recordAccountPaymentSuccess({ reference, userId, amountKobo, paidAt, durationMs = 30 * 24 * 60 * 60 * 1000 }) {
   await ensureAccountSchema();
-  const payment = await getAccountPayment(reference);
+  let payment = await getAccountPayment(reference);
   if (!payment || payment.user_id !== String(userId)) throw new Error("Payment reference does not belong to this account.");
   if (Number(payment.amount_kobo) !== Number(amountKobo) || payment.currency !== "NGN") throw new Error("Payment amount or currency does not match the selected plan.");
-  if (payment.status === "success" && Number(payment.expires_at) > 0) {
-    return { active: Number(payment.expires_at) > Date.now(), expiresAt: Number(payment.expires_at), alreadyApplied: true };
+  if (payment.status !== "success") {
+    const now = Date.now();
+    const current = await getAccountBillingStatus(userId);
+    const expiresAt = Math.max(now, Number(current.expiresAt || 0)) + durationMs;
+    const paid = new Date(Number(paidAt) || now).toISOString();
+    await query("UPDATE app_payments SET status='success',paid_at=?,expires_at=? WHERE reference=? AND user_id=? AND status='pending' AND amount_kobo=? AND currency='NGN'", [
+      paid, expiresAt, String(reference), String(userId), Number(amountKobo),
+    ]);
+    payment = await getAccountPayment(reference);
   }
-  const now = Date.now();
-  const status = await getAccountBillingStatus(userId);
-  const expiresAt = Math.max(now, Number(status.expiresAt || 0)) + durationMs;
-  const timestamp = new Date(Number(paidAt) || now).toISOString();
-  const appliedAt = new Date().toISOString();
-  await batch([
-    {
-      sql: "UPDATE app_payments SET status='success',paid_at=?,expires_at=? WHERE reference=? AND user_id=? AND status='pending' AND amount_kobo=? AND currency='NGN'",
-      params: [timestamp, expiresAt, String(reference), String(userId), Number(amountKobo)],
-    },
-    {
-      sql: "INSERT INTO app_entitlements (user_id,expires_at,updated_at) SELECT user_id,expires_at,? FROM app_payments WHERE reference=? AND user_id=? AND status='success' AND applied_at IS NULL ON CONFLICT(user_id) DO UPDATE SET expires_at=MAX(app_entitlements.expires_at,excluded.expires_at),updated_at=excluded.updated_at",
-      params: [appliedAt, String(reference), String(userId)],
-    },
-    {
-      sql: "UPDATE app_payments SET applied_at=? WHERE reference=? AND user_id=? AND status='success' AND applied_at IS NULL",
-      params: [appliedAt, String(reference), String(userId)],
-    },
-  ]);
-  const current = await getAccountBillingStatus(userId);
-  return { ...current, alreadyApplied: false };
+  if (!payment || payment.status !== "success" || !Number(payment.expires_at)) throw new Error("The verified payment could not be applied to this account.");
+  if (!payment.applied_at) {
+    const appliedAt = new Date().toISOString();
+    await query(
+      "INSERT INTO app_entitlements (user_id,expires_at,updated_at) SELECT user_id,expires_at,? FROM app_payments WHERE reference=? AND user_id=? AND status='success' AND applied_at IS NULL ON CONFLICT(user_id) DO UPDATE SET expires_at=MAX(app_entitlements.expires_at,excluded.expires_at),updated_at=excluded.updated_at",
+      [appliedAt, String(reference), String(userId)]
+    );
+    await query("UPDATE app_payments SET applied_at=? WHERE reference=? AND user_id=? AND status='success' AND applied_at IS NULL", [appliedAt, String(reference), String(userId)]);
+  }
+  return { ...(await getAccountBillingStatus(userId)), alreadyApplied: Boolean(payment.applied_at) };
 }
 
 export async function getTelegramBillingStatus(telegramId) {
@@ -378,36 +376,33 @@ export async function saveTelegramPayment({ reference, telegramId, email, amount
 
 export async function getTelegramPayment(reference) {
   await ensureAccountSchema();
-  const result = await query("SELECT reference,telegram_id,email,amount_kobo,currency,status,expires_at FROM app_telegram_payments WHERE reference=? LIMIT 1", [String(reference)]);
+  const result = await query("SELECT reference,telegram_id,email,amount_kobo,currency,status,expires_at,applied_at FROM app_telegram_payments WHERE reference=? LIMIT 1", [String(reference)]);
   return result?.results?.[0] || null;
 }
 
 export async function recordTelegramPaymentSuccess({ reference, telegramId, amountKobo, paidAt, durationMs = 30 * 24 * 60 * 60 * 1000 }) {
   await ensureAccountSchema();
-  const payment = await getTelegramPayment(reference);
+  let payment = await getTelegramPayment(reference);
   if (!payment || payment.telegram_id !== String(telegramId)) throw new Error("Telegram payment reference does not match the account.");
   if (Number(payment.amount_kobo) !== Number(amountKobo) || payment.currency !== "NGN") throw new Error("Telegram payment amount or currency does not match the plan.");
-  if (payment.status === "success" && Number(payment.expires_at) > 0) {
-    return { active: Number(payment.expires_at) > Date.now(), expiresAt: Number(payment.expires_at), alreadyApplied: true };
+  if (payment.status !== "success") {
+    const now = Date.now();
+    const current = await getTelegramBillingStatus(telegramId);
+    const expiresAt = Math.max(now, Number(current.expiresAt || 0)) + durationMs;
+    const paid = new Date(Number(paidAt) || now).toISOString();
+    await query("UPDATE app_telegram_payments SET status='success',paid_at=?,expires_at=? WHERE reference=? AND telegram_id=? AND status='pending' AND amount_kobo=? AND currency='NGN'", [
+      paid, expiresAt, String(reference), String(telegramId), Number(amountKobo),
+    ]);
+    payment = await getTelegramPayment(reference);
   }
-  const now = Date.now();
-  const current = await getTelegramBillingStatus(telegramId);
-  const expiresAt = Math.max(now, Number(current.expiresAt || 0)) + durationMs;
-  const paid = new Date(Number(paidAt) || now).toISOString();
-  const applied = new Date().toISOString();
-  await batch([
-    {
-      sql: "UPDATE app_telegram_payments SET status='success',paid_at=?,expires_at=? WHERE reference=? AND telegram_id=? AND status='pending' AND amount_kobo=? AND currency='NGN'",
-      params: [paid, expiresAt, String(reference), String(telegramId), Number(amountKobo)],
-    },
-    {
-      sql: "INSERT INTO app_telegram_entitlements (telegram_id,expires_at,updated_at) SELECT telegram_id,expires_at,? FROM app_telegram_payments WHERE reference=? AND telegram_id=? AND status='success' AND applied_at IS NULL ON CONFLICT(telegram_id) DO UPDATE SET expires_at=MAX(app_telegram_entitlements.expires_at,excluded.expires_at),updated_at=excluded.updated_at",
-      params: [applied, String(reference), String(telegramId)],
-    },
-    {
-      sql: "UPDATE app_telegram_payments SET applied_at=? WHERE reference=? AND telegram_id=? AND status='success' AND applied_at IS NULL",
-      params: [applied, String(reference), String(telegramId)],
-    },
-  ]);
-  return getTelegramBillingStatus(telegramId);
+  if (!payment || payment.status !== "success" || !Number(payment.expires_at)) throw new Error("The verified Telegram payment could not be applied.");
+  if (!payment.applied_at) {
+    const appliedAt = new Date().toISOString();
+    await query(
+      "INSERT INTO app_telegram_entitlements (telegram_id,expires_at,updated_at) SELECT telegram_id,expires_at,? FROM app_telegram_payments WHERE reference=? AND telegram_id=? AND status='success' AND applied_at IS NULL ON CONFLICT(telegram_id) DO UPDATE SET expires_at=MAX(app_telegram_entitlements.expires_at,excluded.expires_at),updated_at=excluded.updated_at",
+      [appliedAt, String(reference), String(telegramId)]
+    );
+    await query("UPDATE app_telegram_payments SET applied_at=? WHERE reference=? AND telegram_id=? AND status='success' AND applied_at IS NULL", [appliedAt, String(reference), String(telegramId)]);
+  }
+  return { ...(await getTelegramBillingStatus(telegramId)), alreadyApplied: Boolean(payment.applied_at) };
 }
