@@ -16,7 +16,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual, createHash, createHmac } from "node:crypto";
 import {
-  createAccount, authenticateAccount, createAccountSession, resolveAccountSession,
+  createAccount, authenticateAccount, createAccountSession, resolveAccountSession, createEmailVerificationToken, verifyAccountEmail, findAccountByEmail, createPasswordResetToken, resetAccountPassword,
   revokeAccountSession, updateAccountProfile, updateAccountPassword, updateAccountAvatar,
   getOrCreateDefaultWorkspaceSession, createWorkspaceSession, listWorkspaceSessions,
   ownsWorkspaceSession, getAccountBillingStatus, saveAccountPayment, getAccountPayment, recordAccountPaymentSuccess, getTelegramPayment, recordTelegramPaymentSuccess, ACCOUNT_SESSION_COOKIE, ACCOUNT_SESSION_TTL_SECONDS,
@@ -30,6 +30,24 @@ const TG_BRIDGE_KEY = process.env.TG_BRIDGE_KEY || randomUUID();
 const SESSIONS_ROOT = path.resolve(process.env.WA_SESSIONS_DIR || "./wa_sessions");
 const VOID_SPAM_MENU_IMAGE_URL = "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png";
 
+
+async function sendTransactionalEmail({ to, subject, text }) {
+  const key = String(process.env.RESEND_API_KEY || "").trim();
+  const from = String(process.env.EMAIL_FROM || "").trim();
+  if (!key || !from) throw new Error("Email delivery is not configured. The owner must set RESEND_API_KEY and EMAIL_FROM.");
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { authorization: "Bearer " + key, "content-type": "application/json" },
+    body: JSON.stringify({ from, to: [String(to)], subject, text }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || "The verification email could not be sent.");
+  return result;
+}
+function publicAppUrl() {
+  return String(process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
+}
 function paystackSecret() {
   return String(process.env.PAYSTACK_SECRET_KEY || "").trim();
 }
@@ -735,7 +753,7 @@ const httpServer = http.createServer((req, res) => {
   const suppliedKey = Buffer.from(String(req.headers["x-bridge-key"] || ""));
   const expectedKey = Buffer.from(TG_BRIDGE_KEY);
   const bridgeAuthorized = suppliedKey.length === expectedKey.length && timingSafeEqual(suppliedKey, expectedKey);
-  const publicAccountPaths = new Set(["/account/register", "/account/login", "/account/me", "/billing/webhook"]);
+  const publicAccountPaths = new Set(["/account/register", "/account/login", "/account/me", "/account/verify-email", "/account/verification/resend", "/account/password/request-reset", "/account/password/reset", "/billing/webhook"]);
   if (!publicAccountPaths.has(pathname) && pathname !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized && !accountCookieToken) {
     res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     return res.end(JSON.stringify({ ok: false, error: "Sign in or create your VOID SPAM account first." }));
@@ -868,12 +886,15 @@ const httpServer = http.createServer((req, res) => {
           return res.end(JSON.stringify({ ok: false, error: "Too many registration attempts. Please wait 15 minutes." }));
         }
         const user = await createAccount(payload);
-        const session = await createAccountSession(user.id);
-        res.writeHead(201, {
-          "Content-Type": "application/json", "Cache-Control": "no-store",
-          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
+        const token = await createEmailVerificationToken(user.id);
+        const appUrl = publicAppUrl();
+        if (!appUrl) throw new Error("PUBLIC_APP_URL must be configured before account verification emails can be sent.");
+        await sendTransactionalEmail({
+          to: user.email, subject: "Verify your VOID SPAM account",
+          text: "Welcome to VOID SPAM. Verify your email within 24 hours using this link:\n\n" + appUrl + "/?verify_email=" + encodeURIComponent(token) + "\n\nIf you did not create this account, you can ignore this email.",
         });
-        return res.end(JSON.stringify({ ok: true, user }));
+        res.writeHead(201, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: true, verificationRequired: true, message: "Check your email for a verification link before signing in." }));
       }
 
       if (pathname === "/account/login") {
@@ -888,6 +909,45 @@ const httpServer = http.createServer((req, res) => {
           "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
         });
         return res.end(JSON.stringify({ ok: true, user }));
+      }
+
+      if (pathname === "/account/verify-email") {
+        const user = await verifyAccountEmail(payload.token);
+        const session = await createAccountSession(user.id);
+        res.writeHead(200, {
+          "Content-Type": "application/json", "Cache-Control": "no-store",
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
+        });
+        return res.end(JSON.stringify({ ok: true, user }));
+      }
+
+      if (pathname === "/account/verification/resend") {
+        if (!enforceAccountAuthRateLimit("verify-resend:" + String(payload.email || ""), 4)) throw new Error("Too many requests. Please wait 15 minutes.");
+        const user = await findAccountByEmail(payload.email);
+        if (user) {
+          const token = await createEmailVerificationToken(user.id);
+          const appUrl = publicAppUrl();
+          if (!appUrl) throw new Error("Email delivery is not configured.");
+          await sendTransactionalEmail({ to: user.email, subject: "Verify your VOID SPAM account", text: "Verify your VOID SPAM account within 24 hours:\n\n" + appUrl + "/?verify_email=" + encodeURIComponent(token) });
+        }
+        return res.end(JSON.stringify({ ok: true, message: "If that account exists, a verification email has been sent." }));
+      }
+
+      if (pathname === "/account/password/request-reset") {
+        if (!enforceAccountAuthRateLimit("password-reset:" + String(payload.email || ""), 4)) throw new Error("Too many requests. Please wait 15 minutes.");
+        const token = await createPasswordResetToken(payload.email);
+        if (token) {
+          const user = await findAccountByEmail(payload.email);
+          const appUrl = publicAppUrl();
+          if (!appUrl) throw new Error("Email delivery is not configured.");
+          await sendTransactionalEmail({ to: user.email, subject: "Reset your VOID SPAM password", text: "This password reset link expires in 30 minutes:\n\n" + appUrl + "/?reset_password=" + encodeURIComponent(token) + "\n\nIf you did not request this, ignore this email." });
+        }
+        return res.end(JSON.stringify({ ok: true, message: "If that account exists, a password reset email has been sent." }));
+      }
+
+      if (pathname === "/account/password/reset") {
+        await resetAccountPassword(payload.token, payload.newPassword);
+        return res.end(JSON.stringify({ ok: true, message: "Password reset. Sign in with your new password." }));
       }
 
       if (pathname === "/account/me") {
