@@ -206,3 +206,5 @@ The web app and Telegram bot maintain separate entitlement records. A web paymen
 ### Email verification and account recovery
 
 Web accounts must verify their email before sign-in. Verification links expire after 24 hours. Password-reset links expire after 30 minutes and revoke existing sessions when used. Transactional email is sent through Resend. Configure `RESEND_API_KEY`, a verified sender in `EMAIL_FROM`, and `PUBLIC_APP_URL` in the Render service environment before enabling registration. The API returns a generic response for password-reset requests so it does not reveal whether an email is registered.
+
+Web accounts can create up to three WhatsApp workspaces by default. Set `VOID_SPAM_MAX_SESSIONS` to a value from 1 to 10 to change the service limit; the default workspace counts toward the limit.
