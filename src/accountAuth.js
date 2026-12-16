@@ -496,7 +496,7 @@ export async function linkTelegramAccount(code, telegramId) {
   await ensureAccountSchema();
   const id = String(telegramId || "");
   const rawCode = String(code || "").trim().toUpperCase();
-  if (!/^\\d{5,20}$/.test(id) || !/^[A-F0-9]{12}$/.test(rawCode)) throw new Error("Use a valid one-time link code.");
+  if (!/^\d{5,20}$/.test(id) || !/^[A-F0-9]{12}$/.test(rawCode)) throw new Error("Use a valid one-time link code.");
   const result = await query("SELECT user_id FROM app_telegram_link_codes WHERE token_hash=? AND expires_at>? AND used_at IS NULL LIMIT 1", [
     hashSessionToken(rawCode), Date.now(),
   ]);
