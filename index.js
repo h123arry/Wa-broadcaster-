@@ -118,6 +118,23 @@ const sessions = new Map();
 const browserSessions = new Set(["default"]);
 registerWhatsAppSessions(sessions);
 const dashboardSessions = new Map();
+const accountAuthAttempts = new Map();
+function enforceAccountAuthRateLimit(key, limit = 8) {
+  const now = Date.now();
+  const normalized = String(key || "unknown").toLowerCase().slice(0, 300);
+  const previous = accountAuthAttempts.get(normalized);
+  if (!previous || previous.resetAt <= now) {
+    accountAuthAttempts.set(normalized, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return true;
+  }
+  if (previous.count >= limit) return false;
+  previous.count++;
+  if (accountAuthAttempts.size > 5000) {
+    for (const [entry, state] of accountAuthAttempts) if (state.resetAt <= now) accountAuthAttempts.delete(entry);
+  }
+  return true;
+}
+
 // Recent WhatsApp messages power the live dashboard inbox. Raw WhatsApp payloads
 // stay bounded in process memory; only sanitized previews may be persisted to D1.
 const inboxMessages = new Map();
@@ -732,7 +749,7 @@ const httpServer = http.createServer((req, res) => {
     if (Buffer.byteLength(body) > maxBodyBytes) {
       bodyTooLarge = true;
       res.writeHead(413, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: false, error: "Request body exceeds 1 MB limit" }));
+      res.end(JSON.stringify({ ok: false, error: "Request body exceeds the configured request limit" }));
       req.destroy();
     }
   });
@@ -846,6 +863,10 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/account/register") {
+        if (!enforceAccountAuthRateLimit("register:" + String(payload.email || "" ), 4)) {
+          res.writeHead(429, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: false, error: "Too many registration attempts. Please wait 15 minutes." }));
+        }
         const user = await createAccount(payload);
         const session = await createAccountSession(user.id);
         res.writeHead(201, {
@@ -856,6 +877,10 @@ const httpServer = http.createServer((req, res) => {
       }
 
       if (pathname === "/account/login") {
+        if (!enforceAccountAuthRateLimit("login:" + String(payload.email || ""), 8)) {
+          res.writeHead(429, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: false, error: "Too many sign-in attempts. Please wait 15 minutes." }));
+        }
         const user = await authenticateAccount(payload);
         const session = await createAccountSession(user.id);
         res.writeHead(200, {
