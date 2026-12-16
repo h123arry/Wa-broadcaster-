@@ -164,3 +164,19 @@ The account-authentication groundwork is being added separately from the current
 This module is not wired into the live dashboard yet. The existing `DASHBOARD_PASSWORD` login remains active until the full multi-user migration is complete. Do not enable public registration or replace the current login by setting environment variables alone.
 
 Before account registration is exposed, the application must enforce ownership checks for every WhatsApp session and every Telegram/browser operation, move browser WhatsApp credentials into per-user namespaces, isolate inbox history and campaign data by account, and add account recovery/email verification and profile-image storage. Profile image uploads require a private, validated Cloudflare R2 flow; arbitrary avatar URLs are not accepted by this foundation. Existing owner sessions must be migrated deliberately without deleting or overwriting their WhatsApp credentials.
+
+
+## Multi-account web workspace (release work in progress)
+
+The web workspace now has a separate account-authentication path backed by Cloudflare D1:
+
+- Email/password registration and sign-in.
+- Scrypt password hashes; plaintext passwords are never stored.
+- Persistent opaque session tokens stored as SHA-256 digests in D1.
+- Editable username and display name, plus password change.
+- Per-account WhatsApp workspace records. A browser account can only list and operate WhatsApp sessions registered to that account; Telegram-owned sessions and the owner Telegram command console are not exposed to normal web accounts.
+- Profile picture uploads validate JPG/PNG/WebP signatures and store objects in a dedicated Cloudflare R2 bucket.
+
+The legacy owner dashboard-password login remains available for service administration. New account authentication requires the existing D1 variables above. Profile picture uploads additionally require a dedicated R2 bucket and these environment variables: `R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, and `R2_PUBLIC_BASE_URL`. Create an R2 API token scoped only to the dedicated VOID SPAM avatar bucket. Do not reuse the NEXORA media bucket or commit any credentials.
+
+**Release limitation:** payment/subscription enforcement, email verification and account recovery still need to be completed before this can be distributed as a paid public service. Do not advertise paid account access as enabled until those flows and the account-isolation tests have passed. The account workspace migration is not a reason to delete or rename the existing owner's WhatsApp session directory.
