@@ -341,7 +341,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
 
       sock.ev.on("presence.update", ({ id, presences }) => {
         const jid = String(id || "");
-        if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(jid)) return;
+        if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid)) return;
         const rows = Object.values(presences || {});
         const active = rows.filter((item) => ["composing", "recording"].includes(String(item?.lastKnownPresence || "")));
         const online = rows.filter((item) => String(item?.lastKnownPresence || "") === "available");
@@ -1181,7 +1181,7 @@ const httpServer = http.createServer((req, res) => {
         const sourceJid = String(payload.sourceJid || "").trim();
         const targetJid = String(payload.targetJid || "").trim();
         const messageId = String(payload.messageId || "").trim();
-        const validJid = /^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/;
+        const validJid = /^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/;
         if (!validJid.test(sourceJid) || !validJid.test(targetJid)) throw new Error("Choose valid source and destination WhatsApp chats.");
         const target = findRecentMessage(inboxMessages.get(sessionId), sourceJid, messageId);
         if (!target?.rawMessage || target.isDeleted) throw new Error("This message is no longer available to forward. Refresh the conversation.");
@@ -1207,7 +1207,7 @@ const httpServer = http.createServer((req, res) => {
       if (pathname === "/contact-action") {
         const jid = String(payload.jid || "").trim();
         const action = String(payload.action || "");
-        if (!/^[1-9][0-9]{7,14}@s\\.whatsapp\\.net$/.test(jid)) throw new Error("A valid WhatsApp contact is required.");
+        if (!/^[1-9][0-9]{7,14}@s\.whatsapp\.net$/.test(jid)) throw new Error("A valid WhatsApp contact is required.");
         if (!["favorite", "note", "label"].includes(action)) throw new Error("Choose favorite, note or label.");
         if (!isInboxHistoryConfigured()) throw new Error("Contact organization needs the configured Cloudflare D1 store.");
         let value = typeof payload.value === "boolean" ? payload.value : null;
@@ -1370,7 +1370,7 @@ const httpServer = http.createServer((req, res) => {
 
       if (pathname === "/group-action") {
         const groupJid = String(payload.jid || "").trim();
-        if (!/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
+        if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) throw new Error("A valid WhatsApp group JID is required.");
         const entry = await getOrRestoreSession(sessionId);
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
@@ -1392,7 +1392,7 @@ const httpServer = http.createServer((req, res) => {
           const operation = String(payload.operation || "");
           if (!["add", "remove", "promote", "demote"].includes(operation)) throw new Error("Choose add, remove, promote or demote.");
           const numbers = [...new Set((Array.isArray(payload.participants) ? payload.participants : []).map((value) => String(value || "").trim()).filter(Boolean))];
-          if (!numbers.length || numbers.length > 10 || numbers.some((value) => !/^(?:[1-9][0-9]{7,14}|[1-9][0-9]{7,14}@s\\.whatsapp\\.net)$/.test(value))) throw new Error("Enter 1–10 valid phone numbers or WhatsApp contact JIDs.");
+          if (!numbers.length || numbers.length > 10 || numbers.some((value) => !/^(?:[1-9][0-9]{7,14}|[1-9][0-9]{7,14}@s\.whatsapp\.net)$/.test(value))) throw new Error("Enter 1–10 valid phone numbers or WhatsApp contact JIDs.");
           const participants = numbers.map((value) => value.includes("@") ? value : value + "@s.whatsapp.net");
           const memberSet = new Set((metadata.participants || []).map((participant) => String(participant.id || "").split(":")[0].replace(/@.*$/, "") + "@s.whatsapp.net"));
           if (participants.some((jid) => jid.split("@")[0].split(":")[0] === String(entry.sock.user.id || "").split("@")[0].split(":")[0])) throw new Error("You cannot remove or change your own admin role here.");
