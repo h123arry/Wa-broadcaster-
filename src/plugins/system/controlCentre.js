@@ -15,7 +15,17 @@ export default {
       name: "health",
       aliases: ["bothealth"],
       desc: "Live bot health, memory, uptime and WhatsApp session count",
-      run: async ({ sock, jid, sessions }) => {
+      run: async ({ sock, jid, sessions, session, sessionId, sender }) => {
+        if (!isConfiguredOwner(sender)) {
+          const current = session || sessions?.get?.(sessionId || "default");
+          return sock.sendMessage(jid, { text: [
+            "⚡ *YOUR WHATSAPP HEALTH*",
+            "• Session: " + (sessionId || current?.id || "current"),
+            "• Connection: " + (current?.status || "unknown"),
+            "• Authenticated: " + (current?.sock?.user ? "Yes" : "No"),
+            "• Runtime: " + uptime(process.uptime()),
+          ].join("\n") });
+        }
         const list = [...(sessions?.values?.() || [])];
         const connected = list.filter((s) => s.status === "connected").length;
         const mem = process.memoryUsage();
@@ -34,8 +44,10 @@ export default {
       name: "sessions",
       aliases: ["sessionlist"],
       desc: "List WhatsApp session IDs and live connection states",
-      run: async ({ sock, jid, sessions }) => {
-        const rows = [...(sessions?.values?.() || [])];
+      run: async ({ sock, jid, sessions, session, sessionId, sender }) => {
+        const rows = isConfiguredOwner(sender)
+          ? [...(sessions?.values?.() || [])]
+          : [session || sessions?.get?.(sessionId || "default")].filter(Boolean);
         await sock.sendMessage(jid, { text: rows.length
           ? "🗂 *WHATSAPP SESSIONS*\n" + rows.map((s, i) => `${i + 1}. ${s.id}: *${s.status}*`).join("\n")
           : "No WhatsApp sessions are currently loaded." });
