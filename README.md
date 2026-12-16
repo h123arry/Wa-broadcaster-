@@ -201,3 +201,8 @@ The first billing release is a 30-day prepaid access period, not an auto-renewin
 The Telegram controller supports member self-service checkout using `/subscribe` and `/plan`. Members provide an email, receive a Paystack checkout link, and gain 30 days of Telegram access only after the signed webhook verifies the matching transaction. The configured `TELEGRAM_OWNER_IDS` remain exempt from member billing and retain owner-only controls. Other Telegram users must have an active D1 entitlement to use WhatsApp pairing, campaigns, group and messaging commands.
 
 The web app and Telegram bot maintain separate entitlement records. A web payment does not automatically unlock Telegram access, and a Telegram payment does not automatically unlock the web app. The same Paystack key and monthly price configuration are used for both.
+
+
+### Email verification and account recovery
+
+Web accounts must verify their email before sign-in. Verification links expire after 24 hours. Password-reset links expire after 30 minutes and revoke existing sessions when used. Transactional email is sent through Resend. Configure `RESEND_API_KEY`, a verified sender in `EMAIL_FROM`, and `PUBLIC_APP_URL` in the Render service environment before enabling registration. The API returns a generic response for password-reset requests so it does not reveal whether an email is registered.
