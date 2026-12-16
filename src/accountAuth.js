@@ -274,7 +274,7 @@ async function batch(statements) {
     throw new Error("Cloudflare account authentication is not configured. Set CF_ACCOUNT_ID, CF_D1_DATABASE_ID and CF_API_TOKEN.");
   }
   const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/batch`,
+    `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/query`,
     {
       method: "POST",
       headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
