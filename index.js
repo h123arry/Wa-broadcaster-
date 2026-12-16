@@ -40,7 +40,7 @@ async function uploadAccountAvatar(userId, mimeType, bytes) {
   const bucket = String(process.env.R2_BUCKET_NAME || "").trim();
   const accessKey = String(process.env.R2_ACCESS_KEY_ID || "").trim();
   const secretKey = String(process.env.R2_SECRET_ACCESS_KEY || "").trim();
-  const publicBase = String(process.env.R2_PUBLIC_BASE_URL || "").trim().replace(/\\/$/, "");
+  const publicBase = String(process.env.R2_PUBLIC_BASE_URL || "").trim().replace(/\/$/, "");
   if (!accountId || !bucket || !accessKey || !secretKey || !publicBase) {
     throw new Error("Profile image storage is not configured yet. The owner must configure the Cloudflare R2 bucket and access keys.");
   }
@@ -55,17 +55,17 @@ async function uploadAccountAvatar(userId, mimeType, bytes) {
   const host = accountId + ".r2.cloudflarestorage.com";
   const canonicalUri = "/" + encodeURIComponent(bucket) + "/" + key.split("/").map(encodeURIComponent).join("/");
   const now = new Date();
-  const amzDate = now.toISOString().replace(/[:-]|\\.\\d{3}/g, "");
+  const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
   const payloadHash = sha256Hex(bytes);
-  const canonicalHeaders = "content-type:" + mimeType + "\\n" +
-    "host:" + host + "\\n" +
-    "x-amz-content-sha256:" + payloadHash + "\\n" +
-    "x-amz-date:" + amzDate + "\\n";
+  const canonicalHeaders = "content-type:" + mimeType + "\n" +
+    "host:" + host + "\n" +
+    "x-amz-content-sha256:" + payloadHash + "\n" +
+    "x-amz-date:" + amzDate + "\n";
   const signedHeaders = "content-type;host;x-amz-content-sha256;x-amz-date";
-  const canonicalRequest = ["PUT", canonicalUri, "", canonicalHeaders, signedHeaders, payloadHash].join("\\n");
+  const canonicalRequest = ["PUT", canonicalUri, "", canonicalHeaders, signedHeaders, payloadHash].join("\n");
   const scope = dateStamp + "/auto/s3/aws4_request";
-  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\\n");
+  const stringToSign = ["AWS4-HMAC-SHA256", amzDate, scope, sha256Hex(canonicalRequest)].join("\n");
   const dateKey = hmacBuffer(Buffer.from("AWS4" + secretKey), dateStamp);
   const regionKey = hmacBuffer(dateKey, "auto");
   const serviceKey = hmacBuffer(regionKey, "s3");
