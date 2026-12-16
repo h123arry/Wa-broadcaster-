@@ -104,6 +104,9 @@ export async function ensureAccountSchema() {
       await query("CREATE TABLE IF NOT EXISTS app_telegram_payments (reference TEXT PRIMARY KEY, telegram_id TEXT NOT NULL, email TEXT NOT NULL, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
       await query("CREATE INDEX IF NOT EXISTS app_telegram_payments_user_idx ON app_telegram_payments(telegram_id)");
       await query("CREATE TABLE IF NOT EXISTS app_telegram_entitlements (telegram_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, updated_at TEXT NOT NULL)");
+      await query("CREATE TABLE IF NOT EXISTS app_telegram_links (telegram_id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES app_users(id) ON DELETE CASCADE, linked_at TEXT NOT NULL)");
+      await query("CREATE TABLE IF NOT EXISTS app_telegram_link_codes (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL, used_at TEXT)");
+      await query("CREATE INDEX IF NOT EXISTS app_telegram_link_codes_user_idx ON app_telegram_link_codes(user_id)");
     })().catch((error) => { schemaPromise = null; throw error; });
   }
   return schemaPromise;
@@ -340,9 +343,19 @@ export async function recordAccountPaymentSuccess({ reference, userId, amountKob
 
 export async function getTelegramBillingStatus(telegramId) {
   await ensureAccountSchema();
-  const result = await query("SELECT expires_at FROM app_telegram_entitlements WHERE telegram_id=? LIMIT 1", [String(telegramId)]);
-  const expiresAt = Number(result?.results?.[0]?.expires_at || 0);
-  return { active: expiresAt > Date.now(), expiresAt: expiresAt || null };
+  const id = String(telegramId);
+  const [telegramResult, linkResult] = await Promise.all([
+    query("SELECT expires_at FROM app_telegram_entitlements WHERE telegram_id=? LIMIT 1", [id]),
+    query("SELECT u.id FROM app_telegram_links l JOIN app_users u ON u.id=l.user_id WHERE l.telegram_id=? LIMIT 1", [id]),
+  ]);
+  const telegramExpiry = Number(telegramResult?.results?.[0]?.expires_at || 0);
+  let accountExpiry = 0;
+  if (linkResult?.results?.[0]?.id) {
+    const status = await getAccountBillingStatus(linkResult.results[0].id);
+    accountExpiry = Number(status.expiresAt || 0);
+  }
+  const expiresAt = Math.max(telegramExpiry, accountExpiry);
+  return { active: expiresAt > Date.now(), expiresAt: expiresAt || null, linked: Boolean(linkResult?.results?.[0]?.id), source: accountExpiry >= telegramExpiry && accountExpiry ? "web_account" : "telegram" };
 }
 
 export async function saveTelegramPayment({ reference, telegramId, email, amountKobo, currency = "NGN" }) {
@@ -462,4 +475,76 @@ export async function resetAccountPassword(token, newPassword) {
   await query("UPDATE app_password_reset_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL", [now, hashSessionToken(raw)]);
   await query("DELETE FROM app_sessions WHERE user_id=?", [row.user_id]);
   return true;
+}
+
+export async function createTelegramLinkCode(userId) {
+  await ensureAccountSchema();
+  const owner = String(userId || "");
+  if (!/^[a-f0-9]{32}$/i.test(owner)) throw new Error("Invalid account.");
+  const existing = await query("SELECT telegram_id FROM app_telegram_links WHERE user_id=? LIMIT 1", [owner]);
+  if (existing?.results?.[0]?.telegram_id) throw new Error("A Telegram account is already linked. Unlink it before connecting another.");
+  const code = randomBytes(6).toString("hex").toUpperCase();
+  const now = new Date().toISOString();
+  await query("DELETE FROM app_telegram_link_codes WHERE user_id=?", [owner]);
+  await query("INSERT INTO app_telegram_link_codes (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)", [
+    hashSessionToken(code), owner, Date.now() + 10 * 60 * 1000, now,
+  ]);
+  return { code, expiresAt: Date.now() + 10 * 60 * 1000 };
+}
+
+export async function linkTelegramAccount(code, telegramId) {
+  await ensureAccountSchema();
+  const id = String(telegramId || "");
+  const rawCode = String(code || "").trim().toUpperCase();
+  if (!/^\\d{5,20}$/.test(id) || !/^[A-F0-9]{12}$/.test(rawCode)) throw new Error("Use a valid one-time link code.");
+  const result = await query("SELECT user_id FROM app_telegram_link_codes WHERE token_hash=? AND expires_at>? AND used_at IS NULL LIMIT 1", [
+    hashSessionToken(rawCode), Date.now(),
+  ]);
+  const row = result?.results?.[0];
+  if (!row) throw new Error("That link code is invalid or expired. Generate a new code in the web app.");
+  const existingTelegram = await query("SELECT user_id FROM app_telegram_links WHERE telegram_id=? LIMIT 1", [id]);
+  if (existingTelegram?.results?.[0]?.user_id && existingTelegram.results[0].user_id !== row.user_id) {
+    throw new Error("This Telegram account is already linked to another VOID SPAM account.");
+  }
+  const existingAccount = await query("SELECT telegram_id FROM app_telegram_links WHERE user_id=? LIMIT 1", [row.user_id]);
+  if (existingAccount?.results?.[0]?.telegram_id && existingAccount.results[0].telegram_id !== id) {
+    throw new Error("This VOID SPAM account already has a different Telegram account linked.");
+  }
+  const now = new Date().toISOString();
+  await query("INSERT INTO app_telegram_links (telegram_id,user_id,linked_at) VALUES (?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET user_id=excluded.user_id,linked_at=excluded.linked_at", [id, row.user_id, now]);
+  await query("UPDATE app_telegram_link_codes SET used_at=? WHERE token_hash=? AND used_at IS NULL", [now, hashSessionToken(rawCode)]);
+  const telegramEntitlement = await query("SELECT expires_at FROM app_telegram_entitlements WHERE telegram_id=? LIMIT 1", [id]);
+  const telegramExpiry = Number(telegramEntitlement?.results?.[0]?.expires_at || 0);
+  if (telegramExpiry > Date.now()) {
+    await query("INSERT INTO app_entitlements (user_id,expires_at,updated_at) VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET expires_at=MAX(app_entitlements.expires_at,excluded.expires_at),updated_at=excluded.updated_at", [row.user_id, telegramExpiry, now]);
+  }
+  return { linked: true, telegramId: id, linkedAt: now, userId: row.user_id };
+}
+
+export async function getLinkedTelegramAccount(userId) {
+  await ensureAccountSchema();
+  const result = await query("SELECT telegram_id,linked_at FROM app_telegram_links WHERE user_id=? LIMIT 1", [String(userId)]);
+  const row = result?.results?.[0];
+  return row ? { linked: true, telegramId: row.telegram_id, linkedAt: row.linked_at } : { linked: false, telegramId: null, linkedAt: null };
+}
+
+export async function unlinkTelegramAccountByUser(userId) {
+  await ensureAccountSchema();
+  const result = await query("SELECT telegram_id FROM app_telegram_links WHERE user_id=? LIMIT 1", [String(userId)]);
+  const telegramId = result?.results?.[0]?.telegram_id;
+  if (!telegramId) return { unlinked: false };
+  await query("DELETE FROM app_telegram_links WHERE user_id=?", [String(userId)]);
+  await query("DELETE FROM app_telegram_link_codes WHERE user_id=?", [String(userId)]);
+  return { unlinked: true, telegramId };
+}
+
+export async function unlinkTelegramAccountByTelegram(telegramId) {
+  await ensureAccountSchema();
+  const id = String(telegramId);
+  const result = await query("SELECT user_id FROM app_telegram_links WHERE telegram_id=? LIMIT 1", [id]);
+  const userId = result?.results?.[0]?.user_id;
+  if (!userId) return { unlinked: false };
+  await query("DELETE FROM app_telegram_links WHERE telegram_id=?", [id]);
+  await query("DELETE FROM app_telegram_link_codes WHERE user_id=?", [userId]);
+  return { unlinked: true, userId };
 }
