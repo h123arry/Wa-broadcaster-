@@ -53,6 +53,7 @@ export async function hashPassword(password) {
 }
 
 export async function verifyPassword(password, stored) {
+  if (String(password || "").length > 128) return false;
   const [scheme, saltHex, hashHex] = String(stored || "").split("$");
   if (scheme !== "scrypt" || !/^[a-f0-9]{32}$/i.test(saltHex || "") || !/^[a-f0-9]{128}$/i.test(hashHex || "")) return false;
   const candidate = await scrypt(String(password || ""), Buffer.from(saltHex, "hex"), PASSWORD_BYTES, SCRYPT_OPTIONS);
