@@ -91,6 +91,11 @@ export async function ensureAccountSchema() {
       await query("CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL)");
       await query("CREATE INDEX IF NOT EXISTS app_sessions_user_id_idx ON app_sessions(user_id)");
       await query("CREATE INDEX IF NOT EXISTS app_sessions_expires_at_idx ON app_sessions(expires_at)");
+      await query("CREATE TABLE IF NOT EXISTS app_email_verified (user_id TEXT PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE, verified_at TEXT NOT NULL)");
+      await query("CREATE TABLE IF NOT EXISTS app_email_verification_tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL, used_at TEXT)");
+      await query("CREATE INDEX IF NOT EXISTS app_email_verification_user_idx ON app_email_verification_tokens(user_id)");
+      await query("CREATE TABLE IF NOT EXISTS app_password_reset_tokens (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL, used_at TEXT)");
+      await query("CREATE INDEX IF NOT EXISTS app_password_reset_user_idx ON app_password_reset_tokens(user_id)");
       await query("CREATE TABLE IF NOT EXISTS app_workspace_sessions (session_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, label TEXT NOT NULL, created_at TEXT NOT NULL, UNIQUE(user_id,label))");
       await query("CREATE INDEX IF NOT EXISTS app_workspace_sessions_user_id_idx ON app_workspace_sessions(user_id)");
       await query("CREATE TABLE IF NOT EXISTS app_payments (reference TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
@@ -147,6 +152,8 @@ export async function authenticateAccount({ email, password }) {
   if (!user || !(await verifyPassword(password, user.password_hash))) {
     throw new Error("Email or password is incorrect.");
   }
+  const verified = await query("SELECT 1 AS verified FROM app_email_verified WHERE user_id=? LIMIT 1", [user.id]);
+  if (!verified?.results?.[0]?.verified) throw new Error("Verify your email address before signing in. Use the resend verification option if needed.");
   return publicUser(user);
 }
 
@@ -381,4 +388,74 @@ export async function recordTelegramPaymentSuccess({ reference, telegramId, amou
     await query("UPDATE app_telegram_payments SET applied_at=? WHERE reference=? AND telegram_id=? AND status='success' AND applied_at IS NULL", [appliedAt, String(reference), String(telegramId)]);
   }
   return { ...(await getTelegramBillingStatus(telegramId)), alreadyApplied: Boolean(payment.applied_at) };
+}
+
+export async function createEmailVerificationToken(userId) {
+  await ensureAccountSchema();
+  const token = randomBytes(32).toString("base64url");
+  const now = new Date().toISOString();
+  await query("DELETE FROM app_email_verification_tokens WHERE user_id=?", [String(userId)]);
+  await query("INSERT INTO app_email_verification_tokens (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)", [
+    hashSessionToken(token), String(userId), Date.now() + 24 * 60 * 60 * 1000, now,
+  ]);
+  return token;
+}
+
+export async function verifyAccountEmail(token) {
+  await ensureAccountSchema();
+  const raw = String(token || "");
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(raw)) throw new Error("This verification link is invalid or expired.");
+  const result = await query(
+    "SELECT t.user_id FROM app_email_verification_tokens t WHERE t.token_hash=? AND t.expires_at>? AND t.used_at IS NULL LIMIT 1",
+    [hashSessionToken(raw), Date.now()]
+  );
+  const row = result?.results?.[0];
+  if (!row) throw new Error("This verification link is invalid or expired. Request a new one.");
+  const now = new Date().toISOString();
+  await query("INSERT INTO app_email_verified (user_id,verified_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET verified_at=excluded.verified_at", [row.user_id, now]);
+  await query("UPDATE app_email_verification_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL", [now, hashSessionToken(raw)]);
+  const userResult = await query("SELECT id,email,username,display_name,avatar_url,created_at FROM app_users WHERE id=? LIMIT 1", [row.user_id]);
+  const user = publicUser(userResult?.results?.[0]);
+  if (!user) throw new Error("Account not found.");
+  return user;
+}
+
+export async function findAccountByEmail(email) {
+  await ensureAccountSchema();
+  const normalizedEmail = normalizeEmail(email);
+  const result = await query("SELECT id,email FROM app_users WHERE email=? COLLATE NOCASE LIMIT 1", [normalizedEmail]);
+  return result?.results?.[0] || null;
+}
+
+export async function createPasswordResetToken(email) {
+  await ensureAccountSchema();
+  const normalizedEmail = normalizeEmail(email);
+  const result = await query("SELECT id FROM app_users WHERE email=? COLLATE NOCASE LIMIT 1", [normalizedEmail]);
+  const user = result?.results?.[0];
+  if (!user) return null;
+  const token = randomBytes(32).toString("base64url");
+  const now = new Date().toISOString();
+  await query("DELETE FROM app_password_reset_tokens WHERE user_id=?", [user.id]);
+  await query("INSERT INTO app_password_reset_tokens (token_hash,user_id,expires_at,created_at) VALUES (?,?,?,?)", [
+    hashSessionToken(token), user.id, Date.now() + 30 * 60 * 1000, now,
+  ]);
+  return token;
+}
+
+export async function resetAccountPassword(token, newPassword) {
+  await ensureAccountSchema();
+  const raw = String(token || "");
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(raw)) throw new Error("This password reset link is invalid or expired.");
+  const result = await query(
+    "SELECT user_id FROM app_password_reset_tokens WHERE token_hash=? AND expires_at>? AND used_at IS NULL LIMIT 1",
+    [hashSessionToken(raw), Date.now()]
+  );
+  const row = result?.results?.[0];
+  if (!row) throw new Error("This password reset link is invalid or expired. Request a new one.");
+  const passwordHash = await hashPassword(newPassword);
+  const now = new Date().toISOString();
+  await query("UPDATE app_users SET password_hash=?,updated_at=? WHERE id=?", [passwordHash, now, row.user_id]);
+  await query("UPDATE app_password_reset_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL", [now, hashSessionToken(raw)]);
+  await query("DELETE FROM app_sessions WHERE user_id=?", [row.user_id]);
+  return true;
 }
