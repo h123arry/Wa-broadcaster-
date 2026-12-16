@@ -95,11 +95,9 @@ export async function ensureAccountSchema() {
       await query("CREATE INDEX IF NOT EXISTS app_workspace_sessions_user_id_idx ON app_workspace_sessions(user_id)");
       await query("CREATE TABLE IF NOT EXISTS app_payments (reference TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
       await query("CREATE INDEX IF NOT EXISTS app_payments_user_id_idx ON app_payments(user_id)");
-      await query("CREATE UNIQUE INDEX IF NOT EXISTS app_payments_one_pending_per_user_idx ON app_payments(user_id) WHERE status='pending'");
       await query("CREATE TABLE IF NOT EXISTS app_entitlements (user_id TEXT PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, updated_at TEXT NOT NULL)");
       await query("CREATE TABLE IF NOT EXISTS app_telegram_payments (reference TEXT PRIMARY KEY, telegram_id TEXT NOT NULL, email TEXT NOT NULL, amount_kobo INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, paid_at TEXT, expires_at INTEGER, applied_at TEXT)");
       await query("CREATE INDEX IF NOT EXISTS app_telegram_payments_user_idx ON app_telegram_payments(telegram_id)");
-      await query("CREATE UNIQUE INDEX IF NOT EXISTS app_telegram_payments_one_pending_per_user_idx ON app_telegram_payments(telegram_id) WHERE status='pending'");
       await query("CREATE TABLE IF NOT EXISTS app_telegram_entitlements (telegram_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, updated_at TEXT NOT NULL)");
     })().catch((error) => { schemaPromise = null; throw error; });
   }
@@ -272,28 +270,6 @@ export async function updateAccountPassword(userId, currentPassword, newPassword
   await query("UPDATE app_users SET password_hash=?,updated_at=? WHERE id=?", [passwordHash, new Date().toISOString(), String(userId)]);
   await query("DELETE FROM app_sessions WHERE user_id=?", [String(userId)]);
   return true;
-}
-
-async function batch(statements) {
-  const config = env();
-  if (!config.accountId || !config.databaseId || !config.token) {
-    throw new Error("Cloudflare account authentication is not configured. Set CF_ACCOUNT_ID, CF_D1_DATABASE_ID and CF_API_TOKEN.");
-  }
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/d1/database/${config.databaseId}/query`,
-    {
-      method: "POST",
-      headers: { authorization: `Bearer ${config.token}`, "content-type": "application/json" },
-      body: JSON.stringify({ batch: statements.map((item) => ({ sql: item.sql, params: (item.params || []).map((value) => String(value)) })) }),
-      signal: AbortSignal.timeout(15000),
-    }
-  );
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || payload?.success === false || payload?.errors?.length) {
-    const detail = (payload?.errors || []).map((item) => item.message).filter(Boolean).join("; ");
-    throw new Error(`Cloudflare D1 billing transaction failed (${response.status}): ${detail || response.statusText}`);
-  }
-  return payload?.result || [];
 }
 
 export async function getAccountBillingStatus(userId) {
