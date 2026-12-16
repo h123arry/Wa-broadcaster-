@@ -431,13 +431,15 @@ export async function verifyAccountEmail(token) {
   await ensureAccountSchema();
   const raw = String(token || "");
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(raw)) throw new Error("This verification link is invalid or expired.");
-  const result = await query(
-    "SELECT t.user_id FROM app_email_verification_tokens t WHERE t.token_hash=? AND t.expires_at>? AND t.used_at IS NULL LIMIT 1",
-    [hashSessionToken(raw), Date.now()]
-  );
-  const row = result?.results?.[0];
-  if (!row) throw new Error("This verification link is invalid or expired. Request a new one.");
   const now = new Date().toISOString();
+  // Claim the token in one conditional write. Concurrent requests cannot both
+  // observe it as unused and verify the same link.
+  const claimed = await query(
+    "UPDATE app_email_verification_tokens SET used_at=? WHERE token_hash=? AND expires_at>? AND used_at IS NULL RETURNING user_id",
+    [now, hashSessionToken(raw), Date.now()]
+  );
+  const row = claimed?.results?.[0];
+  if (!row) throw new Error("This verification link is invalid or expired. Request a new one.");
   await query("INSERT INTO app_email_verified (user_id,verified_at) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET verified_at=excluded.verified_at", [row.user_id, now]);
   await query("UPDATE app_email_verification_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL", [now, hashSessionToken(raw)]);
   const userResult = await query("SELECT id,email,username,display_name,avatar_url,created_at FROM app_users WHERE id=? LIMIT 1", [row.user_id]);
@@ -472,16 +474,17 @@ export async function resetAccountPassword(token, newPassword) {
   await ensureAccountSchema();
   const raw = String(token || "");
   if (!/^[A-Za-z0-9_-]{40,60}$/.test(raw)) throw new Error("This password reset link is invalid or expired.");
-  const result = await query(
-    "SELECT user_id FROM app_password_reset_tokens WHERE token_hash=? AND expires_at>? AND used_at IS NULL LIMIT 1",
-    [hashSessionToken(raw), Date.now()]
+  const now = new Date().toISOString();
+  // Atomically consume the reset token before changing credentials. Only one
+  // concurrent request can claim a still-valid, unused token.
+  const claimed = await query(
+    "UPDATE app_password_reset_tokens SET used_at=? WHERE token_hash=? AND expires_at>? AND used_at IS NULL RETURNING user_id",
+    [now, hashSessionToken(raw), Date.now()]
   );
-  const row = result?.results?.[0];
+  const row = claimed?.results?.[0];
   if (!row) throw new Error("This password reset link is invalid or expired. Request a new one.");
   const passwordHash = await hashPassword(newPassword);
-  const now = new Date().toISOString();
   await query("UPDATE app_users SET password_hash=?,updated_at=? WHERE id=?", [passwordHash, now, row.user_id]);
-  await query("UPDATE app_password_reset_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL", [now, hashSessionToken(raw)]);
   await query("DELETE FROM app_sessions WHERE user_id=?", [row.user_id]);
   return true;
 }
