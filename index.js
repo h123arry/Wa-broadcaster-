@@ -15,6 +15,12 @@ import { PluginEngine } from "./src/pluginEngine.js";
 import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
+import {
+  createAccount, authenticateAccount, createAccountSession, resolveAccountSession,
+  revokeAccountSession, updateAccountProfile, updateAccountPassword,
+  getOrCreateDefaultWorkspaceSession, createWorkspaceSession, listWorkspaceSessions,
+  ownsWorkspaceSession, ACCOUNT_SESSION_COOKIE, ACCOUNT_SESSION_TTL_SECONDS,
+} from "./src/accountAuth.js";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
 import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState, updateInboxChatPreference, updateInboxContactPreference } from "./src/inboxHistoryStore.js";
 
@@ -623,16 +629,19 @@ const httpServer = http.createServer((req, res) => {
     res.writeHead(405, { "Content-Type": "application/json", Allow: "GET, POST" });
     return res.end(JSON.stringify({ ok: false, error: "Method not allowed. Open the dashboard at /" }));
   }
-  const cookieToken = String(req.headers.cookie || "").split(";").map((part) => part.trim()).find((part) => part.startsWith("wb_session="))?.slice("wb_session=".length) || "";
-  const cookieExpiry = dashboardSessions.get(cookieToken);
-  const dashboardAuthorized = Boolean(cookieToken && cookieExpiry && cookieExpiry > Date.now());
-  if (cookieToken && cookieExpiry && cookieExpiry <= Date.now()) dashboardSessions.delete(cookieToken);
+  const cookieParts = String(req.headers.cookie || "").split(";").map((part) => part.trim());
+  const legacyCookieToken = cookieParts.find((part) => part.startsWith("wb_session="))?.slice("wb_session=".length) || "";
+  const accountCookieToken = cookieParts.find((part) => part.startsWith(ACCOUNT_SESSION_COOKIE + "="))?.slice((ACCOUNT_SESSION_COOKIE + "=").length) || "";
+  const cookieExpiry = dashboardSessions.get(legacyCookieToken);
+  const dashboardAuthorized = Boolean(legacyCookieToken && cookieExpiry && cookieExpiry > Date.now());
+  if (legacyCookieToken && cookieExpiry && cookieExpiry <= Date.now()) dashboardSessions.delete(legacyCookieToken);
   const suppliedKey = Buffer.from(String(req.headers["x-bridge-key"] || ""));
   const expectedKey = Buffer.from(TG_BRIDGE_KEY);
   const bridgeAuthorized = suppliedKey.length === expectedKey.length && timingSafeEqual(suppliedKey, expectedKey);
-  if (pathname !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized) {
-    res.writeHead(401, { "Content-Type": "application/json" });
-    return res.end(JSON.stringify({ ok: false, error: "Sign in to the dashboard first." }));
+  const publicAccountPaths = new Set(["/account/register", "/account/login", "/account/me"]);
+  if (!publicAccountPaths.has(pathname) && pathname !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized && !accountCookieToken) {
+    res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+    return res.end(JSON.stringify({ ok: false, error: "Sign in or create your VOID SPAM account first." }));
   }
   let body = "";
   let bodyTooLarge = false;
@@ -652,11 +661,70 @@ const httpServer = http.createServer((req, res) => {
     try {
       const payload = body ? JSON.parse(body) : {};
 
+      const accountUser = accountCookieToken ? await resolveAccountSession(accountCookieToken) : null;
+      if (!publicAccountPaths.has(pathname) && pathname !== "/dashboard/login" && !dashboardAuthorized && !bridgeAuthorized && !accountUser) {
+        res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: false, error: "Your session expired. Please sign in again." }));
+      }
+
+      if (pathname === "/account/register") {
+        const user = await createAccount(payload);
+        const session = await createAccountSession(user.id);
+        res.writeHead(201, {
+          "Content-Type": "application/json", "Cache-Control": "no-store",
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
+        });
+        return res.end(JSON.stringify({ ok: true, user }));
+      }
+
+      if (pathname === "/account/login") {
+        const user = await authenticateAccount(payload);
+        const session = await createAccountSession(user.id);
+        res.writeHead(200, {
+          "Content-Type": "application/json", "Cache-Control": "no-store",
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=${session.token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${ACCOUNT_SESSION_TTL_SECONDS}`,
+        });
+        return res.end(JSON.stringify({ ok: true, user }));
+      }
+
+      if (pathname === "/account/me") {
+        if (!accountUser) {
+          res.writeHead(401, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: false, error: "Sign in to continue." }));
+        }
+        return res.end(JSON.stringify({ ok: true, user: accountUser }));
+      }
+
+      if (pathname === "/account/logout") {
+        await revokeAccountSession(accountCookieToken);
+        res.writeHead(200, {
+          "Content-Type": "application/json", "Cache-Control": "no-store",
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`,
+        });
+        return res.end(JSON.stringify({ ok: true }));
+      }
+
+      if (pathname === "/account/profile") {
+        if (!accountUser) throw new Error("Account sign-in is required.");
+        const user = await updateAccountProfile(accountUser.id, payload);
+        return res.end(JSON.stringify({ ok: true, user }));
+      }
+
+      if (pathname === "/account/password") {
+        if (!accountUser) throw new Error("Account sign-in is required.");
+        await updateAccountPassword(accountUser.id, payload.currentPassword, payload.newPassword);
+        res.writeHead(200, {
+          "Content-Type": "application/json", "Cache-Control": "no-store",
+          "Set-Cookie": `${ACCOUNT_SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`,
+        });
+        return res.end(JSON.stringify({ ok: true, reauthenticationRequired: true }));
+      }
+
       if (pathname === "/dashboard/login") {
         const configuredPassword = String(process.env.DASHBOARD_PASSWORD || "");
         if (!configuredPassword) {
           res.writeHead(503, { "Content-Type": "application/json" });
-          return res.end(JSON.stringify({ ok: false, error: "Dashboard password is not configured. Set DASHBOARD_PASSWORD in Render environment variables." }));
+          return res.end(JSON.stringify({ ok: false, error: "Legacy owner login is not configured. Use your VOID SPAM account." }));
         }
         const suppliedPassword = Buffer.from(String(payload.password || ""));
         const expectedPassword = Buffer.from(configuredPassword);
@@ -668,26 +736,41 @@ const httpServer = http.createServer((req, res) => {
         const token = randomUUID();
         dashboardSessions.set(token, Date.now() + 8 * 60 * 60 * 1000);
         res.writeHead(200, {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
+          "Content-Type": "application/json", "Cache-Control": "no-store",
           "Set-Cookie": `wb_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800`,
         });
-        return res.end(JSON.stringify({ ok: true }));
+        return res.end(JSON.stringify({ ok: true, legacy: true }));
       }
 
       if (pathname === "/dashboard/logout") {
-        dashboardSessions.delete(cookieToken);
+        dashboardSessions.delete(legacyCookieToken);
+        await revokeAccountSession(accountCookieToken).catch(() => {});
         res.writeHead(200, {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-          "Set-Cookie": "wb_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
+          "Content-Type": "application/json", "Cache-Control": "no-store",
+          "Set-Cookie": "wb_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0, void_account=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
         });
         return res.end(JSON.stringify({ ok: true }));
       }
 
-      const sessionId = sanitizeSessionId(payload.sessionId || defaultSessionId);
+      const accountWorkspace = accountUser ? await getOrCreateDefaultWorkspaceSession(accountUser.id) : null;
+      const sessionId = sanitizeSessionId(payload.sessionId || accountWorkspace?.id || defaultSessionId);
+      if (accountUser && ["/telegram-command", "/telegram-action", "/telegram-messages", "/reload"].includes(pathname)) {
+        res.writeHead(403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: false, error: "This control is reserved for the service owner. Use the Telegram bot from your own Telegram account." }));
+      }
+      if (accountUser && !["/session/create", "/sessions", "/command-library", "/telegram-info"].includes(pathname) &&
+          !(await ownsWorkspaceSession(accountUser.id, sessionId))) {
+        res.writeHead(403, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({ ok: false, error: "That WhatsApp workspace does not belong to your account." }));
+      }
 
       if (pathname === "/session/create") {
+        if (accountUser) {
+          const created = await createWorkspaceSession(accountUser.id, payload.newSessionId);
+          browserSessions.add(created.id);
+          res.writeHead(201, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, session: created }));
+        }
         const requested = String(payload.newSessionId || "").trim();
         if (!/^[a-zA-Z0-9_-]{2,24}$/.test(requested) || /^tg_/i.test(requested)) throw new Error("Choose a 2–24 character session name. The tg_ prefix is reserved for Telegram-owned sessions.");
         if (browserSessions.has(requested) || sessions.has(requested)) throw new Error("That session already exists. Select it from the session switcher.");
@@ -698,23 +781,29 @@ const httpServer = http.createServer((req, res) => {
 
       if (pathname === "/sessions") {
         const list = [];
-        for (const [id, s] of sessions.entries()) {
+        if (accountUser) {
+          const owned = await listWorkspaceSessions(accountUser.id);
+          for (const row of owned) {
+            const entry = sessions.get(row.id);
+            list.push({
+              id: row.id, label: row.label,
+              status: entry?.status || "not_paired",
+              connected: Boolean(entry?.sock?.user),
+              userId: entry?.sock?.user?.id || null,
+              lastPairPhone: entry?.lastPairPhone || null,
+              lastDisconnectCode: entry?.lastDisconnectCode || null,
+            });
+          }
+          res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+          return res.end(JSON.stringify({ ok: true, defaultSessionId: accountWorkspace.id, sessions: list }));
+        }
+        for (const [id, entry] of sessions.entries()) {
           if (/^tg_/i.test(id)) continue;
           browserSessions.add(id);
-          list.push({
-            id,
-            status: s.status,
-            connected: Boolean(s.sock?.user),
-            userId: s.sock?.user?.id || null,
-            lastPairPhone: s.lastPairPhone || null,
-            lastDisconnectCode: s.lastDisconnectCode,
-          });
+          list.push({ id, status: entry.status, connected: Boolean(entry.sock?.user), userId: entry.sock?.user?.id || null, lastPairPhone: entry.lastPairPhone || null, lastDisconnectCode: entry.lastDisconnectCode });
         }
-        for (const id of browserSessions) {
-          if (sessions.has(id)) continue;
-          list.push({ id, status: "not_paired", connected: false, userId: null, lastPairPhone: null, lastDisconnectCode: null });
-        }
-        res.writeHead(200, { "Content-Type": "application/json" });
+        for (const id of browserSessions) if (!sessions.has(id)) list.push({ id, status: "not_paired", connected: false, userId: null, lastPairPhone: null, lastDisconnectCode: null });
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, defaultSessionId, sessions: list }));
       }
 
