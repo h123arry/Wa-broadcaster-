@@ -365,7 +365,7 @@ export async function saveTelegramPayment({ reference, telegramId, email, amount
   const address = normalizeEmail(email);
   const amount = Number(amountKobo);
   const ref = String(reference || "").trim();
-  if (!/^\\d{5,20}$/.test(id) || !/^[A-Za-z0-9_-]{8,100}$/.test(ref) || !Number.isSafeInteger(amount) || amount < 100) {
+  if (!/^\d{5,20}$/.test(id) || !/^[A-Za-z0-9_-]{8,100}$/.test(ref) || !Number.isSafeInteger(amount) || amount < 100) {
     throw new Error("Invalid Telegram payment details.");
   }
   await query(
