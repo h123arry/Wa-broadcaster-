@@ -108,6 +108,18 @@ export function isConfiguredOwner(sender) {
   return Boolean(sender && allowed.includes(String(sender)));
 }
 
-export function requireOwner(sender) {
-  if (!isConfiguredOwner(sender)) throw new Error("This action is restricted to the bot owner. Set BOT_OWNER_JIDS to your WhatsApp JID to enable owner controls.");
+function normalizeOwnerJid(value) {
+  return String(value || "").replace(/:\\d+@/, "@").trim();
+}
+
+export function isSessionOwner(sender, sessionOwner) {
+  const actor = normalizeOwnerJid(sender);
+  const owner = normalizeOwnerJid(sessionOwner);
+  return Boolean(actor && owner && actor === owner);
+}
+
+export function requireOwner(sender, sessionOwner = "") {
+  if (!isConfiguredOwner(sender) && !isSessionOwner(sender, sessionOwner)) {
+    throw new Error("This action is restricted to the owner of the current WhatsApp account.");
+  }
 }
