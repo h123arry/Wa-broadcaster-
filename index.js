@@ -792,7 +792,7 @@ const httpServer = http.createServer((req, res) => {
         if (!accountUser) throw new Error("Sign in before starting a subscription.");
         const amount = monthlyPriceKobo();
         const secret = paystackSecret();
-        const appUrl = String(process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\\/$/, "");
+        const appUrl = String(process.env.PUBLIC_APP_URL || process.env.RENDER_EXTERNAL_URL || "").trim().replace(/\/$/, "");
         if (!amount || !secret || !appUrl) throw new Error("Paid access is not configured. The owner must set PAYSTACK_SECRET_KEY, VOID_SPAM_MONTHLY_PRICE_KOBO and PUBLIC_APP_URL.");
         const response = await fetch("https://api.paystack.co/transaction/initialize", {
           method: "POST",
