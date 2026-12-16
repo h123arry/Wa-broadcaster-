@@ -65,6 +65,18 @@ test("non-owner cannot create or mutate workflows", async () => {
   assert.match(sent.at(-1)[1].text, /restricted to the (?:bot )?owner of the current WhatsApp account/);
 });
 
+test("a member can create workflows only for their own WhatsApp session", async () => {
+  const memberJid = "member@s.whatsapp.net";
+  const member = { ...ctx, sock: { ...sock, user: { id: memberJid } }, sender: memberJid, sessionId: "member-workflows" };
+  await command.run(member, "add welcome | Welcome to our page.");
+  assert.match(sent.at(-1)[1].text, /created/);
+  const stateModule = await import("../src/expansionStore.js");
+  const state = await stateModule.readExpansionState();
+  assert.ok(state.workflows.some((row) => row.owner === memberJid && row.sessionId === "member-workflows"));
+  await command.run({ ...member, sender: "stranger@s.whatsapp.net" }, "add secret | no");
+  assert.match(sent.at(-1)[1].text, /restricted to the owner of the current WhatsApp account/);
+});
+
 test.after(async () => {
   await fs.rm(dataDir, { recursive: true, force: true });
 });
