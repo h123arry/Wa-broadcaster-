@@ -109,7 +109,7 @@ export function isConfiguredOwner(sender) {
 }
 
 function normalizeOwnerJid(value) {
-  return String(value || "").replace(/:\\d+@/, "@").trim();
+  return String(value || "").replace(/:\d+@/, "@").trim();
 }
 
 export function isSessionOwner(sender, sessionOwner) {
