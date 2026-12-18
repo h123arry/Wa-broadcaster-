@@ -2105,9 +2105,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
             }
           });
           updateQueues.set(queueKey, task);
-          task.finally(() => {
+          const cleanup = () => {
             if (updateQueues.get(queueKey) === task) updateQueues.delete(queueKey);
-          });
+          };
+          // Attach both handlers so cleanup itself never creates an unhandled
+          // rejection if a future handler path unexpectedly throws.
+          task.then(cleanup, cleanup);
         }
       } catch (error) {
         if (stopped || stopController.signal.aborted) break;
