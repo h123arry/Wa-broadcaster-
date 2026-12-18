@@ -11,6 +11,7 @@ test("uses the official VOID SPAM identity and preserves normal copy", () => {
 test("replaces legacy brand spellings without altering ordinary words", () => {
   assert.equal(styleTelegramText("Void Spam is ready.\nVOIDSPAM online."), BRAND_NAME + " is ready.\n" + BRAND_NAME + " online.");
   assert.equal(styleTelegramText(BRAND_NAME), BRAND_NAME);
+  assert.equal(styleTelegramText("VOID SPAMMING stays ordinary text."), "VOID SPAMMING stays ordinary text.");
 });
 
 test("styles the legacy control-centre title with the official identity", () => {
