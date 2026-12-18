@@ -283,7 +283,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await api("sendPhoto", {
         chat_id: chatId,
         photo: "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png",
-        caption: styleTelegramText("⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌\n𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below."),
+        caption: styleTelegramText("⚡⚡ " + BRAND_NAME + "\n𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below."),
         reply_markup: styleInlineKeyboard(menuKeyboard()),
       });
     } catch (imageError) {
