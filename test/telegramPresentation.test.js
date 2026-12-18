@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { styleInlineKeyboard, styleTelegramText } from "../src/telegramPresentation.js";
+import { BRAND_NAME, styleInlineKeyboard, styleTelegramText } from "../src/telegramPresentation.js";
 
 test("styles VOID SPAM branding and headings while preserving normal copy", () => {
   const result = styleTelegramText("VOID SPAM\nSYSTEM STATUS\nYour WhatsApp session is connected.");
@@ -8,7 +8,7 @@ test("styles VOID SPAM branding and headings while preserving normal copy", () =
 });
 
 test("styles the legacy control-centre title as VOID SPAM", () => {
-  assert.equal(styleTelegramText("WA BROADCASTER CONTROL CENTRE"), "𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · 𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘");
+  assert.equal(styleTelegramText("WA BROADCASTER CONTROL CENTRE"), BRAND_NAME + " · 𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘");
 });
 
 test("styles navigation, positive and destructive inline actions", () => {
