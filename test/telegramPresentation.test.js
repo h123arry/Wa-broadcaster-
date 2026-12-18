@@ -23,6 +23,16 @@ test("styles navigation, positive and destructive inline actions", () => {
   assert.equal(input.inline_keyboard[0][0].style, undefined);
 });
 
+test("applies the official brand typography to inline keyboard labels", () => {
+  const output = styleInlineKeyboard({ inline_keyboard: [[
+    { text: "Open VOID SPAM app", callback_data: "app:home" },
+    { text: "VOID SPAM settings", callback_data: "settings", style: "primary" },
+  ]] });
+  assert.equal(output.inline_keyboard[0][0].text, "Open " + BRAND_NAME + " app");
+  assert.equal(output.inline_keyboard[0][1].text, BRAND_NAME + " settings");
+  assert.equal(output.inline_keyboard[0][1].style, "primary");
+});
+
 test("leaves non-inline reply markup untouched", () => {
   const input = { force_reply: true };
   assert.equal(styleInlineKeyboard(input), input);
