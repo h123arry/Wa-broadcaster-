@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { BRAND_NAME, styleInlineKeyboard, styleTelegramText } from "../src/telegramPresentation.js";
 
 test("uses the official VOID SPAM identity and preserves normal copy", () => {
-  const result = styleTelegramText("VOID SPAM\\nSYSTEM STATUS\\nYour WhatsApp session is connected.");
+  const result = styleTelegramText("VOID SPAM\nSYSTEM STATUS\nYour WhatsApp session is connected.");
   assert.equal(BRAND_NAME, "✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼");
-  assert.equal(result, BRAND_NAME + "\\n𝗦𝗬𝗦𝗧𝗘𝗠 𝗦𝗧𝗔𝗧𝗨𝗦\\nYour WhatsApp session is connected.");
+  assert.equal(result, BRAND_NAME + "\n𝗦𝗬𝗦𝗧𝗘𝗠 𝗦𝗧𝗔𝗧𝗨𝗦\nYour WhatsApp session is connected.");
 });
 
 test("replaces legacy brand spellings without altering ordinary words", () => {
-  assert.equal(styleTelegramText("Void Spam is ready.\\nVOIDSPAM online."), BRAND_NAME + " is ready.\\n" + BRAND_NAME + " online.");
+  assert.equal(styleTelegramText("Void Spam is ready.\nVOIDSPAM online."), BRAND_NAME + " is ready.\n" + BRAND_NAME + " online.");
   assert.equal(styleTelegramText(BRAND_NAME), BRAND_NAME);
 });
 
