@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTelegramApi } from "./telegramApi.js";
 import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVaultLinks, getCommunityVaultLinksByCodes } from "./linkVault.js";
-import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
+import { BRAND_NAME, styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { getCampaignSnapshot } from "./promoBridge.js";
 
@@ -99,12 +99,20 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   let reminderTimer = null;
   let stateCleanupTimer = null;
   async function saveReminders() {
-    const snapshot = JSON.stringify({ version: 1, reminders }, null, 2);
     const operation = reminderWriteQueue.then(async () => {
-      await fs.mkdir(path.dirname(reminderFile), { recursive: true, mode: 0o700 });
+      const snapshot = { version: 1, reminders };
+      if (isDurableStateConfigured()) {
+        try {
+          await writeDurableState("telegram-reminders-v1", snapshot);
+          return;
+        } catch (error) {
+          console.error("[TELEGRAM REMINDERS] Durable save failed; using local fallback:", error?.message || error);
+        }
+      }
       const temp = reminderFile + "." + process.pid + "." + randomUUID() + ".tmp";
+      await fs.mkdir(path.dirname(reminderFile), { recursive: true, mode: 0o700 });
       try {
-        await fs.writeFile(temp, snapshot, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        await fs.writeFile(temp, JSON.stringify(snapshot, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
         await fs.rename(temp, reminderFile);
         await fs.chmod(reminderFile, 0o600).catch(() => {});
       } finally {
@@ -115,10 +123,25 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     return operation;
   }
   async function loadReminders() {
+    if (isDurableStateConfigured()) {
+      try {
+        const saved = await readDurableState("telegram-reminders-v1", null);
+        if (saved && saved.version === 1 && Array.isArray(saved.reminders)) {
+          reminders = saved.reminders;
+          for (const row of reminders) if (row.status === "sending") row.status = "pending";
+          await saveReminders();
+          console.log("[TELEGRAM REMINDERS] Restored " + reminders.length + " reminder(s) from durable storage.");
+          return;
+        }
+      } catch (error) {
+        console.error("[TELEGRAM REMINDERS] Durable restore failed; checking local fallback:", error?.message || error);
+      }
+    }
     try {
       const saved = JSON.parse(await fs.readFile(reminderFile, "utf8"));
       reminders = Array.isArray(saved.reminders) ? saved.reminders : [];
       for (const row of reminders) if (row.status === "sending") row.status = "pending";
+      if (isDurableStateConfigured()) await saveReminders().catch((error) => console.error("[TELEGRAM REMINDERS] Durable migration failed:", error?.message || error));
     } catch (error) {
       if (error?.code !== "ENOENT") console.error("[TELEGRAM REMINDERS]", error?.message || error);
     }
@@ -283,7 +306,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await api("sendPhoto", {
         chat_id: chatId,
         photo: "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png",
-        caption: styleTelegramText("⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌\n𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below."),
+        caption: styleTelegramText("⚡⚡ " + BRAND_NAME + "\n𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below."),
         reply_markup: styleInlineKeyboard(menuKeyboard()),
       });
     } catch (imageError) {
@@ -293,6 +316,13 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         { reply_markup: menuKeyboard() }
       );
     }
+  }
+
+  async function registerTelegramBrand() {
+    const description = "WhatsApp and Telegram messaging workspace. Pair accounts, manage conversations, groups and consent-based campaigns.";
+    await api("setMyName", { name: BRAND_NAME });
+    await api("setMyDescription", { description });
+    await api("setMyShortDescription", { short_description: "WhatsApp and Telegram control centre." });
   }
 
   // Telegram's bottom-left Menu button is populated through Bot API commands.
@@ -395,7 +425,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const percent = job?.total ? Math.round(processed / job.total * 100) : 0;
     if (screen === "join") {
       return [
-        "⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN MANAGER",
+        "⚡ ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · JOIN MANAGER",
         "",
         "A guided workspace for invited WhatsApp groups.",
         "",
@@ -415,7 +445,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (screen === "broadcast") {
       const campaign = getCampaignSnapshot(sid);
       return [
-        "📣 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · BROADCAST CENTRE",
+        "📣 ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · BROADCAST CENTRE",
         "",
         "SELECTED SESSION",
         sectionLabel(sid, userId) + " · " + (connected ? "🟢 CONNECTED" : "🔴 NOT CONNECTED"),
@@ -433,7 +463,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (screen === "sessions") {
       const rows = ownedSessions(userId);
       return [
-        "📱 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · SESSION MANAGER",
+        "📱 ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · SESSION MANAGER",
         "",
         "Each WhatsApp connection belongs to this Telegram account.",
         "",
@@ -462,7 +492,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         campaign.uncertainRecipient ? "Uncertain recipient: " + campaign.uncertainRecipient : ""
       ];
       if (!job) return [
-        "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS",
+        "📊 ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · OPERATION REPORTS",
         "",
         "No join operation has been started in this controller session yet.",
         ...campaignLines
@@ -470,7 +500,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       const remaining = Math.max(0, job.total - processed);
       const bar = "█".repeat(Math.round(percent / 10)) + "░".repeat(10 - Math.round(percent / 10));
       return [
-        "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS",
+        "📊 ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · OPERATION REPORTS",
         "",
         "JOIN OPERATION",
         String(job.status).toUpperCase() + " · " + percent + "%",
@@ -488,7 +518,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const online = all.filter((row) => row.status === "connected" && Boolean(row.sock?.user) &&
       (row.sock.ws?.isOpen === true || row.sock.ws?.readyState === 1)).length;
     return [
-      "⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌",
+      "⚡⚡ ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼",
       "𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘",
       "",
       "YOUR OPERATIONS AT A GLANCE",
@@ -716,7 +746,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const elapsed = Math.max(0, Math.round(((job.finishedAt || Date.now()) - job.startedAt) / 1000));
     const heading = job.status === "running" ? "🟢 RUNNING" : job.status === "paused" ? "⏸ PAUSED" : job.status === "completed" ? "✅ COMPLETED" : job.status === "cancelled" ? "⏹ CANCELLED" : "⚠️ " + String(job.status || "UNKNOWN").toUpperCase();
     const body = [
-      "⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN OPERATION",
+      "⚡ ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · JOIN OPERATION",
       "",
       heading + " · " + percent + "%",
       bar,
@@ -2098,9 +2128,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
             }
           });
           updateQueues.set(queueKey, task);
-          task.finally(() => {
+          const cleanup = () => {
             if (updateQueues.get(queueKey) === task) updateQueues.delete(queueKey);
-          });
+          };
+          // Attach both handlers so cleanup itself never creates an unhandled
+          // rejection if a future handler path unexpectedly throws.
+          task.then(cleanup, cleanup);
         }
       } catch (error) {
         if (stopped || stopController.signal.aborted) break;
@@ -2148,6 +2181,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     reminderTimer.unref?.();
     await registerTelegramMenu().catch((error) => {
       console.error("[TELEGRAM MENU] Could not register Telegram commands:", error?.message || error);
+    });
+    await registerTelegramBrand().catch((error) => {
+      console.error("[TELEGRAM BRAND] Could not update Telegram bot profile name/description:", error?.message || error);
     });
     if (stopped) return;
     console.log("[TELEGRAM] Control centre polling started.");

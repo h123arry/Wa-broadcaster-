@@ -1,4 +1,4 @@
-# WA Broadcaster
+# ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼
 
 WhatsApp automation with a private Telegram control centre.
 
@@ -11,7 +11,7 @@ WhatsApp automation with a private Telegram control centre.
 
 The long-term target is a modular library of 400 useful features. The menu reports the actual active command count; it does not pretend unfinished features are implemented.
 
-## VOID SPAM web workspace
+## ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 web workspace
 
 The private dashboard at `/` is an installable Progressive Web App (PWA). It keeps the existing `DASHBOARD_PASSWORD` login and provides:
 
@@ -66,12 +66,12 @@ The Telegram private-chat controller registers a native Bot API command menu (th
 
 ### Cloudflare D1 durable recovery (Render)
 
-D1 is used to persist campaign schedules, campaign checkpoints, Telegram join queues, and per-user session selections across Render restarts. The application creates the `bot_state` table automatically on its first D1 read or write; no manual SQL migration is required.
+D1 is used to persist campaign schedules, campaign checkpoints, Telegram join queues, per-user session selections, and Telegram reminders across Render restarts. Telegram reminders fall back to an atomic local file if D1 is unavailable, but that local fallback is not guaranteed to survive a Render restart. The application creates the `bot_state` table automatically on its first D1 read or write; no manual SQL migration is required.
 
 Set these three variables on the Render service:
 
 - `CF_ACCOUNT_ID`: your Cloudflare account ID. In the Cloudflare dashboard, open the account and copy the Account ID from the account overview.
-- `CF_D1_DATABASE_ID`: the database UUID. Open **Workers & Pages → D1 SQL Databases**, select the database created for VOID SPAM, and copy its Database ID.
+- `CF_D1_DATABASE_ID`: the database UUID. Open **Workers & Pages → D1 SQL Databases**, select the database created for ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼, and copy its Database ID.
 - `CF_API_TOKEN`: a Cloudflare API token with **Account → D1 → Edit (D1:Edit)** permission, scoped to the account that owns the database. Do not use the Global API Key. Keep the token private and never commit it.
 
 Useful links:

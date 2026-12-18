@@ -1,4 +1,4 @@
-const BRAND_NAME = "𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌";
+export const BRAND_NAME = "✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼";
 const SANS_BOLD = Object.freeze({
   A: "𝗔", B: "𝗕", C: "𝗖", D: "𝗗", E: "𝗘", F: "𝗙", G: "𝗚",
   H: "𝗛", I: "𝗜", J: "𝗝", K: "𝗞", L: "𝗟", M: "𝗠", N: "𝗡",
@@ -20,7 +20,7 @@ function toSansBold(value) {
 export function styleTelegramText(value) {
   return String(value ?? "")
     .replace(/WA BROADCASTER CONTROL CENTRE/gi, BRAND_NAME + " · " + toSansBold("CONTROL CENTRE"))
-    .replace(/\bVOID\s*SPAM\b|\bVOIDSPAM\b/gi, BRAND_NAME)
+    .replace(/(?:✞\s*)?\bVOID\s*SPAM\b|\bVOIDSPAM\b/gi, BRAND_NAME)
     .split("\n")
     .map((line) => {
       const trimmed = line.trim();
@@ -36,7 +36,12 @@ export function styleInlineKeyboard(markup) {
   return {
     ...markup,
     inline_keyboard: markup.inline_keyboard.map((row) => row.map((button) => {
-      if (!button || typeof button !== "object" || button.style || !button.callback_data) return button;
+      if (!button || typeof button !== "object") return button;
+      const styledButton = {
+        ...button,
+        ...(typeof button.text === "string" ? { text: styleTelegramText(button.text) } : {}),
+      };
+      if (button.style || !button.callback_data) return styledButton;
       const action = String(button.callback_data).toLowerCase();
       const label = String(button.text || "").toLowerCase();
       const key = action + " " + label;
@@ -44,7 +49,7 @@ export function styleInlineKeyboard(markup) {
       if (/(^|[ :_])(cancel|stop|logout|delete|remove|disconnect|abort)([ :_]|$)/.test(key)) style = "danger";
       else if (/(pair|confirm|resume|reply|save|publish|join|enable|start|send|add|retry)/.test(key)) style = "success";
       else if (/(dashboard|sessions|status|groups|vault|help|commands|inbox|campaign|menu|info|admins|section|read|search|history|settings)/.test(key)) style = "primary";
-      return style ? { ...button, style } : button;
+      return style ? { ...styledButton, style } : styledButton;
     })),
   };
 }
