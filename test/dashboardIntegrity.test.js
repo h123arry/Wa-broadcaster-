@@ -9,8 +9,17 @@ test("web inbox has one authoritative composer handler", () => {
   assert.equal(handlers.length, 1, "a duplicate handler can silently replace voice-note support");
 });
 
-test("live inbox and Telegram polling pauses in hidden tabs and avoids overlapping polls", () => {
-  assert.match(dashboard, /if\(document\.hidden\)return/);
+test("inbox notifications are opt-in and only request permission after a user action", () => {
+  assert.match(dashboard, /id="inboxNotifications"/);
+  assert.match(dashboard, /Notification\.requestPermission\(\)/);
+  assert.match(dashboard, /void-spam-inbox-notifications/);
+  assert.match(dashboard, /inboxNotificationBaseline/);
+  assert.match(dashboard, /!message\.fromMe/);
+});
+
+test("hidden tabs continue inbox polling for notifications but pause Telegram polling", () => {
+  assert.match(dashboard, /if\(currentPage==='inbox'&&!inboxPollInFlight\)/);
+  assert.match(dashboard, /if\(currentPage==='telegram'&&!document\.hidden&&!telegramPollInFlight\)/);
   assert.match(dashboard, /inboxPollInFlight/);
   assert.match(dashboard, /telegramPollInFlight/);
 });
