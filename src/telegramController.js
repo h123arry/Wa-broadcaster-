@@ -402,7 +402,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const percent = job?.total ? Math.round(processed / job.total * 100) : 0;
     if (screen === "join") {
       return [
-        "⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN MANAGER",
+        "⚡ ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · JOIN MANAGER",
         "",
         "A guided workspace for invited WhatsApp groups.",
         "",
@@ -422,7 +422,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (screen === "broadcast") {
       const campaign = getCampaignSnapshot(sid);
       return [
-        "📣 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · BROADCAST CENTRE",
+        "📣 ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · BROADCAST CENTRE",
         "",
         "SELECTED SESSION",
         sectionLabel(sid, userId) + " · " + (connected ? "🟢 CONNECTED" : "🔴 NOT CONNECTED"),
@@ -440,7 +440,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (screen === "sessions") {
       const rows = ownedSessions(userId);
       return [
-        "📱 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · SESSION MANAGER",
+        "📱 ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · SESSION MANAGER",
         "",
         "Each WhatsApp connection belongs to this Telegram account.",
         "",
@@ -469,7 +469,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         campaign.uncertainRecipient ? "Uncertain recipient: " + campaign.uncertainRecipient : ""
       ];
       if (!job) return [
-        "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS",
+        "📊 ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · OPERATION REPORTS",
         "",
         "No join operation has been started in this controller session yet.",
         ...campaignLines
@@ -477,7 +477,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       const remaining = Math.max(0, job.total - processed);
       const bar = "█".repeat(Math.round(percent / 10)) + "░".repeat(10 - Math.round(percent / 10));
       return [
-        "📊 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · OPERATION REPORTS",
+        "📊 ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · OPERATION REPORTS",
         "",
         "JOIN OPERATION",
         String(job.status).toUpperCase() + " · " + percent + "%",
@@ -495,7 +495,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const online = all.filter((row) => row.status === "connected" && Boolean(row.sock?.user) &&
       (row.sock.ws?.isOpen === true || row.sock.ws?.readyState === 1)).length;
     return [
-      "⚡⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌",
+      "⚡⚡ ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼",
       "𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘",
       "",
       "YOUR OPERATIONS AT A GLANCE",
@@ -723,7 +723,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const elapsed = Math.max(0, Math.round(((job.finishedAt || Date.now()) - job.startedAt) / 1000));
     const heading = job.status === "running" ? "🟢 RUNNING" : job.status === "paused" ? "⏸ PAUSED" : job.status === "completed" ? "✅ COMPLETED" : job.status === "cancelled" ? "⏹ CANCELLED" : "⚠️ " + String(job.status || "UNKNOWN").toUpperCase();
     const body = [
-      "⚡ 𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌 · JOIN OPERATION",
+      "⚡ ✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼 · JOIN OPERATION",
       "",
       heading + " · " + percent + "%",
       bar,
