@@ -200,7 +200,7 @@ async function notifyIncomingInboxMessages(data){
  const fresh=current.filter(message=>!message.fromMe&&!message.isDeleted&&!inboxNotificationIds.has(session+'|'+message.jid+'|'+message.id));
  current.forEach(message=>inboxNotificationIds.add(session+'|'+message.jid+'|'+message.id));
  while(inboxNotificationIds.size>700)inboxNotificationIds.delete(inboxNotificationIds.values().next().value);
- if(!inboxNotificationsEnabled||!fresh.length||Notification.permission!=='granted')return;
+ if(!inboxNotificationsEnabled||!fresh.length||!('Notification' in window)||Notification.permission!=='granted')return;
  for(const message of fresh){
   if(!document.hidden&&message.jid===selectedInboxJid)continue;
   const chat=(data.chats||[]).find(item=>item.jid===message.jid);
@@ -270,7 +270,7 @@ $('telegramRefresh').onclick=loadTelegramInfo;
 async function pollTelegramMessages(){if(currentPage!=='telegram')return;try{const result=await api('/telegram-messages');if(result.messages?.length)appendTelegramMessages(result.messages)}catch(error){}}
 let inboxPollInFlight=false,telegramPollInFlight=false;
 $('inboxNotifications').textContent=inboxNotificationsEnabled?'Notifications on':'Enable notifications';$('inboxNotifications').setAttribute('aria-pressed',String(inboxNotificationsEnabled));$('inboxNotifications').onclick=async()=>{if(inboxNotificationsEnabled){inboxNotificationsEnabled=false;localStorage.setItem('void-spam-inbox-notifications','off');$('inboxNotifications').textContent='Enable notifications';$('inboxNotifications').setAttribute('aria-pressed','false');return}if(!('Notification' in window)){alert('This browser does not support desktop notifications.');return}let permission=Notification.permission;if(permission!=='granted')permission=await Notification.requestPermission();if(permission!=='granted'){alert('Allow notifications in your browser settings, then try again.');return}inboxNotificationsEnabled=true;localStorage.setItem('void-spam-inbox-notifications','on');$('inboxNotifications').textContent='Notifications on';$('inboxNotifications').setAttribute('aria-pressed','true')};
-setInterval(async()=>{if(currentPage==='inbox'&&!inboxPollInFlight){inboxPollInFlight=true;try{await loadInbox()}finally{inboxPollInFlight=false}}if(currentPage==='telegram'&&!telegramPollInFlight){telegramPollInFlight=true;try{await pollTelegramMessages()}finally{telegramPollInFlight=false}}},3500);
+setInterval(async()=>{if(currentPage==='inbox'&&!inboxPollInFlight){inboxPollInFlight=true;try{await loadInbox()}finally{inboxPollInFlight=false}}if(currentPage==='telegram'&&!document.hidden&&!telegramPollInFlight){telegramPollInFlight=true;try{await pollTelegramMessages()}finally{telegramPollInFlight=false}}},3500);
 $('refresh').onclick=refresh;
 $('lockApp').onclick=async()=>{try{await api('/dashboard/logout');$('app').classList.add('hidden');$('login').classList.remove('hidden');$('password').value='';$('loginMsg').classList.add('hidden')}catch(error){alert('Could not lock the server session: '+error.message)}};
 $('loginForm').onsubmit=async e=>{e.preventDefault();try{await api('/dashboard/login',{password:$('password').value});$('login').classList.add('hidden');$('app').classList.remove('hidden');await loadSessions();await refresh();page('inbox')}catch(err){showMsg('loginMsg',err.message)}};
