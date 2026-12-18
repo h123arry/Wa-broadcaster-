@@ -17,6 +17,13 @@ test("inbox notifications are opt-in and only request permission after a user ac
   assert.match(dashboard, /!message\.fromMe/);
 });
 
+test("WhatsApp inbox can search recent messages in the selected conversation", () => {
+  assert.match(dashboard, /id="inboxFindToggle"/);
+  assert.match(dashboard, /id="inboxMessageSearch"/);
+  assert.match(dashboard, /const allRows=\(data\.messages\|\|\[\]\)\.filter\(m=>m\.jid===selectedInboxJid\)/);
+  assert.match(dashboard, /No recent messages match that search/);
+});
+
 test("hidden tabs continue inbox polling for notifications but pause Telegram polling", () => {
   assert.match(dashboard, /if\(currentPage==='inbox'&&!inboxPollInFlight\)/);
   assert.match(dashboard, /if\(currentPage==='telegram'&&!document\.hidden&&!telegramPollInFlight\)/);
