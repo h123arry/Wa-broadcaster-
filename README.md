@@ -66,7 +66,7 @@ The Telegram private-chat controller registers a native Bot API command menu (th
 
 ### Cloudflare D1 durable recovery (Render)
 
-D1 is used to persist campaign schedules, campaign checkpoints, Telegram join queues, and per-user session selections across Render restarts. The application creates the `bot_state` table automatically on its first D1 read or write; no manual SQL migration is required.
+D1 is used to persist campaign schedules, campaign checkpoints, Telegram join queues, per-user session selections, and Telegram reminders across Render restarts. Telegram reminders fall back to an atomic local file if D1 is unavailable, but that local fallback is not guaranteed to survive a Render restart. The application creates the `bot_state` table automatically on its first D1 read or write; no manual SQL migration is required.
 
 Set these three variables on the Render service:
 
