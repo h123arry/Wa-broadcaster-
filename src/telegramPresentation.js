@@ -1,4 +1,4 @@
-const BRAND_NAME = "𝐕𝐎𝐈𝐃 𝐒𝐏𝐀𝐌";
+export const BRAND_NAME = "✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼";
 const SANS_BOLD = Object.freeze({
   A: "𝗔", B: "𝗕", C: "𝗖", D: "𝗗", E: "𝗘", F: "𝗙", G: "𝗚",
   H: "𝗛", I: "𝗜", J: "𝗝", K: "𝗞", L: "𝗟", M: "𝗠", N: "𝗡",
@@ -20,7 +20,7 @@ function toSansBold(value) {
 export function styleTelegramText(value) {
   return String(value ?? "")
     .replace(/WA BROADCASTER CONTROL CENTRE/gi, BRAND_NAME + " · " + toSansBold("CONTROL CENTRE"))
-    .replace(/\bVOID\s*SPAM\b|\bVOIDSPAM\b/gi, BRAND_NAME)
+    .replace(/(?:✞\s*)?VOID\s*SPAM|VOIDSPAM/gi, BRAND_NAME)
     .split("\n")
     .map((line) => {
       const trimmed = line.trim();
