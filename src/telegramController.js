@@ -5,7 +5,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createTelegramApi } from "./telegramApi.js";
 import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVaultLinks, getCommunityVaultLinksByCodes } from "./linkVault.js";
-import { styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
+import { BRAND_NAME, styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { getCampaignSnapshot } from "./promoBridge.js";
 
@@ -293,6 +293,13 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         { reply_markup: menuKeyboard() }
       );
     }
+  }
+
+  async function registerTelegramBrand() {
+    const description = "WhatsApp and Telegram messaging workspace. Pair accounts, manage conversations, groups and consent-based campaigns.";
+    await api("setMyName", { name: BRAND_NAME });
+    await api("setMyDescription", { description });
+    await api("setMyShortDescription", { short_description: "WhatsApp and Telegram control centre." });
   }
 
   // Telegram's bottom-left Menu button is populated through Bot API commands.
@@ -2148,6 +2155,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     reminderTimer.unref?.();
     await registerTelegramMenu().catch((error) => {
       console.error("[TELEGRAM MENU] Could not register Telegram commands:", error?.message || error);
+    });
+    await registerTelegramBrand().catch((error) => {
+      console.error("[TELEGRAM BRAND] Could not update Telegram bot profile name/description:", error?.message || error);
     });
     if (stopped) return;
     console.log("[TELEGRAM] Control centre polling started.");
