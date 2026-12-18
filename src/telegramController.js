@@ -99,12 +99,20 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   let reminderTimer = null;
   let stateCleanupTimer = null;
   async function saveReminders() {
-    const snapshot = JSON.stringify({ version: 1, reminders }, null, 2);
     const operation = reminderWriteQueue.then(async () => {
-      await fs.mkdir(path.dirname(reminderFile), { recursive: true, mode: 0o700 });
+      const snapshot = { version: 1, reminders };
+      if (isDurableStateConfigured()) {
+        try {
+          await writeDurableState("telegram-reminders-v1", snapshot);
+          return;
+        } catch (error) {
+          console.error("[TELEGRAM REMINDERS] Durable save failed; using local fallback:", error?.message || error);
+        }
+      }
       const temp = reminderFile + "." + process.pid + "." + randomUUID() + ".tmp";
+      await fs.mkdir(path.dirname(reminderFile), { recursive: true, mode: 0o700 });
       try {
-        await fs.writeFile(temp, snapshot, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        await fs.writeFile(temp, JSON.stringify(snapshot, null, 2), { encoding: "utf8", mode: 0o600, flag: "wx" });
         await fs.rename(temp, reminderFile);
         await fs.chmod(reminderFile, 0o600).catch(() => {});
       } finally {
@@ -115,10 +123,25 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     return operation;
   }
   async function loadReminders() {
+    if (isDurableStateConfigured()) {
+      try {
+        const saved = await readDurableState("telegram-reminders-v1", null);
+        if (saved && saved.version === 1 && Array.isArray(saved.reminders)) {
+          reminders = saved.reminders;
+          for (const row of reminders) if (row.status === "sending") row.status = "pending";
+          await saveReminders();
+          console.log("[TELEGRAM REMINDERS] Restored " + reminders.length + " reminder(s) from durable storage.");
+          return;
+        }
+      } catch (error) {
+        console.error("[TELEGRAM REMINDERS] Durable restore failed; checking local fallback:", error?.message || error);
+      }
+    }
     try {
       const saved = JSON.parse(await fs.readFile(reminderFile, "utf8"));
       reminders = Array.isArray(saved.reminders) ? saved.reminders : [];
       for (const row of reminders) if (row.status === "sending") row.status = "pending";
+      if (isDurableStateConfigured()) await saveReminders().catch((error) => console.error("[TELEGRAM REMINDERS] Durable migration failed:", error?.message || error));
     } catch (error) {
       if (error?.code !== "ENOENT") console.error("[TELEGRAM REMINDERS]", error?.message || error);
     }
