@@ -20,7 +20,7 @@ function toSansBold(value) {
 export function styleTelegramText(value) {
   return String(value ?? "")
     .replace(/WA BROADCASTER CONTROL CENTRE/gi, BRAND_NAME + " · " + toSansBold("CONTROL CENTRE"))
-    .replace(/(?:✞\s*)?VOID\s*SPAM|VOIDSPAM/gi, BRAND_NAME)
+    .replace(/(?:✞\s*)?\bVOID\s*SPAM\b|\bVOIDSPAM\b/gi, BRAND_NAME)
     .split("\n")
     .map((line) => {
       const trimmed = line.trim();
