@@ -98,6 +98,23 @@ export async function saveInboxChatState(sessionId, value) {
   return true;
 }
 
+export function markInboxChatRead(sessionId, jid) {
+  if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(String(jid || ""))) {
+    throw new Error("A valid WhatsApp conversation is required.");
+  }
+  const session = String(sessionId || "default");
+  return serializePreferenceMutation("chat:" + session, async () => {
+    const state = await loadInboxChatState(session);
+    const current = state[jid] || { pinned: false, archived: false, unread: false };
+    if (!current.unread) return current;
+    current.unread = false;
+    current.updatedAt = Date.now();
+    state[jid] = current;
+    await saveInboxChatState(session, state);
+    return current;
+  });
+}
+
 export function updateInboxChatPreference(sessionId, jid, field, value) {
   if (!["pinned", "archived", "unread"].includes(field)) throw new Error("Invalid chat preference.");
   const session = String(sessionId || "default");
