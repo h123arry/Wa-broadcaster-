@@ -168,12 +168,16 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
     pairingReadyPromise: null,
     resolvePairingReady: null,
     pairingCodeIssuedAt: 0,
+    socketGeneration: 0,
+    reconnectTimer: null,
+    reconnectAttempt: 0,
   };
   sessions.set(sessionId, entry);
 
   async function bootSocket() {
     if (entry.restarting) return;
     entry.restarting = true;
+    const socketGeneration = ++entry.socketGeneration;
     try {
       entry.pairingReady = false;
       entry.pairingReadyPromise = new Promise((resolve) => { entry.resolvePairingReady = resolve; });
@@ -193,7 +197,10 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       entry.sock = sock;
       entry.status = state.creds.registered ? "connecting" : "awaiting_pairing";
 
-      sock.ev.on("creds.update", saveCreds);
+      sock.ev.on("creds.update", (...args) => {
+        // A replaced socket must never write stale credentials over the active session.
+        if (entry.sock === sock && entry.socketGeneration === socketGeneration) saveCreds(...args);
+      });
 
       const rememberContacts = (contacts) => {
         const cache = inboxContacts.get(sessionId) || new Map();
@@ -251,7 +258,10 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       });
 
       sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
-        if (qr) {
+        // Baileys can emit a late close from an older socket after a reconnect.
+        // Ignore it so it cannot mark the new socket offline or start a second reconnect loop.
+        if (entry.sock !== sock || entry.socketGeneration !== socketGeneration) return;
+        if (qr || connection === "connecting") {
           entry.pairingReady = true;
           entry.resolvePairingReady?.();
           entry.resolvePairingReady = null;
@@ -277,11 +287,19 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
             reconnect: shouldReconnect,
           }));
           if (shouldReconnect) {
-            setTimeout(() => {
+            if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+            const delayMs = Math.min(30000, 1500 * (2 ** Math.min(entry.reconnectAttempt, 5)));
+            entry.reconnectAttempt += 1;
+            console.warn(`[${sessionId}] Reconnecting WhatsApp in ${delayMs}ms (attempt ${entry.reconnectAttempt}).`);
+            entry.reconnectTimer = setTimeout(() => {
+              entry.reconnectTimer = null;
+              if (entry.sock !== sock || entry.socketGeneration !== socketGeneration || entry.manualStop) return;
               entry.restarting = false;
               bootSocket().catch((e) => console.error(`[${sessionId}] Reconnect error:`, e?.message || e));
-            }, 2200);
+            }, delayMs);
           } else {
+            if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+            entry.reconnectTimer = null;
             entry.restarting = false;
           }
         } else if (connection === "open") {
@@ -291,12 +309,16 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           entry.wasConnected = true;
           entry.lastDisconnectCode = null;
           entry.pairingCodeIssuedAt = 0;
+          entry.reconnectAttempt = 0;
+          if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+          entry.reconnectTimer = null;
           telegramController?.notifyConnection?.(sessionId, "connected", { user: sock.user || null });
           console.log(`[${sessionId}] WhatsApp connected.`);
         }
       });
 
       sock.ev.on("messages.upsert", async ({ messages }) => {
+        if (entry.sock !== sock || entry.socketGeneration !== socketGeneration) return;
         // Keep a bounded preview of every event in the upsert batch, including
         // outgoing messages, without persisting private message bodies to disk.
         const recent = inboxMessages.get(sessionId) || [];
@@ -451,6 +473,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
     if (entry.status === "logged_out") throw new Error("WhatsApp has revoked this session. A fresh pairing is required; reconnect cannot restore revoked credentials.");
     if (entry.reconnectPromise) return entry.reconnectPromise;
     entry.reconnectPromise = (async () => {
+      if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+      entry.reconnectTimer = null;
       entry.manualStop = true;
       try { entry.sock?.end?.(new Error("Manual reconnect requested")); } catch {}
       await new Promise((resolve) => setTimeout(resolve, 350));
