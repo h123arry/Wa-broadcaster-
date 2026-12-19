@@ -16,7 +16,7 @@ import { startTelegramController } from "./src/telegramController.js";
 import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
-import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState, updateInboxChatPreference, updateInboxContactPreference } from "./src/inboxHistoryStore.js";
+import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, markInboxChatRead, loadInboxContactState, saveInboxContactState, updateInboxChatPreference, updateInboxContactPreference } from "./src/inboxHistoryStore.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -980,10 +980,11 @@ const httpServer = http.createServer((req, res) => {
         });
         const chatState = isInboxHistoryConfigured() ? await loadInboxChatState(sessionId) : {};
         const presence = requestedJid ? inboxPresence.get(sessionId)?.get(requestedJid) || null : null;
-        if (payload.markRead && requestedJid && chatState[requestedJid]?.unread) {
-          chatState[requestedJid].unread = false;
-          chatState[requestedJid].updatedAt = Date.now();
-          await saveInboxChatState(sessionId, chatState);
+        if (payload.markRead && requestedJid) {
+          // Mark only this conversation as read through the same serialized
+          // mutation queue used by pin/archive/unread controls. This prevents a
+          // concurrent read receipt from overwriting another chat preference.
+          chatState[requestedJid] = await markInboxChatRead(sessionId, requestedJid);
         }
         res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         return res.end(JSON.stringify({ ok: true, sessionId, chats, messages, chatState, presence, retention: isInboxHistoryConfigured() ? "durable-d1-history" : "recent-live-session-only", historyPersistent: isInboxHistoryConfigured() }));
