@@ -17,6 +17,7 @@ import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
 import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState, updateInboxChatPreference, updateInboxContactPreference } from "./src/inboxHistoryStore.js";
+import { isCurrentWhatsAppSocket, reconnectDelayMs } from "./src/sessionConnectionPolicy.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -199,7 +200,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
 
       sock.ev.on("creds.update", (...args) => {
         // A replaced socket must never write stale credentials over the active session.
-        if (entry.sock === sock && entry.socketGeneration === socketGeneration) saveCreds(...args);
+        if (isCurrentWhatsAppSocket(entry, sock, socketGeneration)) saveCreds(...args);
       });
 
       const rememberContacts = (contacts) => {
@@ -260,7 +261,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
         // Baileys can emit a late close from an older socket after a reconnect.
         // Ignore it so it cannot mark the new socket offline or start a second reconnect loop.
-        if (entry.sock !== sock || entry.socketGeneration !== socketGeneration) return;
+        if (!isCurrentWhatsAppSocket(entry, sock, socketGeneration)) return;
         if (qr || connection === "connecting") {
           entry.pairingReady = true;
           entry.resolvePairingReady?.();
@@ -288,7 +289,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           }));
           if (shouldReconnect) {
             if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
-            const delayMs = Math.min(30000, 1500 * (2 ** Math.min(entry.reconnectAttempt, 5)));
+            const delayMs = reconnectDelayMs(entry.reconnectAttempt);
             entry.reconnectAttempt += 1;
             console.warn(`[${sessionId}] Reconnecting WhatsApp in ${delayMs}ms (attempt ${entry.reconnectAttempt}).`);
             entry.reconnectTimer = setTimeout(() => {
