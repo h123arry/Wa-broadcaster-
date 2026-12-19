@@ -536,7 +536,12 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     throw new Error("A pairing request is already in progress for this session.");
   }
   if (entry.pairingCodeIssuedAt && Date.now() - entry.pairingCodeIssuedAt < 180000) {
-    throw new Error("A pairing code was already issued for this session. Use that code first; requesting another code can invalidate the active pairing.");
+    // If Telegram failed to deliver the first response, return the same still-active
+    // code instead of forcing the user to wait or invalidating it with a new request.
+    if (entry.lastPairCode && entry.lastPairPhone === phone) {
+      return { sessionId, phone, code: entry.lastPairCode, reused: true };
+    }
+    throw new Error("A pairing code is already active for this session. Use the code issued for the original phone number; wait for it to expire before requesting another.");
   }
 
   entry.pairingInFlight = true;
@@ -566,10 +571,16 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     };
     console.error(`[${sessionId}] Pairing request failed:`, JSON.stringify({ name: details.name, statusCode: details.statusCode, message: String(details.message || "").slice(0, 180) }));
     const hint = details.statusCode === 401
-      ? "WhatsApp rejected the current session (401). Run /pair again; the bot will clear that logged-out session and start a fresh link."
-      : details.statusCode
-        ? `WhatsApp returned error ${details.statusCode}. Please retry /pair once; if it repeats, send this error code to support.`
-        : "The pairing request failed before a code was returned. Please retry /pair once.";
+      ? "WhatsApp rejected the saved session (401). This is a WhatsApp authentication rejection, not a Render sleep event. Run /pair again to create a fresh link for this session."
+      : details.statusCode === 408
+        ? "WhatsApp timed out while preparing the pairing handshake. Wait about 10 seconds, then run /pair again. No new code was returned."
+        : details.statusCode === 515
+          ? "WhatsApp restarted the pairing connection. Wait a few seconds, then run /pair again. The session will reconnect automatically."
+          : details.statusCode
+            ? `WhatsApp returned error ${details.statusCode}. Wait a few seconds and retry /pair once; if it repeats, send this error code to support.`
+            : /network|timeout|fetch failed|socket/i.test(String(details.message || ""))
+              ? "The connection to WhatsApp failed before a pairing code was returned. Check the server connection, wait a few seconds, and retry /pair."
+              : "The pairing request failed before a code was returned. Please retry /pair once.";
     const publicError = new Error(`${hint} Details: ${details.message}`);
     publicError.cause = err;
     throw publicError;
