@@ -99,7 +99,7 @@ export async function saveInboxChatState(sessionId, value) {
 }
 
 export function markInboxChatRead(sessionId, jid) {
-  if (!/^(?:[1-9][0-9]{7,14}@s\\.whatsapp\\.net|[0-9]{5,40}-[0-9]{5,40}@g\\.us)$/.test(String(jid || ""))) {
+  if (!/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(String(jid || ""))) {
     throw new Error("A valid WhatsApp conversation is required.");
   }
   const session = String(sessionId || "default");
