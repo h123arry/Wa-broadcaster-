@@ -17,6 +17,7 @@ import { registerWhatsAppSessions } from "./src/reminderRuntime.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { extractMessagePreview, findRecentMessage, normalizeContact, receiptLabel, validateOwnMessageAction, validatePoll, summarizeGroupReceipts, unwrapMessageContent } from "./src/inboxTools.js";
 import { isInboxHistoryConfigured, loadInboxHistory, saveInboxHistory, loadInboxChatState, saveInboxChatState, loadInboxContactState, saveInboxContactState, updateInboxChatPreference, updateInboxContactPreference } from "./src/inboxHistoryStore.js";
+import { isCurrentWhatsAppSocket, reconnectDelayMs } from "./src/sessionConnectionPolicy.js";
 
 const TG_BRIDGE_PORT = Number(process.env.TG_BRIDGE_PORT || 3099);
 const PORT = Number(process.env.PORT || TG_BRIDGE_PORT);
@@ -168,12 +169,16 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
     pairingReadyPromise: null,
     resolvePairingReady: null,
     pairingCodeIssuedAt: 0,
+    socketGeneration: 0,
+    reconnectTimer: null,
+    reconnectAttempt: 0,
   };
   sessions.set(sessionId, entry);
 
   async function bootSocket() {
     if (entry.restarting) return;
     entry.restarting = true;
+    const socketGeneration = ++entry.socketGeneration;
     try {
       entry.pairingReady = false;
       entry.pairingReadyPromise = new Promise((resolve) => { entry.resolvePairingReady = resolve; });
@@ -193,7 +198,10 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       entry.sock = sock;
       entry.status = state.creds.registered ? "connecting" : "awaiting_pairing";
 
-      sock.ev.on("creds.update", saveCreds);
+      sock.ev.on("creds.update", (...args) => {
+        // A replaced socket must never write stale credentials over the active session.
+        if (isCurrentWhatsAppSocket(entry, sock, socketGeneration)) saveCreds(...args);
+      });
 
       const rememberContacts = (contacts) => {
         const cache = inboxContacts.get(sessionId) || new Map();
@@ -251,7 +259,10 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       });
 
       sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
-        if (qr) {
+        // Baileys can emit a late close from an older socket after a reconnect.
+        // Ignore it so it cannot mark the new socket offline or start a second reconnect loop.
+        if (!isCurrentWhatsAppSocket(entry, sock, socketGeneration)) return;
+        if (qr || connection === "connecting") {
           entry.pairingReady = true;
           entry.resolvePairingReady?.();
           entry.resolvePairingReady = null;
@@ -277,11 +288,19 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
             reconnect: shouldReconnect,
           }));
           if (shouldReconnect) {
-            setTimeout(() => {
+            if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+            const delayMs = reconnectDelayMs(entry.reconnectAttempt);
+            entry.reconnectAttempt += 1;
+            console.warn(`[${sessionId}] Reconnecting WhatsApp in ${delayMs}ms (attempt ${entry.reconnectAttempt}).`);
+            entry.reconnectTimer = setTimeout(() => {
+              entry.reconnectTimer = null;
+              if (entry.sock !== sock || entry.socketGeneration !== socketGeneration || entry.manualStop) return;
               entry.restarting = false;
               bootSocket().catch((e) => console.error(`[${sessionId}] Reconnect error:`, e?.message || e));
-            }, 2200);
+            }, delayMs);
           } else {
+            if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+            entry.reconnectTimer = null;
             entry.restarting = false;
           }
         } else if (connection === "open") {
@@ -291,12 +310,16 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           entry.wasConnected = true;
           entry.lastDisconnectCode = null;
           entry.pairingCodeIssuedAt = 0;
+          entry.reconnectAttempt = 0;
+          if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+          entry.reconnectTimer = null;
           telegramController?.notifyConnection?.(sessionId, "connected", { user: sock.user || null });
           console.log(`[${sessionId}] WhatsApp connected.`);
         }
       });
 
       sock.ev.on("messages.upsert", async ({ messages }) => {
+        if (entry.sock !== sock || entry.socketGeneration !== socketGeneration) return;
         // Keep a bounded preview of every event in the upsert batch, including
         // outgoing messages, without persisting private message bodies to disk.
         const recent = inboxMessages.get(sessionId) || [];
@@ -451,6 +474,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
     if (entry.status === "logged_out") throw new Error("WhatsApp has revoked this session. A fresh pairing is required; reconnect cannot restore revoked credentials.");
     if (entry.reconnectPromise) return entry.reconnectPromise;
     entry.reconnectPromise = (async () => {
+      if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+      entry.reconnectTimer = null;
       entry.manualStop = true;
       try { entry.sock?.end?.(new Error("Manual reconnect requested")); } catch {}
       await new Promise((resolve) => setTimeout(resolve, 350));
@@ -511,7 +536,12 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     throw new Error("A pairing request is already in progress for this session.");
   }
   if (entry.pairingCodeIssuedAt && Date.now() - entry.pairingCodeIssuedAt < 180000) {
-    throw new Error("A pairing code was already issued for this session. Use that code first; requesting another code can invalidate the active pairing.");
+    // If Telegram failed to deliver the first response, return the same still-active
+    // code instead of forcing the user to wait or invalidating it with a new request.
+    if (entry.lastPairCode && entry.lastPairPhone === phone) {
+      return { sessionId, phone, code: entry.lastPairCode, reused: true };
+    }
+    throw new Error("A pairing code is already active for this session. Use the code issued for the original phone number; wait for it to expire before requesting another.");
   }
 
   entry.pairingInFlight = true;
@@ -541,10 +571,16 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     };
     console.error(`[${sessionId}] Pairing request failed:`, JSON.stringify({ name: details.name, statusCode: details.statusCode, message: String(details.message || "").slice(0, 180) }));
     const hint = details.statusCode === 401
-      ? "WhatsApp rejected the current session (401). Run /pair again; the bot will clear that logged-out session and start a fresh link."
-      : details.statusCode
-        ? `WhatsApp returned error ${details.statusCode}. Please retry /pair once; if it repeats, send this error code to support.`
-        : "The pairing request failed before a code was returned. Please retry /pair once.";
+      ? "WhatsApp rejected the saved session (401). This is a WhatsApp authentication rejection, not a Render sleep event. Run /pair again to create a fresh link for this session."
+      : details.statusCode === 408
+        ? "WhatsApp timed out while preparing the pairing handshake. Wait about 10 seconds, then run /pair again. No new code was returned."
+        : details.statusCode === 515
+          ? "WhatsApp restarted the pairing connection. Wait a few seconds, then run /pair again. The session will reconnect automatically."
+          : details.statusCode
+            ? `WhatsApp returned error ${details.statusCode}. Wait a few seconds and retry /pair once; if it repeats, send this error code to support.`
+            : /network|timeout|fetch failed|socket/i.test(String(details.message || ""))
+              ? "The connection to WhatsApp failed before a pairing code was returned. Check the server connection, wait a few seconds, and retry /pair."
+              : "The pairing request failed before a code was returned. Please retry /pair once.";
     const publicError = new Error(`${hint} Details: ${details.message}`);
     publicError.cause = err;
     throw publicError;
