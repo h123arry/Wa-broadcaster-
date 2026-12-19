@@ -1447,7 +1447,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await say(chatId, "Preparing your secure WhatsApp pairing request…");
       try {
         const result = await requestPairingForSession(task.sessionId, phone);
-        await say(chatId, `Your WhatsApp pairing code: ${result.code}\n\nOn your phone: WhatsApp → Linked devices → Link a device → Link with phone number. Enter this code there.\n\nDo not share this code with anyone.`);
+        await say(chatId, `${result.reused ? "Your current WhatsApp pairing code (same active code):" : "Your WhatsApp pairing code:"} ${result.code}\n\nOn your phone: WhatsApp → Linked devices → Link a device → Link with phone number. Enter this code there.\n\nDo not share this code with anyone.`);
       } catch (error) {
         await say(chatId, `Pairing could not be completed: ${error.message}\n\nTry /pair again in a moment.`);
       }
