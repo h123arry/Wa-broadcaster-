@@ -56,8 +56,8 @@ test("marking a conversation read cannot overwrite a concurrent pin or archive c
 });
 
 test("marking a conversation read rejects invalid WhatsApp identifiers", async () => {
-  await assert.rejects(
-    markInboxChatRead("test-session", "not-a-whatsapp-chat"),
+  assert.throws(
+    () => markInboxChatRead("test-session", "not-a-whatsapp-chat"),
     /valid WhatsApp conversation/,
   );
 });
