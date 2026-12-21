@@ -205,12 +205,6 @@ export class PluginEngine {
       fun: "🎯 FUN COMMANDS",
       anime: "🌸 ANIME COMMANDS",
       premium: "👑 PREMIUM COMMANDS",
-      groups: "👥 GROUP & COMMUNITY",
-      moderation: "🛡️ AUTO-DETECT & GUARD",
-      media: "🎬 MEDIA, AUDIO & STICKERS",
-      utility: "🧰 TEXT, DATA & UTILITIES",
-      campaigns: "📣 BROADCAST & CAMPAIGNS",
-      system: "⚙️ SYSTEM, CONTACTS & STUDIO",
     };
     if (titles[cat]) return titles[cat];
     return `📦 ${cat.replace(/[-_]+/g, " ").toUpperCase()}`;
