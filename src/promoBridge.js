@@ -891,6 +891,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     return { ok: true, sessionId, total: groups.length, groups };
   }
 
+  const blastResult = await handleBlastAndJoinRoute(reqUrl, payload, { sessionId, createOrGetSession });
+  if (blastResult) return blastResult;
+
   return null;
 }
 
@@ -993,17 +996,26 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     const caption = String(payload.caption || "");
     const delayMs = Math.max(4000, Number(payload.delayMs || 5000));
 
-    let targets = Array.isArray(payload.targets) ? payload.targets.filter(Boolean) : [];
-    const groupNames = new Map();
-    const allGroups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
-    for (const g of Object.values(allGroups || {})) {
-      groupNames.set(g.id, g.subject || g.id);
+    // Gcast and Group Status are session-wide group actions. Discover the
+    // groups from the authenticated WhatsApp session; never ask the operator
+    // to copy or submit internal group JIDs.
+    const allGroups = await entry.sock.groupFetchAllParticipating();
+    const joinedGroups = Object.values(allGroups || {}).filter(
+      (group) => typeof group?.id === "string" && group.id.endsWith("@g.us")
+    );
+    const groupNames = new Map(joinedGroups.map((group) => [group.id, group.subject || "WhatsApp group"]));
+    const requestedTargets = Array.isArray(payload.targets) ? payload.targets.filter(Boolean) : [];
+    // Explicit targets remain available only for trusted internal callers.
+    // The normal Telegram Gcast/Group Status flow omits targets and broadcasts
+    // to all groups currently joined by this connected WhatsApp session.
+    const targets = requestedTargets.length
+      ? [...new Set(requestedTargets.map(String))]
+      : joinedGroups.map((group) => group.id);
+    if (targets.length > 1000) {
+      throw new Error("This session has more than 1,000 joined groups. Split the operation into smaller approved batches.");
     }
-    if (!targets.length) {
-      throw new Error("Choose the exact group targets first. Automatic all-groups targeting is disabled.");
-    }
-    if (targets.length > 100 || targets.some((jid) => !String(jid).endsWith("@g.us") || !groupNames.has(jid))) {
-      throw new Error("Targets must be up to 100 group JIDs belonging to this connected account.");
+    if (targets.some((jid) => !jid.endsWith("@g.us") || !groupNames.has(jid))) {
+      throw new Error("One or more targets are not groups joined by this WhatsApp session.");
     }
     if (!text && !media && !imageUrl) throw new Error("Provide text or media before starting the job.");
 
