@@ -168,6 +168,7 @@ export class PluginEngine {
     const converter = new Set(["sticker","s","simage","toimg","removebg","upscale","remini","spotifycard","take","tovideo","attp","qc","emojimix","tgsticker","blur","meme","getpp","wasted","character","crop","circle","round","ttp","brat","memegen","tomp4","tovn","saudio","saudioformat","ss","vsticker","tsticker"]);
     const games = new Set(["gamelist","math","trivia","scramble","wordle","hangman","guess","ttt","tictactoe","wyr","rps","slots","tod","truth","dare","riddle","8ball","dice","coin","random","pick","guessflag","guessanime","guessgenshin","guessgame","guesslogo","guesshero","hint","giveup"]);
     const fun = new Set(["joke","fact","quote","compliment","insult","roast","flirt","ship","simp","stupid","shayari","goodnight","goodmorning","roseday","iloveyou","couplepp","coffe","quotes","joke2","question","teddy","lovemsg","handsome","pretty","weeb","waifu"]);
+    const pies = new Set(["pies","india","china","japan","korea","thai","malaysia"]);
     const anime = new Set(["pokemon","pokepic","animepic","animewall","wallpaper","animenews"]);
     const stalk = new Set(["gitstalk","npmstalk","tgstalk","ttstalk","xstalk","thrstalk","pinstalk","genshin"]);
     const logo = new Set(["fancy","gfx","gfx2","gfx3","gfx4","gfx5","gfx6","gfx7","gfx8","gfx9","gfx10","gfx11","gfx12","metallic","ice","snow","impressive","matrix","neon","light","devil","purple","thunder","leaves","1917","arena","hacker","sand","blackpink","glitch","fire","slice","glow","gitch1","steal","avenger","marvel","glitch2","grafiti","spongebob","brandlogo"]);
@@ -176,6 +177,7 @@ export class PluginEngine {
     if (bot.has(key) || category === "system") return "bot";
     if (games.has(key)) return "games";
     if (fun.has(key)) return "fun";
+    if (pies.has(key)) return "pies";
     if (anime.has(key)) return "anime";
     if (stalk.has(key)) return "stalk";
     if (logo.has(key)) return "logo";
@@ -204,6 +206,7 @@ export class PluginEngine {
       games: "🎮 GAMES COMMANDS",
       fun: "🎯 FUN COMMANDS",
       anime: "🌸 ANIME COMMANDS",
+      pies: "🖼️ PIES COMMANDS",
       premium: "👑 PREMIUM COMMANDS",
     };
     if (titles[cat]) return titles[cat];
