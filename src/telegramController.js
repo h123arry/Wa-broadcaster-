@@ -1159,10 +1159,17 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function listWhatsAppCommands(chatId, category = "") {
     const needle = String(category || "").trim().toLowerCase();
     const commands = engine.uniqueCommands()
-      .filter((item) => !needle || item.category === needle || item.name.includes(needle) || String(item.desc || "").toLowerCase().includes(needle))
-      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+      .filter((item) => !needle || item.category === needle || item.menuCategory === needle || item.name.includes(needle) || String(item.desc || "").toLowerCase().includes(needle))
+      .sort((a, b) => (a.menuCategory || a.category).localeCompare(b.menuCategory || b.category) || a.name.localeCompare(b.name));
     if (!commands.length) return say(chatId, "No active WhatsApp commands matched that search. Try /commands or /commands groups.");
-    const lines = commands.map((item) => "• !" + item.name + " — " + String(item.desc || "WhatsApp feature").replace(/\s+/g, " ").trim());
+    const lines = [];
+    for (const category of [...new Set(commands.map((item) => item.menuCategory || item.category))]) {
+      lines.push(engine.formatCategoryTitle(category));
+      for (const item of commands.filter((row) => (row.menuCategory || row.category) === category)) {
+        lines.push("• !" + item.name + " — " + String(item.desc || "WhatsApp feature").replace(/\s+/g, " ").trim());
+      }
+      lines.push("");
+    }
     const pages = [];
     let page = "";
     for (const line of lines) {
