@@ -1070,8 +1070,8 @@ const httpServer = http.createServer((req, res) => {
 
       if (pathname === "/command-library") {
         const commands = engine.uniqueCommands().map((command) => ({
-          name: command.name, aliases: command.aliases || [], category: command.category,
-          pluginId: command.pluginId, description: String(command.desc || "").slice(0, 240),
+          name: command.name, aliases: command.aliases || [], category: command.menuCategory || command.category,
+          pluginCategory: command.category, pluginId: command.pluginId, description: String(command.desc || "").slice(0, 240),
           usage: String(command.usage || "").slice(0, 180),
         })).sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
         const plugins = (engine.modules || []).map((plugin) => ({
