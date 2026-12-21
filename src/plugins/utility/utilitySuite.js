@@ -33,8 +33,8 @@ export default {
     },
     {
       name: "calc",
-      aliases: ["math"],
-      desc: "Evaluate arithmetic expression: `.calc (240 / 60) * 15`",
+      aliases: ["math", "calculator"],
+      desc: "Evaluate arithmetic expression: `!calc (240 / 60) * 15`",
       run: async ({ sock, jid }, args) => {
         try {
           const val = safeMath(args);
@@ -46,7 +46,7 @@ export default {
     },
     {
       name: "base64",
-      desc: "Encode or decode base64: `.base64 enc <text>` or `.base64 dec <b64>`",
+      desc: "Encode or decode base64: `!base64 enc <text>` or `!base64 dec <b64>`",
       run: async ({ sock, jid }, args) => {
         const [mode, ...rest] = (args || "").trim().split(/\s+/);
         const payload = rest.join(" ");
@@ -62,7 +62,7 @@ export default {
     },
     {
       name: "hash",
-      desc: "Generate SHA-256 or MD5 hash: `.hash sha256 <text>`",
+      desc: "Generate SHA-256 or MD5 hash: `!hash sha256 <text>`",
       run: async ({ sock, jid }, args) => {
         const [algoRaw, ...rest] = (args || "").trim().split(/\s+/);
         const algo = ["sha256", "sha1", "md5"].includes((algoRaw || "").toLowerCase())
@@ -84,7 +84,7 @@ export default {
     },
     {
       name: "count",
-      aliases: ["wc"],
+      aliases: ["wc", "wordcount"],
       desc: "Count characters, words & lines in text or quoted message",
       run: async ({ sock, jid, quotedText }, args) => {
         const src = (args || quotedText || "").trim();
@@ -124,7 +124,7 @@ export default {
     },
     {
       name: "now",
-      aliases: ["time"],
+      aliases: ["time", "timestamp"],
       desc: "Show current server ISO timestamp & Unix epoch",
       run: async ({ sock, jid }) => {
         const now = new Date();
