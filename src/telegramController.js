@@ -669,9 +669,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first.");
     try {
       const groups = Object.values(await entry.sock.groupFetchAllParticipating());
-      const lines = groups.slice(0, 35).map((g) => `${g.subject || "Unnamed group"}\n${g.id} · ${g.participants?.length || 0} members`);
-      pending.set(String(userId), { type: "group_status_target", sessionId: sid, expires: Date.now() + 5 * 60_000 });
-      return say(chatId, "Choose one group by sending its exact group ID (JID):\n\n" + (lines.join("\n\n") || "No groups found.") + (groups.length > 35 ? "\n\nShowing 35. Use /groups for the full list." : ""));
+      const eligible = groups.filter((g) => typeof g?.id === "string" && g.id.endsWith("@g.us"));
+      if (!eligible.length) return say(chatId, "This WhatsApp session has no joined groups available.");
+      pending.set(String(userId), { type: "gstatus_content", sessionId: sid, groupCount: eligible.length, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "👥 VOID SPAM · GROUP STATUS\n\nConnected session: " + sectionLabel(sid, userId) + "\nEligible joined groups: " + eligible.length + "\n\nSend the status text or attach one photo/video with an optional caption. It will be prepared for all groups joined by this session. You'll review before publishing.");
     } catch (error) {
       return say(chatId, "Could not load groups: " + String(error.message || error).slice(0, 250));
     }
@@ -687,14 +688,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function handleCampaign(chatId, userId) {
     const sid = sessionIdFor(userId);
     const entry = getSession(sid);
-    if (!entry?.sock?.user) {
-      await say(chatId, "Pair WhatsApp first. Campaigns can only use the exact recipients you provide.");
-      return;
-    }
-    pending.set(String(userId), { type: "campaign", sessionId: sid, expires: Date.now() + 5 * 60_000 });
-    await say(chatId,
-      "Send an explicit recipient list followed by | and your message. Separate recipients with commas. Use WhatsApp JIDs (for example 2348012345678@s.whatsapp.net or a group JID ending @g.us).\n\nExample:\n2348012345678@s.whatsapp.net,120363000000000000@g.us | Hello everyone\n\nNo ALL_GROUPS or automatic contact scraping. Maximum 200 unique recipients. You must confirm before sending."
-    );
+    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first. Gcast uses the currently connected WhatsApp session.");
+    const groups = Object.values(await entry.sock.groupFetchAllParticipating().catch(() => ({})) || {});
+    const eligible = groups.filter((g) => typeof g?.id === "string" && g.id.endsWith("@g.us"));
+    if (!eligible.length) return say(chatId, "This WhatsApp session has no joined groups available for Gcast.");
+    pending.set(String(userId), { type: "gcast_content", sessionId: sid, groupCount: eligible.length, expires: Date.now() + 5 * 60_000 });
+    return say(chatId, "📣 VOID SPAM · GCAST\n\nConnected session: " + sectionLabel(sid, userId) + "\nEligible joined groups: " + eligible.length + "\n\nSend your message, or attach one photo/video with an optional caption. No group IDs or recipient lists are needed. I'll show a final review before anything is sent.");
   }
 
   async function runCampaignRoute(route, chatId, userId, payload = {}, forcedSessionId = null) {
@@ -1375,16 +1374,13 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         pending.set(userKey, { type: "confirm_status", sessionId: vaultTask.sessionId, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
         return say(chatId, "READY TO PUBLISH WHATSAPP STATUS\n\n" + (text || "[Media attachment]") + "\n\nPublish this to your normal WhatsApp Status?", { reply_markup: { inline_keyboard: [[{ text: "Publish status", callback_data: "confirm_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
       }
-      if (vaultTask.type === "group_status_target") {
-        const groupJid = text.trim();
-        if (!/^\d{5,40}-\d{5,40}@g\.us$/.test(groupJid)) return say(chatId, "That group ID doesn't look valid. Copy the exact group ID from the list.");
-        pending.set(userKey, { type: "group_status_content", sessionId: vaultTask.sessionId, groupJid, expires: Date.now() + 5 * 60_000 });
-        return say(chatId, "Now send the group status text or attach one photo/video with an optional caption.");
-      }
-      if (vaultTask.type === "group_status_content") {
-        if (!text && !media) return say(chatId, "Send status text or attach a photo/video.");
-        pending.set(userKey, { type: "confirm_group_status", sessionId: vaultTask.sessionId, groupJid: vaultTask.groupJid, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
-        return say(chatId, "READY TO PUBLISH GROUP STATUS\nGroup: " + vaultTask.groupJid + "\n\n" + (text || "[Media attachment]") + "\n\nThis uses WhatsApp's group-status feature, not a normal group chat message. Confirm?", { reply_markup: { inline_keyboard: [[{ text: "Publish group status", callback_data: "confirm_group_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
+      if (["gcast_content", "gstatus_content"].includes(vaultTask.type)) {
+        if (!text && !media) return say(chatId, "Send message text or attach a photo/video.");
+        if (text.length > 4000) return say(chatId, "Message must be 4,000 characters or fewer.");
+        const statusMode = vaultTask.type === "gstatus_content";
+        const type = statusMode ? "confirm_gstatus_all" : "confirm_gcast_all";
+        pending.set(userKey, { type, sessionId: vaultTask.sessionId, text, ...(media || {}), groupCount: vaultTask.groupCount, expires: Date.now() + 5 * 60_000 });
+        return say(chatId, (statusMode ? "READY TO PUBLISH GROUP STATUS" : "READY TO START GCAST") + "\n\nJoined groups: " + vaultTask.groupCount + "\nContent: " + (text || "[Media attachment]") + "\nMedia: " + (media?.mediaType || "text") + "\n\nThis action targets groups currently joined by the active WhatsApp session. Confirm to start?", { reply_markup: { inline_keyboard: [[{ text: statusMode ? "Publish to all groups" : "Send to all groups", callback_data: statusMode ? "confirm_gstatus_all" : "confirm_gcast_all" }, { text: "Cancel", callback_data: "cancel" }]] } });
       }
       if (vaultTask.type === "dm_target") {
         const phone = text.replace(/\D/g, "");
@@ -1939,6 +1935,47 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       } catch (error) {
         return say(chatId, "Action failed: " + String(error.message || error).slice(0, 350), { reply_markup: menuKeyboard() });
       }
+    }
+    if (["confirm_gcast_all", "confirm_gstatus_all"].includes(data)) {
+      const task = pending.get(String(userId));
+      const expected = data === "confirm_gcast_all" ? "confirm_gcast_all" : "confirm_gstatus_all";
+      if (!task || task.type !== expected || task.expires < Date.now()) return say(chatId, "This confirmation expired. Start again.");
+      pending.delete(String(userId));
+      if (!getSession(task.sessionId)?.sock?.user) return say(chatId, "Your WhatsApp session is offline. Reconnect and try again.");
+      try {
+        const started = await campaignRoute("/blast/start", {
+          mode: data === "confirm_gcast_all" ? "gcast" : "gstatus",
+          text: task.text,
+          mediaBase64: task.mediaBase64,
+          mediaType: task.mediaType,
+          caption: task.text,
+          delayMs: 5000
+        }, { sessionId: task.sessionId, createOrGetSession });
+        if (!started?.ok || !started.jobId) throw new Error(started?.error || "The group operation could not start.");
+        const message = await say(chatId, "⚡ VOID SPAM · " + (data === "confirm_gcast_all" ? "GCAST" : "GROUP STATUS") + "\n\n🟢 RUNNING\nProgress: 0/" + started.total + "\nSent: 0 · Failed: 0\nCurrent: Preparing group queue\n\nJob: " + started.jobId);
+        const messageId = message?.message_id;
+        (async () => {
+          let last = "";
+          for (let attempt = 0; attempt < 720; attempt++) {
+            await sleep(2500);
+            const snapshot = await campaignRoute("/job/status", { jobId: started.jobId }, { sessionId: task.sessionId, createOrGetSession }).catch(() => null);
+            const job = snapshot?.job;
+            if (!job) continue;
+            const processed = Number(job.processed || 0);
+            const total = Number(job.total || started.total || 0);
+            const percent = total ? Math.round(processed / total * 100) : 100;
+            const body = "⚡ VOID SPAM · " + (job.type === "gstatus" ? "GROUP STATUS" : "GCAST") + "\n\n" + (job.status === "completed" ? "✅ COMPLETED" : job.status === "stopped" ? "⏹ STOPPED" : "🟢 RUNNING") + " · " + percent + "%\n" + "█".repeat(Math.round(percent / 10)) + "░".repeat(10 - Math.round(percent / 10)) + "\n\nProcessed: " + processed + "/" + total + "\nDelivered: " + Number(job.sent || 0) + "\nFailed: " + Number(job.failed || 0) + "\nRemaining: " + Math.max(0, total - processed) + "\nCurrent group: " + String(job.currentItem || "—").slice(0, 100) + "\n\nJob: " + started.jobId + (job.status === "completed" ? "\n\nFINAL REPORT\nDelivered: " + Number(job.sent || 0) + "\nFailed: " + Number(job.failed || 0) + "\nSkipped: " + Number(job.skipped || 0) : "");
+            if (body !== last && messageId) {
+              last = body;
+              await api("editMessageText", { chat_id: chatId, message_id: messageId, text: body, disable_web_page_preview: true }).catch(() => {});
+            }
+            if (["completed", "stopped", "failed"].includes(job.status)) break;
+          }
+        })().catch((error) => console.error("[GROUP BLAST PROGRESS]", error?.message || error));
+      } catch (error) {
+        return say(chatId, "Could not start group operation: " + String(error?.message || error).slice(0, 300));
+      }
+      return;
     }
     if (data === "confirm_schedule") {
       const task = pending.get(String(userId));
