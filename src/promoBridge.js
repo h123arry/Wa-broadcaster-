@@ -891,6 +891,9 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     return { ok: true, sessionId, total: groups.length, groups };
   }
 
+  const blastResult = await handleBlastAndJoinRoute(reqUrl, payload, { sessionId, createOrGetSession });
+  if (blastResult) return blastResult;
+
   return null;
 }
 
