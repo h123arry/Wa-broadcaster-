@@ -70,6 +70,7 @@ export default {
     },
     {
       name: "tomp3",
+      aliases: ["mp3"],
       desc: "Convert replied audio or video into a clean 192kbps MP3",
       run: async ({ sock, jid, msg }) => {
         const m = unwrapMessage(msg);
@@ -77,7 +78,7 @@ export default {
         const audio = q?.audioMessage || m?.audioMessage;
         const video = q?.videoMessage || m?.videoMessage;
         if (!audio && !video) {
-          return sock.sendMessage(jid, { text: "⚠️ Reply to an audio note or video with `.tomp3`." });
+          return sock.sendMessage(jid, { text: "⚠️ Reply to an audio note or video with `!tomp3`." });
         }
         const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "voh-mp3-"));
         const inPath = path.join(tmpDir, audio ? "in.ogg" : "in.mp4");
