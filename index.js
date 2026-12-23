@@ -449,7 +449,7 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
             entry.lastPairPhone = phone;
             const pairingReady = await waitForPairingReady(entry, 45000);
             if (!pairingReady || entry.sock !== sock) throw new Error("WhatsApp pairing handshake did not become ready. Please try again.");
-            const code = await sock.requestPairingCode(phone);
+            const code = await sock.requestPairingCode(phone, "VOIDSPAM");
             entry.lastPairCode = code;
             entry.pairingInFlight = false;
             console.log(`\nPAIRING CODE FOR +${phone}: ${code}\n`);
@@ -539,7 +539,7 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     if (!pairingReady || !entry.sock?.requestPairingCode) {
       throw new Error("WhatsApp did not emit its pairing-ready event within 45 seconds. No pairing code was requested.");
     }
-    const code = await entry.sock.requestPairingCode(phone);
+    const code = await entry.sock.requestPairingCode(phone, "VOIDSPAM");
     entry.lastPairCode = code;
     entry.pairingCodeIssuedAt = Date.now();
     entry.pairingInFlight = false;
