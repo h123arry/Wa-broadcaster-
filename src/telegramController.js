@@ -109,6 +109,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     { command: "help", description: "Show help" },
   ];
   const groupTargetDrafts = new Map();
+  const communityAcknowledged = new Set();
   const scheduledStatusJobs = new Map();
   const STATUS_SCHEDULE_KEY = "void-spam-status-schedules-v1";
   let statusScheduleTimer = null;
@@ -828,6 +829,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function handlePair(chatId, userId) {
+    if (!communityAcknowledged.has(String(userId))) {
+      return say(chatId, "Before pairing, please open the Nexora channel and VOID community links, then tap “I've joined · Continue”. This is a self-confirmation because WhatsApp invite membership cannot be checked by the bot.", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora Channel", url: NEXORA_CHANNEL_URL }], [{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "I've joined · Continue", callback_data: "onboard:continue" }]] } });
+    }
     const sid = sessionIdFor(userId);
     const current = getSession(sid);
     if (current?.status === "connected" && current?.sock?.user && (current.sock.ws?.isOpen === true || current.sock.ws?.readyState === 1)) {
@@ -1494,7 +1498,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const userKey = String(user.id);
     await syncUserMenu(user.id);
     const command = text.split(/\s+/)[0].split("@")[0];
-    if (command === "/continue") return say(chatId, "Thanks for checking the community links. Membership isn't verifiable from this WhatsApp link, so this is a self-confirmation. You can now pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
+    if (command === "/continue") {
+      communityAcknowledged.add(String(user.id));
+      return say(chatId, "Thanks for confirming. The bot cannot verify WhatsApp community membership, so this is a self-confirmation. You can now pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
+    }
     if (command === "/community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (command === "/nexora") return say(chatId, "Follow the Nexora WhatsApp channel:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/nexora", "/continue"].includes(command)) {
@@ -2098,7 +2105,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
     await syncUserMenu(userId);
-    if (data === "onboard:continue") return say(chatId, "Thanks for checking the community links. Membership isn't verifiable from the WhatsApp invite, so this is a self-confirmation. Pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
+    if (data === "onboard:continue") {
+      communityAcknowledged.add(String(userId));
+      return say(chatId, "Thanks for confirming. The bot cannot verify WhatsApp community membership, so this is a self-confirmation. You can now pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
+    }
     if (data === "onboard:community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }]] } });
     if (data === "onboard:nexora") return say(chatId, "Follow Nexora:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (!isWhatsAppConnected(userId) && !["pair", "status", "cancel"].includes(data)) return say(chatId, "Pair WhatsApp first to unlock the full control centre.", { reply_markup: menuKeyboard(userId) });
