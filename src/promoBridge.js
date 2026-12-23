@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { handleCampaignStudioRoute, restoreCampaignStudio } from "./campaignStudio.js";
+import { fetchLinkPreview } from "./linkPreview.js";
 
 const campaigns = new Map();
 const legacyCampaignSessions = new Set();
@@ -585,11 +586,14 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       if (!mediaBuffer.length || mediaBuffer.length > 15 * 1024 * 1024) throw new Error("Campaign media is empty or exceeds the 15 MB upload limit.");
       campaignMediaBuffers.set(sessionId, { buffer: mediaBuffer, type: mediaType });
     }
+    const campaignLinkPreview = !mediaBuffer ? await fetchLinkPreview(template) : null;
+    const campaignLinkImage = campaignLinkPreview?.imageBase64 ? Buffer.from(campaignLinkPreview.imageBase64, "base64") : null;
 
     const state = {
       sessionId,
       status: "running",
-      mediaType: mediaBuffer ? mediaType : "text",
+      mediaType: mediaBuffer ? mediaType : campaignLinkImage ? "link-preview" : "text",
+      linkPreview: campaignLinkPreview ? { url: campaignLinkPreview.url, title: campaignLinkPreview.title, description: campaignLinkPreview.description, thumbnail: Boolean(campaignLinkImage) } : null,
       total: targets.length,
       requestedTotal: requestedTargets.length,
       suppressed: suppressedTargets.length,
@@ -657,6 +661,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           const media = campaignMediaBuffers.get(sessionId);
           if (media?.buffer && media.type === "image") await entry.sock.sendMessage(jid, { image: media.buffer, caption: msgText });
           else if (media?.buffer && media.type === "video") await entry.sock.sendMessage(jid, { video: media.buffer, caption: msgText });
+          else if (campaignLinkImage) await entry.sock.sendMessage(jid, { image: campaignLinkImage, caption: msgText });
           else await entry.sock.sendMessage(jid, { text: msgText });
           state.sent++;
           state.sentJids.push(jid);
@@ -818,8 +823,10 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const entry = await createOrGetSession(sessionId, { autoPromptCli: false });
     if (!entry.sock?.user) throw new Error(`Session '${sessionId}' not connected`);
     const text = String(payload.text || "").trim();
-    const media = String(payload.mediaBase64 || "");
-    const mediaType = String(payload.mediaType || "image");
+    let media = String(payload.mediaBase64 || "");
+    let mediaType = String(payload.mediaType || "image");
+    const linkPreview = !media ? await fetchLinkPreview(text) : null;
+    if (!media && linkPreview?.imageBase64) { media = linkPreview.imageBase64; mediaType = "image"; }
     if (!text && !media) throw new Error("Status needs text or an image/video.");
     if (text.length > 7000) throw new Error("Status text is too long.");
     const content = media
@@ -837,8 +844,10 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
     const groups = await entry.sock.groupFetchAllParticipating();
     if (!groups?.[groupJid]) throw new Error("That group is not part of this WhatsApp session.");
     const text = String(payload.text || "").trim();
-    const media = String(payload.mediaBase64 || "");
-    const mediaType = String(payload.mediaType || "image");
+    let media = String(payload.mediaBase64 || "");
+    let mediaType = String(payload.mediaType || "image");
+    const linkPreview = !media ? await fetchLinkPreview(text) : null;
+    if (!media && linkPreview?.imageBase64) { media = linkPreview.imageBase64; mediaType = "image"; }
     if (!text && !media) throw new Error("Group status needs text or an image/video.");
     const statusSourceType = media ? (mediaType === "video" ? "VIDEO" : "IMAGE") : "TEXT";
     const contextInfo = {
@@ -991,9 +1000,12 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     if (!["gcast", "gstatus"].includes(mode)) throw new Error("Mode must be gcast or gstatus.");
     const text = String(payload.text || "");
     const imageUrl = String(payload.imageUrl || "").trim();
-    const media = String(payload.mediaBase64 || "");
+    let media = String(payload.mediaBase64 || "");
     const mediaType = String(payload.mediaType || "image");
     const caption = String(payload.caption || "");
+    const linkPreview = !media && !imageUrl ? await fetchLinkPreview(text || caption) : null;
+    if (!media && !imageUrl && linkPreview?.imageBase64) media = linkPreview.imageBase64;
+    const resolvedMediaType = media && !payload.mediaBase64 ? "image" : mediaType;
     const delayMs = Math.max(4000, Number(payload.delayMs || 5000));
 
     // Gcast and Group Status are session-wide group actions. Discover the
@@ -1033,6 +1045,7 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
       currentItem: "",
       lastGroupName: "",
       errors: [],
+      linkPreview: linkPreview ? { url: linkPreview.url, title: linkPreview.title, description: linkPreview.description, thumbnail: Boolean(linkPreview.imageBase64) } : null,
     };
     liveJobs.set(jobId, job);
 
@@ -1046,10 +1059,10 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
           const spunText = applySpintax(text);
           const spunCaption = applySpintax(caption || text);
           if (mode === "gstatus") {
-            await deliverGroupStatus(entry.sock, jid, { text: spunText, media, mediaType, caption: spunCaption });
+            await deliverGroupStatus(entry.sock, jid, { text: spunText, media, mediaType: resolvedMediaType, caption: spunCaption });
           } else if (media) {
             await entry.sock.sendMessage(jid, {
-              [mediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"),
+              [resolvedMediaType === "video" ? "video" : "image"]: Buffer.from(media, "base64"),
               caption: spunCaption,
             });
           } else if (imageUrl) {

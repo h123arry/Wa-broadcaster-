@@ -1,4 +1,5 @@
 import { handlePromoRoute, handleBlastAndJoinRoute, handleExtendedBridgeRoute, handleDirectPairRoute, restoreScheduledCampaigns, isCampaignOptedOut, isCampaignActive, setLegacyCampaignActive, assertSessionNotCampaignActive } from "./src/promoBridge.js";
+import { fetchLinkPreview } from "./src/linkPreview.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import fs from "node:fs/promises";
@@ -889,6 +890,15 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, reacted: true }));
       }
 
+      if (pathname === "/link-preview") {
+        const preview = await fetchLinkPreview(String(payload.text || ""));
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({
+          ok: true,
+          preview: preview ? { url: preview.url, title: preview.title, description: preview.description, imageUrl: preview.imageUrl } : null,
+        }));
+      }
+
       if (pathname === "/status") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry) {
@@ -1217,7 +1227,11 @@ const httpServer = http.createServer((req, res) => {
             : { video: buffer, ...(statusText ? { caption: statusText } : {}) };
           statusType = mediaType;
         } else {
-          statusPayload = { text: statusText };
+          const linkPreview = await fetchLinkPreview(statusText);
+          statusPayload = linkPreview?.imageBase64
+            ? { image: Buffer.from(linkPreview.imageBase64, "base64"), caption: statusText }
+            : { text: statusText };
+          if (linkPreview?.imageBase64) statusType = "image";
         }
         await entry.sock.sendMessage("status@broadcast", statusPayload, {
           statusJidList: statusRecipients,
@@ -1232,6 +1246,7 @@ const httpServer = http.createServer((req, res) => {
         if (!entry?.sock?.user) throw new Error(`Session '${sessionId}' is not connected. Pair it first.`);
         const targets = [...new Set((Array.isArray(payload.targets) ? payload.targets : []).map((jid) => String(jid).trim()))];
         const text = String(payload.text || "");
+        const linkPreview = await fetchLinkPreview(text);
         const delayMs = Number(payload.delayMs ?? 4000);
         if (!targets.length || targets.length > 200 || !text.trim() || text.length > 4000) throw new Error("Provide 1–200 explicit recipients and message text up to 4,000 characters.");
         if (targets.some((jid) => !/^(?:[1-9][0-9]{7,14}@s\.whatsapp\.net|[0-9]{5,40}-[0-9]{5,40}@g\.us)$/.test(jid))) throw new Error("All recipients must be valid explicit WhatsApp JIDs.");
@@ -1250,7 +1265,8 @@ const httpServer = http.createServer((req, res) => {
           const errors = [];
           for (const jid of eligible) {
             try {
-              await entry.sock.sendMessage(jid, { text });
+              if (linkPreview?.imageBase64) await entry.sock.sendMessage(jid, { image: Buffer.from(linkPreview.imageBase64, "base64"), caption: text });
+              else await entry.sock.sendMessage(jid, { text });
               sent++;
             } catch (e) {
               errors.push({ jid, error: String(e?.message || e).slice(0, 180) });
