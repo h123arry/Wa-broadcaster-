@@ -156,8 +156,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       job.status = "sending";
       await persistStatusSchedules().catch(() => {});
       try {
-        const result = await campaignRoute(job.groupJid ? "/group/status" : "/status/publish",
-          { text: job.text, ...(job.groupJid ? { groupJid: job.groupJid } : {}) },
+        const route = job.groupStatusAll ? "/blast/start" : job.groupJid ? "/group/status" : "/status/publish";
+        const result = await campaignRoute(route,
+          job.groupStatusAll ? { mode: "gstatus", text: job.text, delayMs: 5000 } : { text: job.text, ...(job.groupJid ? { groupJid: job.groupJid } : {}) },
           { sessionId: job.sessionId, createOrGetSession });
         job.status = "sent";
         job.sentAt = new Date().toISOString();
@@ -1418,7 +1419,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     return say(chatId, "SCHEDULED GCAST\n\nTarget groups: " + targets.length + (selected.length ? " · from your Advanced Group Targeting selection" : " · all joined groups") + "\nScheduled in: " + minutes + " minute(s)\n\nSend your message or link. A preview and confirmation will appear before the schedule is saved.");
   }
 
-  async function beginStatusSchedule(chatId, userId, rawMinutes, groupJid = null) {
+  async function beginStatusSchedule(chatId, userId, rawMinutes, groupJid = null, groupStatusAll = false) {
     const minutes = Number(rawMinutes);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200) return say(chatId, groupJid ? "Use /groupstatusschedule <minutes> <groupJID>." : "Use /statusschedule <minutes>.");
     const sessionId = sessionIdFor(userId);
@@ -1427,9 +1428,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (groupJid) {
       const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
       if (!groups?.[groupJid]) return say(chatId, "That group is not part of this connected WhatsApp account. Find its JID with /groups.");
+    } else if (groupStatusAll) {
+      const groups = Object.values(await entry.sock.groupFetchAllParticipating().catch(() => ({})) || {});
+      if (!groups.some((group) => String(group.id || "").endsWith("@g.us"))) return say(chatId, "No joined WhatsApp groups are available for group status.");
     }
-    pending.set(String(userId), { type: "status_schedule_content", sessionId, groupJid, delayMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
-    return say(chatId, "Send the text or link for your " + (groupJid ? "group status" : "WhatsApp status") + ". I'll show the preview and schedule confirmation before saving it.");
+    pending.set(String(userId), { type: "status_schedule_content", sessionId, groupJid, groupStatusAll, delayMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
+    return say(chatId, "Send the text or link for your " + (groupStatusAll ? "group status to all joined groups" : groupJid ? "selected group status" : "WhatsApp status") + ". I'll show the preview and schedule confirmation before saving it.");
   }
 
   async function beginMultiLinkBroadcast(chatId, userId) {
@@ -1502,7 +1506,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (command === "/creative") return handleCreativeStudio(chatId, user.id, text.slice(command.length).trim());
     if (command === "/gcschedule") return beginGroupCastSchedule(chatId, user.id, text.slice(command.length).trim());
     if (command === "/statusschedule") return beginStatusSchedule(chatId, user.id, text.slice(command.length).trim(), null);
-    if (command === "/groupstatusschedule") { const args = text.split(/\s+/); return beginStatusSchedule(chatId, user.id, args[1] || "", args[2] || ""); }
+    if (command === "/groupstatusschedule") { const args = text.split(/\s+/); return beginStatusSchedule(chatId, user.id, args[1] || "", args[2] || null, true); }
     if (command === "/multilink") return beginMultiLinkBroadcast(chatId, user.id, text.slice(command.length).trim());
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
@@ -1592,8 +1596,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         if (media) return say(chatId, "Scheduled status currently supports text and link previews. Use /statuspost or /groupstatus for immediate photo/video status.");
         if (!text || text.length > 7000) return say(chatId, "Status content must contain 1–7,000 characters.");
         const resolved = await resolveBroadcastContent(text, media);
-        pending.set(userKey, { type: "confirm_status_schedule", sessionId: vaultTask.sessionId, groupJid: vaultTask.groupJid || null, text, ...(resolved.media || {}), preview: resolved.preview, dueAt: Date.now() + vaultTask.delayMs, expires: Date.now() + 5 * 60_000 });
-        return showBroadcastPreview(chatId, { mode: vaultTask.groupJid ? "SCHEDULED GROUP STATUS" : "SCHEDULED WHATSAPP STATUS", text, media: media || resolved.media, preview: resolved.preview, sessionId: vaultTask.sessionId, confirmData: "confirm_status_schedule", confirmLabel: "Confirm schedule" });
+        pending.set(userKey, { type: "confirm_status_schedule", sessionId: vaultTask.sessionId, groupJid: vaultTask.groupJid || null, groupStatusAll: Boolean(vaultTask.groupStatusAll), text, ...(resolved.media || {}), preview: resolved.preview, dueAt: Date.now() + vaultTask.delayMs, expires: Date.now() + 5 * 60_000 });
+        return showBroadcastPreview(chatId, { mode: vaultTask.groupStatusAll ? "SCHEDULED GROUP STATUS · ALL JOINED GROUPS" : vaultTask.groupJid ? "SCHEDULED GROUP STATUS" : "SCHEDULED WHATSAPP STATUS", text, media: media || resolved.media, preview: resolved.preview, sessionId: vaultTask.sessionId, confirmData: "confirm_status_schedule", confirmLabel: "Confirm schedule" });
       }
       if (vaultTask.type === "multilink_content") {
         const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -1720,7 +1724,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await showMenu(chatId, user.id);
       return;
     }
-    if (text === "/botcommands") return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\n\n/grouptarget · Advanced Group Targeting\n/creative · Media & Creative Studio\n/analytics · Broadcast Analytics\n/gcschedule <minutes> · Scheduled Gcast to joined groups\n/statusschedule <minutes> · Scheduled WhatsApp Status\n/groupstatusschedule <minutes> <groupJID> · Scheduled Group Status\n/multilink · Multi-link Broadcasting\n\nStandard commands remain separate: /gcast and /gstatus.");
+    if (text === "/botcommands") return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\n\n/grouptarget · Advanced Group Targeting\n/creative · Media & Creative Studio\n/analytics · Broadcast Analytics\n/gcschedule <minutes> · Scheduled Gcast to joined groups\n/statusschedule <minutes> · Scheduled WhatsApp Status\n/groupstatusschedule <minutes> [groupJID] · Scheduled Group Status\n/multilink · Multi-link Broadcasting\n\nStandard commands remain separate: /gcast and /gstatus.");
     if (text === "/help" && !isWhatsAppConnected(user.id)) return showWelcome(chatId);
     if (text === "/help") {
       await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
@@ -1969,7 +1973,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (text === "/statusschedules") {
       const rows = [...scheduledStatusJobs.values()].filter((job) => job.userId === String(user.id) && job.status === "scheduled").sort((a, b) => a.dueAt - b.dueAt);
-      return say(chatId, "SCHEDULED STATUS JOBS · " + rows.length + "\n\n" + (rows.map((job) => job.id + " · " + new Date(job.dueAt).toLocaleString() + " · " + (job.groupJid ? "Group status" : "WhatsApp status")).join("\n") || "No pending schedules.") + "\n\nCancel with /statusschedulecancel <job_id>.");
+      return say(chatId, "SCHEDULED STATUS JOBS · " + rows.length + "\n\n" + (rows.map((job) => job.id + " · " + new Date(job.dueAt).toLocaleString() + " · " + (job.groupStatusAll ? "Group status · all groups" : job.groupJid ? "Group status" : "WhatsApp status")).join("\n") || "No pending schedules.") + "\n\nCancel with /statusschedulecancel <job_id>.");
     }
     if (text.startsWith("/statusschedulecancel ")) {
       const id = text.slice("/statusschedulecancel ".length).trim();
@@ -2258,7 +2262,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       if (!task || task.type !== "confirm_status_schedule" || task.expires < Date.now()) return say(chatId, "This schedule confirmation expired. Start again.");
       pending.delete(String(userId));
       const id = "ss_" + randomUUID().slice(0, 12);
-      const job = { id, userId: String(userId), sessionId: task.sessionId, groupJid: task.groupJid || null, text: task.text, dueAt: task.dueAt, status: "scheduled", createdAt: new Date().toISOString() };
+      const job = { id, userId: String(userId), sessionId: task.sessionId, groupJid: task.groupJid || null, groupStatusAll: Boolean(task.groupStatusAll), text: task.text, dueAt: task.dueAt, status: "scheduled", createdAt: new Date().toISOString() };
       scheduledStatusJobs.set(id, job);
       try { await persistStatusSchedules(); }
       catch (error) { scheduledStatusJobs.delete(id); return say(chatId, "Schedule could not be saved, so it was not armed: " + String(error?.message || error).slice(0, 200)); }
