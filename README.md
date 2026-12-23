@@ -59,7 +59,9 @@ The Telegram private-chat controller registers a native Bot API command menu (th
 ## Environment
 
 - `TELEGRAM_BOT_TOKEN`: required to enable Telegram control.
-- `TELEGRAM_OWNER_IDS`: optional comma-separated Telegram numeric IDs reserved for future global-owner controls.
+- `TELEGRAM_OWNER_IDS`: optional comma-separated Telegram numeric IDs for owner-only shared-vault imports and the private web Telegram console. Normal users can self-pair and control only their own WhatsApp session.
+- `VOID_SPAM_COMMUNITY_URL`: optional HTTPS invite URL used by the pre-pair Join Community button and `/community` command.
+- `VOID_SPAM_SUPPORT_GROUP_URL`: optional HTTPS invite URL used by the pre-pair Join Group button and `/joingroup` command.
 - `TG_BRIDGE_PORT`: optional local bridge port (default 3099).
 - `TG_BRIDGE_KEY`: optional secret for local bridge requests. If omitted, a random per-process key is generated.
 - `DASHBOARD_PASSWORD`: required password for the browser control centre at `/`. The browser receives a secure, HTTP-only session cookie after sign-in; never commit this value.
@@ -84,7 +86,14 @@ After saving all three variables, Render will deploy the service. Check the depl
 
 ## Telegram controls
 
-- Pair WhatsApp
+- Before pairing, `/start` exposes only Join Community, Join Group, Pair WhatsApp and connection status. The command menu automatically expands after WhatsApp connects and contracts again after disconnect.
+- `/grouptarget`: separate advanced group targeting with name search, member-count range, groups where the account is an admin, explicit selection/exclusion, review and a dedicated confirmed targeted broadcast. It does not change normal `/gcast`.
+- `/creative`: saved copy and template management (`list`, `add`, `preview`, `use`, `delete`), with attached media and existing media-processing commands available to campaigns.
+- `/analytics`: campaign delivery and audience performance.
+- `/schedule <minutes>`: schedule a Gcast campaign.
+- `/statusschedule <minutes>` and `/groupstatusschedule <minutes> <groupJID>`: schedule text/link statuses after a preview and confirmation. `/statusschedules` lists jobs and `/statusschedulecancel <job-id>` cancels one.
+- `/multilink`: preview 2–5 links individually and send their rich thumbnail cards to explicitly selected groups with paced delivery.
+- `/botcommands`: command intelligence and feature guide.
 - Connection status
 - List groups on the paired account
 - Submit up to 200 invited WhatsApp group links for a confirmed, paced join queue
