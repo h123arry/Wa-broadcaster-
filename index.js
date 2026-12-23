@@ -169,12 +169,16 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
     pairingReadyPromise: null,
     resolvePairingReady: null,
     pairingCodeIssuedAt: 0,
+    socketGeneration: 0,
+    reconnectTimer: null,
+    reconnectAttempt: 0,
   };
   sessions.set(sessionId, entry);
 
   async function bootSocket() {
     if (entry.restarting) return;
     entry.restarting = true;
+    const socketGeneration = ++entry.socketGeneration;
     try {
       entry.pairingReady = false;
       entry.pairingReadyPromise = new Promise((resolve) => { entry.resolvePairingReady = resolve; });
@@ -194,7 +198,9 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       entry.sock = sock;
       entry.status = state.creds.registered ? "connecting" : "awaiting_pairing";
 
-      sock.ev.on("creds.update", saveCreds);
+      sock.ev.on("creds.update", (...args) => {
+        if (entry.sock === sock && entry.socketGeneration === socketGeneration) saveCreds(...args);
+      });
 
       const rememberContacts = (contacts) => {
         const cache = inboxContacts.get(sessionId) || new Map();
@@ -252,7 +258,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       });
 
       sock.ev.on("connection.update", async ({ connection, lastDisconnect, qr }) => {
-        if (qr) {
+        if (entry.sock !== sock || entry.socketGeneration !== socketGeneration) return;
+        if (qr || connection === "connecting") {
           entry.pairingReady = true;
           entry.resolvePairingReady?.();
           entry.resolvePairingReady = null;
@@ -278,11 +285,18 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
             reconnect: shouldReconnect,
           }));
           if (shouldReconnect) {
-            setTimeout(() => {
+            if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+            const delayMs = Math.min(30000, 1500 * (2 ** Math.min(5, entry.reconnectAttempt || 0)));
+            entry.reconnectAttempt = (entry.reconnectAttempt || 0) + 1;
+            entry.reconnectTimer = setTimeout(() => {
+              entry.reconnectTimer = null;
+              if (entry.sock !== sock || entry.socketGeneration !== socketGeneration || entry.manualStop) return;
               entry.restarting = false;
               bootSocket().catch((e) => console.error(`[${sessionId}] Reconnect error:`, e?.message || e));
-            }, 2200);
+            }, delayMs);
           } else {
+            if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+            entry.reconnectTimer = null;
             entry.restarting = false;
           }
         } else if (connection === "open") {
@@ -292,12 +306,16 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
           entry.wasConnected = true;
           entry.lastDisconnectCode = null;
           entry.pairingCodeIssuedAt = 0;
+          entry.reconnectAttempt = 0;
+          if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+          entry.reconnectTimer = null;
           telegramController?.notifyConnection?.(sessionId, "connected", { user: sock.user || null });
           console.log(`[${sessionId}] WhatsApp connected.`);
         }
       });
 
       sock.ev.on("messages.upsert", async ({ messages }) => {
+        if (entry.sock !== sock || entry.socketGeneration !== socketGeneration) return;
         // Keep a bounded preview of every event in the upsert batch, including
         // outgoing messages, without persisting private message bodies to disk.
         const recent = inboxMessages.get(sessionId) || [];
@@ -452,6 +470,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
     if (entry.status === "logged_out") throw new Error("WhatsApp has revoked this session. A fresh pairing is required; reconnect cannot restore revoked credentials.");
     if (entry.reconnectPromise) return entry.reconnectPromise;
     entry.reconnectPromise = (async () => {
+      if (entry.reconnectTimer) clearTimeout(entry.reconnectTimer);
+      entry.reconnectTimer = null;
       entry.manualStop = true;
       try { entry.sock?.end?.(new Error("Manual reconnect requested")); } catch {}
       await new Promise((resolve) => setTimeout(resolve, 350));
@@ -471,13 +491,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
 async function reconnectWhatsAppSession(rawSessionId) {
   const sessionId = sanitizeSessionId(rawSessionId || defaultSessionId);
   assertSessionNotCampaignActive(sessionId, "reconnect");
-  let entry = getSession(sessionId);
-  if (!entry) {
-    const authDir = path.join(SESSIONS_ROOT, sessionId);
-    try { await fs.access(path.join(authDir, "creds.json")); }
-    catch { throw new Error("No saved WhatsApp credentials were found for this session. Pair it once before using reconnect."); }
-    entry = await createOrGetSession(sessionId, { autoPromptCli: false });
-  }
+  let entry = await getOrRestoreSession(sessionId);
+  if (!entry) throw new Error("No saved WhatsApp credentials were found for this session. Pair it once before using reconnect.");
   if (entry.status === "logged_out") throw new Error("WhatsApp has revoked this session. Reconnect cannot restore revoked credentials; pair this session again.");
   if (typeof entry.reconnectNow !== "function") throw new Error("Reconnect is not ready for this session yet. Wait a few seconds and try again.");
   await entry.reconnectNow();
