@@ -143,11 +143,14 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       [{ text: "📣 Follow Nexora Channel", url: NEXORA_CHANNEL_URL }],
       [{ text: "👥 Join VOID Community", url: VOID_COMMUNITY_URL }],
       [{ text: "✓ I've joined · Continue", callback_data: "onboard:continue" }],
-      [{ text: "🔒 Explore features", callback_data: "onboard:features" }],
-      [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }],
-      [{ text: "↻ Check pairing", callback_data: "status" }],
     ] };
-    return say(chatId, "✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼\nVOID SPAM · CONTROL CENTRE\n\nWelcome. Follow the Nexora WhatsApp channel for product updates, and join the main VOID community for Domain, Hackers, Recruitment, Developers and more.\n\nYou can explore those links now. Pair your WhatsApp when you're ready; that unlocks the full command centre. Joining links are invitations and are not automatically verified.", { reply_markup: keyboard });
+    return say(chatId, "✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼\\nVOID SPAM · CONTROL CENTRE\\n\\nWelcome. First, follow the Nexora WhatsApp channel for product updates and join the main VOID community. When you're done, tap I've joined · Continue to move to WhatsApp setup.\\n\\nMembership is self-confirmed because WhatsApp invite membership cannot be checked by the bot.", { reply_markup: keyboard });
+  }
+
+  async function showPairCard(chatId) {
+    return say(chatId, "✞ VOID SPAM · WHATSAPP SETUP\\n\\nConnect your WhatsApp account to unlock the full control centre. Your pairing code will be generated securely and shown only in this private chat.", {
+      reply_markup: { inline_keyboard: [[{ text: "🔗 Pair WhatsApp", callback_data: "pair" }]] }
+    });
   }
 
   async function persistStatusSchedules() {
@@ -605,14 +608,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
   function menuKeyboard(userId = null) {
     if (userId != null && !isWhatsAppConnected(userId)) {
-      return { inline_keyboard: [
-        [{ text: "📣 Follow Nexora Channel", url: NEXORA_CHANNEL_URL }],
-        [{ text: "👥 Join VOID Community", url: VOID_COMMUNITY_URL }],
-        [{ text: "✓ I've joined · Continue", callback_data: "onboard:continue" }],
-        [{ text: "🔒 Explore features", callback_data: "onboard:features" }],
-        [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }],
-        [{ text: "↻ Check pairing", callback_data: "status" }],
-      ] };
+      return { inline_keyboard: [[{ text: "🔗 Pair WhatsApp", callback_data: "pair" }]] };
     }
     return {
       inline_keyboard: [
@@ -1913,7 +1909,13 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await say(chatId, "Preparing your secure WhatsApp pairing request…");
       try {
         const result = await requestPairingForSession(task.sessionId, phone);
-        await say(chatId, `Your WhatsApp pairing code: ${result.code}\n\nOn your phone: WhatsApp → Linked devices → Link a device → Link with phone number. Enter this code there.\n\nDo not share this code with anyone.`);
+        const safeCode = String(result.code || "").trim();
+        await say(chatId, "╭━━━ ✞ VOID SPAM ━━━╮\\n      WHATSAPP LINK CODE\\n╰━━━━━━━━━━━━━━━━━━╯\\n\\nYour secure pairing code\\n\\n" + safeCode + "\\n\\nOpen WhatsApp → Linked devices → Link a device → Link with phone number, then enter this code.\\n\\nKeep this code private. It can only be used to link your WhatsApp account.", {
+          reply_markup: { inline_keyboard: [
+            [{ text: "📋 Copy pairing code", copy_text: { text: safeCode } }],
+            [{ text: "↻ Check connection", callback_data: "status" }],
+          ] }
+        });
       } catch (error) {
         await say(chatId, `Pairing could not be completed: ${error.message}\n\nTry /pair again in a moment.`);
       }
@@ -2164,7 +2166,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (status === "connected") {
       const account = String(details.user?.id || "WhatsApp account").split(":")[0].split("@")[0];
       await syncUserMenu(chatId);
-      await say(chatId, `✅ WhatsApp is now CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour full VOID SPAM command centre is now unlocked. Send /start to open it.`, { reply_markup: menuKeyboard(chatId) }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
+      await say(chatId, `✅ WHATSAPP CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour WhatsApp is linked successfully. Opening your VOID SPAM control centre now…`).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
+      await showMenu(chatId, chatId).catch((error) => console.error("[TELEGRAM MENU]", error?.message || error));
     } else {
       await syncUserMenu(chatId);
       await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. Pair again to unlock the command centre.`, { reply_markup: menuKeyboard(chatId) }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
@@ -2222,10 +2225,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     await ownerStateReady;
     if (bannedUsers.has(String(userId)) && !isOwner(userId)) return say(chatId, "Access to VOID SPAM has been suspended for this Telegram account.");
     await syncUserMenu(userId);
-    if (data === "onboard:features") return say(chatId, "VOID SPAM · FEATURE PREVIEW\n\n🔒 Advanced Group Targeting\n🔒 Media & Creative Studio\n🔒 Broadcast Analytics\n🔒 Scheduled Gcast & Group Status\n🔒 Telegram Command Intelligence\n🔒 Multi-Link Broadcasting\n\nPair your WhatsApp to unlock these tools. Your account will get its own private WhatsApp session.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }], [{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (data === "onboard:continue") {
       communityAcknowledged.add(String(userId));
-      return say(chatId, "Thanks for confirming. The bot cannot verify WhatsApp community membership, so this is a self-confirmation. You can now pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
+      return showPairCard(chatId);
     }
     if (data === "onboard:community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }]] } });
     if (data === "onboard:nexora") return say(chatId, "Follow Nexora:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
