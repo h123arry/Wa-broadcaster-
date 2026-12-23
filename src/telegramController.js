@@ -1938,8 +1938,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       const recentGroups = (groupJobs?.jobs || []).slice(0, 8).map((job) =>
         String(job.type || "GCAST").toUpperCase() + " · " + String(job.status || "unknown").toUpperCase() +
         " · " + Number(job.sent || 0) + "/" + Number(job.total || 0) + " delivered · " + Number(job.failed || 0) + " failed"
-      ).join("\\n");
-      return say(chatId, "BROADCAST PERFORMANCE INTELLIGENCE\\n\\nCAMPAIGN ANALYTICS\\nCampaigns: " + result.campaigns + "\\nRecipients processed: " + result.total + "\\nDelivered: " + result.sent + "\\nFailed: " + result.failed + "\\nSuccess rate: " + result.successRate + "%\\n\\nAUDIENCE & CREATIVE\\nAudience records: " + result.audience + "\\nEligible audience: " + result.eligibleAudience + "\\nAudience tags: " + result.tags + "\\nSaved templates: " + result.templates + "\\n\\nRECENT GROUP BROADCASTS\\n" + (recentGroups || "No group broadcasts recorded in this running session.") + "\\n\\nUse /jobs for live campaign progress and /chistory for campaign history.");
+      ).join("\n");
+      return say(chatId, "BROADCAST PERFORMANCE INTELLIGENCE\n\nCAMPAIGN ANALYTICS\nCampaigns: " + result.campaigns + "\nRecipients processed: " + result.total + "\nDelivered: " + result.sent + "\nFailed: " + result.failed + "\nSuccess rate: " + result.successRate + "%\n\nAUDIENCE & CREATIVE\nAudience records: " + result.audience + "\nEligible audience: " + result.eligibleAudience + "\nAudience tags: " + result.tags + "\nSaved templates: " + result.templates + "\n\nRECENT GROUP BROADCASTS\n" + (recentGroups || "No group broadcasts recorded in this running session.") + "\n\nUse /jobs for live campaign progress and /chistory for campaign history.");
     }
     await say(chatId, "Use the menu below to control your WhatsApp session.", { reply_markup: menuKeyboard() });
   }
