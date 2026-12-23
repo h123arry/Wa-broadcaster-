@@ -2274,12 +2274,17 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       pending.delete(String(userId));
       const entry = getSession(task.sessionId);
       if (!entry?.sock?.user) return say(chatId, "WhatsApp is offline. Reconnect and try again.");
-      const progress = await say(chatId, "MULTI-LINK BROADCAST STARTED\nGroups: " + task.targets.length + "\nLinks per group: " + task.urls.length + "\nPreparing paced delivery…");
+      const suppression = await campaignRoute("/campaign/optouts", {}, { sessionId: task.sessionId, createOrGetSession }).catch(() => ({ targets: [] }));
+      const optedOut = new Set(suppression?.targets || []);
+      const targets = task.targets.filter((jid) => !optedOut.has(jid));
+      const suppressed = task.targets.length - targets.length;
+      if (!targets.length) return say(chatId, "Every selected group is on your opt-out list. Nothing was sent.");
+      const progress = await say(chatId, "MULTI-LINK BROADCAST STARTED\nGroups: " + targets.length + "\nSuppressed by opt-out: " + suppressed + "\nLinks per group: " + task.urls.length + "\nPreparing paced delivery…");
       const messageId = progress?.message_id;
       void (async () => {
         let delivered = 0, failed = 0;
-        for (let groupIndex = 0; groupIndex < task.targets.length; groupIndex++) {
-          const groupJid = task.targets[groupIndex];
+        for (let groupIndex = 0; groupIndex < targets.length; groupIndex++) {
+          const groupJid = targets[groupIndex];
           for (let linkIndex = 0; linkIndex < task.urls.length; linkIndex++) {
             const url = task.urls[linkIndex], preview = task.previews[linkIndex];
             const caption = [task.caption, preview?.title, url].filter(Boolean).join("\n").slice(0, 1800);
@@ -2288,11 +2293,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
               else await entry.sock.sendMessage(groupJid, { text: caption });
               delivered++;
             } catch (error) { failed++; console.warn("[MULTI-LINK] Delivery failed:", error?.message || error); }
-            if (!(groupIndex === task.targets.length - 1 && linkIndex === task.urls.length - 1)) await sleep(4500);
+            if (!(groupIndex === targets.length - 1 && linkIndex === task.urls.length - 1)) await sleep(4500);
           }
-          if (messageId) await api("editMessageText", { chat_id: chatId, message_id: messageId, text: "MULTI-LINK BROADCAST\n\nGroups: " + task.targets.length + "\nLinks: " + task.urls.length + "\nDelivered: " + delivered + "\nFailed: " + failed + "\nProgress: " + Math.round((groupIndex + 1) / task.targets.length * 100) + "%" }).catch(() => {});
+          if (messageId) await api("editMessageText", { chat_id: chatId, message_id: messageId, text: "MULTI-LINK BROADCAST\n\nGroups: " + task.targets.length + "\nLinks: " + task.urls.length + "\nDelivered: " + delivered + "\nFailed: " + failed + "\nProgress: " + Math.round((groupIndex + 1) / targets.length * 100) + "%" }).catch(() => {});
         }
-        await say(chatId, "MULTI-LINK BROADCAST COMPLETE\n\nDelivered: " + delivered + "\nFailed: " + failed + "\nGroups: " + task.targets.length + "\nLinks per group: " + task.urls.length);
+        await say(chatId, "MULTI-LINK BROADCAST COMPLETE\n\nDelivered: " + delivered + "\nFailed: " + failed + "\nGroups: " + targets.length + "\nSuppressed: " + suppressed + "\nLinks per group: " + task.urls.length);
       })().catch((error) => say(chatId, "Multi-link broadcast stopped: " + String(error?.message || error).slice(0, 220)).catch(() => {}));
       return;
     }
