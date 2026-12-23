@@ -1339,6 +1339,13 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         (!state.query || String(group.subject || "").toLowerCase().includes(state.query)) &&
         (!state.adminsOnly || Boolean(own?.admin)) && !state.excluded.includes(group.id);
     });
+    filtered = groups.filter((group) => {
+      const size = group.participants?.length || 0;
+      const own = (group.participants || []).find((p) => String(p.id || "").split(":")[0].split("@")[0] === ownNumber);
+      return size >= state.min && size <= state.max &&
+        (!state.query || String(group.subject || "").toLowerCase().includes(state.query)) &&
+        (!state.adminsOnly || Boolean(own?.admin)) && !state.excluded.includes(group.id);
+    });
     groupTargetStates.set(String(userId), state);
     const rows = filtered.slice(0, 30);
     const selectedSet = new Set(state.selected);
