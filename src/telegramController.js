@@ -1263,6 +1263,113 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     for (let i = 1; i < pages.length; i++) await say(chatId, "COMMANDS · " + (i + 1) + "/" + pages.length + "\n" + pages[i]);
   }
 
+  async function showGroupTargeting(chatId, userId, draft) {
+    const entry = getSession(sessionIdFor(userId));
+    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first with /pair.");
+    let all;
+    try { all = Object.values(await entry.sock.groupFetchAllParticipating() || {}); }
+    catch (error) { return say(chatId, "Could not load joined groups: " + String(error?.message || error).slice(0, 200)); }
+    const ownNumber = String(entry.sock.user.id || "").split(":")[0].split("@")[0];
+    const rows = all.map((group) => {
+      const participants = group.participants || [];
+      const own = participants.find((person) => String(person.id || "").split(":")[0].split("@")[0] === ownNumber);
+      return { id: group.id, subject: group.subject || "Unnamed group", size: participants.length, ownAdmin: Boolean(own?.admin), adminCount: participants.filter((person) => Boolean(person.admin)).length };
+    }).filter((group) =>
+      (!draft.query || group.subject.toLowerCase().includes(draft.query)) &&
+      group.size >= draft.minSize && group.size <= draft.maxSize &&
+      (!draft.adminsOnly || group.ownAdmin) &&
+      !draft.excluded.includes(group.id)
+    );
+    draft.latest = rows;
+    groupTargetDrafts.set(String(userId), draft);
+    const selected = new Set(draft.selected);
+    const visible = rows.slice(0, 30);
+    const body = "ADVANCED GROUP TARGETING\n\nJoined groups: " + all.length + "\nMatching filters: " + rows.length + "\nSelected: " + selected.size + "\nFilters: " + (draft.query || "all names") + " · " + draft.minSize + "–" + draft.maxSize + " members · your-admin-only " + (draft.adminsOnly ? "ON" : "OFF") + "\n\n" +
+      (visible.map((group, index) => (index + 1) + ". " + (selected.has(group.id) ? "☑ " : "") + group.subject + " · " + group.size + " members · " + group.adminCount + " admins" + (group.ownAdmin ? " · You are admin" : "")).join("\n") || "No groups match these filters.") +
+      "\n\nCommands:\n/grouptarget search <name>\n/grouptarget min <members>\n/grouptarget max <members>\n/grouptarget admins\n/grouptarget select 1,2\n/grouptarget all\n/grouptarget exclude 3\n/grouptarget review\n/grouptarget send <message>\n/grouptarget clear";
+    return say(chatId, body, { reply_markup: { inline_keyboard: [[{ text: "Select all matching", callback_data: "grouptarget:all" }, { text: "Review selected", callback_data: "grouptarget:review" }], [{ text: "Clear selection", callback_data: "grouptarget:clear" }]] } });
+  }
+
+  async function handleAdvancedGroupTarget(chatId, userId, raw) {
+    const parts = String(raw || "").trim().split(/\\s+/).filter(Boolean);
+    const action = (parts.shift() || "list").toLowerCase();
+    let draft = groupTargetDrafts.get(String(userId)) || { query: "", minSize: 0, maxSize: 100000, adminsOnly: false, selected: [], excluded: [], latest: [] };
+    if (action === "help") return say(chatId, "ADVANCED GROUP TARGETING\n\n/grouptarget list\n/grouptarget search <group name>\n/grouptarget min <members>\n/grouptarget max <members>\n/grouptarget admins (toggle groups where you are admin)\n/grouptarget select 1,3,5\n/grouptarget all\n/grouptarget exclude 2\n/grouptarget review\n/grouptarget send <message>\n/grouptarget clear\n\nThis audience builder is separate from normal /gcast and /gstatus.");
+    if (action === "clear") {
+      draft = { query: "", minSize: 0, maxSize: 100000, adminsOnly: false, selected: [], excluded: [], latest: [] };
+      groupTargetDrafts.set(String(userId), draft);
+      return showGroupTargeting(chatId, userId, draft);
+    }
+    if (action === "search") { draft.query = parts.join(" ").toLowerCase().slice(0, 80); draft.selected = []; }
+    else if (action === "min" || action === "max") {
+      const value = Number(parts[0]);
+      if (!Number.isInteger(value) || value < 0 || value > 100000 || (action === "max" && value < draft.minSize)) return say(chatId, "Enter a valid member count. Maximum must be at least the minimum.");
+      if (action === "min") draft.minSize = value; else draft.maxSize = value;
+      draft.selected = [];
+    } else if (action === "admins") { draft.adminsOnly = !draft.adminsOnly; draft.selected = []; }
+    else if (action === "select" || action === "exclude") {
+      const indexes = parts.join(" ").split(/[ ,]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= draft.latest.length);
+      if (!indexes.length) return say(chatId, "Use /grouptarget select 1,2 from the latest list.");
+      for (const index of indexes) {
+        const id = draft.latest[index - 1].id;
+        if (action === "select" && !draft.selected.includes(id)) draft.selected.push(id);
+        if (action === "exclude" && !draft.excluded.includes(id)) draft.excluded.push(id);
+      }
+    } else if (action === "all") {
+      draft.selected = draft.latest.slice(0, 200).filter((group) => !draft.excluded.includes(group.id)).map((group) => group.id);
+    } else if (action === "review") {
+      const groups = draft.latest.filter((group) => draft.selected.includes(group.id));
+      return say(chatId, "GROUP TARGET REVIEW\n\nSelected groups: " + groups.length + "\nMembers across groups: " + groups.reduce((sum, group) => sum + group.size, 0) + "\nAdmin count across groups: " + groups.reduce((sum, group) => sum + group.adminCount, 0) + "\n\n" + (groups.map((group, index) => (index + 1) + ". " + group.subject + " · " + group.size + " members").join("\n") || "No groups selected.") + "\n\nUse /grouptarget send <message> to prepare this audience. It will ask for confirmation before sending.");
+    } else if (action === "send") {
+      const groups = draft.latest.filter((group) => draft.selected.includes(group.id));
+      const message = parts.join(" ").trim();
+      if (!groups.length) return say(chatId, "Select groups first with /grouptarget list, then /grouptarget select.");
+      if (!message || message.length > 4000) return say(chatId, "Use /grouptarget send <message> (1–4,000 characters).");
+      pending.set(String(userId), { type: "confirm_campaign", sessionId: sessionIdFor(userId), targets: groups.map((group) => group.id), text: message, groupTargetCampaign: true, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "ADVANCED TARGETED BROADCAST REVIEW\n\nGroups: " + groups.length + "\nMembers across selected groups: " + groups.reduce((sum, group) => sum + group.size, 0) + "\n\n" + groups.map((group) => "• " + group.subject).join("\n") + "\n\nMessage:\n" + message + "\n\nThis is a separate targeted campaign. Standard /gcast and /gstatus are unchanged.", { reply_markup: { inline_keyboard: [[{ text: "Confirm targeted broadcast", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] } });
+    } else if (action !== "list") return say(chatId, "Unknown targeting action. Use /grouptarget help.");
+    return showGroupTargeting(chatId, userId, draft);
+  }
+
+  async function handleCreativeStudio(chatId, userId, raw) {
+    const [action = "help", ...rest] = String(raw || "").trim().split(/\\s+/);
+    const value = rest.join(" ").trim();
+    if (action === "help") return say(chatId, "MEDIA & CREATIVE STUDIO\n\n/creative list · browse saved templates\n/creative add <name> | <copy> · save campaign copy\n/creative use <name> · load a saved template\n/creative delete <name> · delete a template\n\nYou can also attach an image or video when preparing /gcast or /statuspost. Link previews are generated automatically.");
+    if (action === "list") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/templates" });
+    if (action === "add") {
+      const split = value.indexOf("|");
+      if (split < 1) return say(chatId, "Use /creative add <name> | <creative copy>.");
+      const result = await runCampaignRoute("/studio/template/save", chatId, userId, { name: value.slice(0, split).trim(), text: value.slice(split + 1).trim() });
+      if (!result?.ok) return;
+      return say(chatId, "Creative saved: " + result.template.name + ". Use /creative use " + result.template.name + " to load it.");
+    }
+    if (action === "use") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/templateuse " + value });
+    if (action === "delete") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/templatedelete " + value });
+    return say(chatId, "Unknown creative action. Use /creative help.");
+  }
+
+  async function beginStatusSchedule(chatId, userId, rawMinutes, groupJid = null) {
+    const minutes = Number(rawMinutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200) return say(chatId, groupJid ? "Use /groupstatusschedule <minutes> <groupJID>." : "Use /statusschedule <minutes>.");
+    const sessionId = sessionIdFor(userId);
+    const entry = getSession(sessionId);
+    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first.");
+    if (groupJid) {
+      const groups = await entry.sock.groupFetchAllParticipating().catch(() => ({}));
+      if (!groups?.[groupJid]) return say(chatId, "That group is not part of this connected WhatsApp account. Find its JID with /groups.");
+    }
+    pending.set(String(userId), { type: "status_schedule_content", sessionId, groupJid, delayMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
+    return say(chatId, "Send the text or link for your " + (groupJid ? "group status" : "WhatsApp status") + ". I'll show the preview and schedule confirmation before saving it.");
+  }
+
+  async function beginMultiLinkBroadcast(chatId, userId) {
+    const draft = groupTargetDrafts.get(String(userId));
+    const targets = (draft?.selected || []).slice(0, 25);
+    if (!targets.length) return say(chatId, "Select groups first using /grouptarget list and /grouptarget select. Multi-link broadcasting uses its own explicit group selection.");
+    pending.set(String(userId), { type: "multilink_content", sessionId: sessionIdFor(userId), targets, expires: Date.now() + 10 * 60_000 });
+    return say(chatId, "MULTI-LINK BROADCAST\n\nSend 2–5 http/https links, one per line. You can put a short caption on the first line followed by a blank line. I'll build each preview card and ask you to confirm before anything is sent. Selected groups: " + targets.length + ".");
+  }
+
   async function processText(message) {
     const chat = message.chat;
     const user = message.from;
