@@ -2360,7 +2360,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       const targets = task.targets.slice(0, 10);
       const previews = task.previews || [];
       let sent = 0, failed = 0;
-      const progress = await say(chatId, "⚡ MULTI-LINK BROADCAST STARTED\\nGroups: " + targets.length + "\\nLinks per group: " + task.urls.length + "\\nMessages queued: " + (targets.length * task.urls.length) + "\\n\\nSending with paced delivery. You can follow progress here.");
+      const progress = await say(chatId, "⚡ MULTI-LINK BROADCAST STARTED\nGroups: " + targets.length + "\nLinks per group: " + task.urls.length + "\nMessages queued: " + (targets.length * task.urls.length) + "\n\nSending with paced delivery. You can follow progress here.");
       const messageId = progress?.message_id;
       for (let groupIndex = 0; groupIndex < targets.length; groupIndex++) {
         const jid = targets[groupIndex];
