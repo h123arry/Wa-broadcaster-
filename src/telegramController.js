@@ -829,14 +829,14 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function handlePair(chatId, userId) {
-    if (!communityAcknowledged.has(String(userId))) {
-      return say(chatId, "Before pairing, please open the Nexora channel and VOID community links, then tap “I've joined · Continue”. This is a self-confirmation because WhatsApp invite membership cannot be checked by the bot.", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora Channel", url: NEXORA_CHANNEL_URL }], [{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "I've joined · Continue", callback_data: "onboard:continue" }]] } });
-    }
     const sid = sessionIdFor(userId);
     const current = getSession(sid);
     if (current?.status === "connected" && current?.sock?.user && (current.sock.ws?.isOpen === true || current.sock.ws?.readyState === 1)) {
       await say(chatId, "This Telegram account already has a connected WhatsApp session. Use Connection status or Disconnect session.");
       return;
+    }
+    if (!communityAcknowledged.has(String(userId))) {
+      return say(chatId, "Before pairing, please open the Nexora channel and VOID community links, then tap “I've joined · Continue”. This is a self-confirmation because WhatsApp invite membership cannot be checked by the bot.", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora Channel", url: NEXORA_CHANNEL_URL }], [{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "I've joined · Continue", callback_data: "onboard:continue" }]] } });
     }
     pending.set(String(userId), { type: "pair", sessionId: sid, expires: Date.now() + 5 * 60_000 });
     await say(chatId, "Send your WhatsApp number with country code, digits only. Example: 2348012345678\n\nYour pairing code will be sent only in this private Telegram chat. Never share it.");
