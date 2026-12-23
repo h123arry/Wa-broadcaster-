@@ -2761,23 +2761,28 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function initializeTelegram() {
+    console.log("[TELEGRAM INIT] Starting Telegram controller; clearing any configured webhook.");
     let attempt = 0;
     while (!stopped) {
       try {
         await api("deleteWebhook", { drop_pending_updates: false });
+        console.log("[TELEGRAM INIT] Webhook cleared; starting update polling.");
         break;
       } catch (error) {
         attempt++;
         const delay = Math.min(30000, 1000 * (2 ** Math.min(attempt - 1, 5)));
-        console.error("[TELEGRAM INIT] Telegram API unavailable; retrying in " + delay + "ms:", error?.message || error);
+        console.error("[TELEGRAM INIT] Could not clear webhook (attempt " + attempt + "); retrying in " + delay + "ms:", error?.message || error);
         await sleep(delay, undefined, { signal: stopController.signal }).catch(() => {});
       }
     }
     if (stopped) return;
-    await loadReminders();
-    await ownerStateReady;
-    await restoreJoinState().catch((error) => console.error("[JOIN STATE RESTORE]", error?.message || error));
-    await restoreStatusSchedules().catch((error) => console.error("[STATUS SCHEDULE RESTORE]", error?.message || error));
+
+    // Telegram updates must not wait for D1, local reminder files, or cosmetic
+    // bot-menu/profile calls. Those dependencies can be slow or unavailable on
+    // a cold Render start; keeping them ahead of getUpdates leaves the bot deaf.
+    console.log("[TELEGRAM] Control centre polling started.");
+    poll().catch((error) => console.error("[TELEGRAM POLL FATAL]", error?.message || error));
+
     reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
     statusScheduleTimer = setInterval(() => { void runDueStatusSchedules(); }, 15000);
     statusScheduleTimer.unref?.();
@@ -2791,15 +2796,22 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }, 60_000);
     stateCleanupTimer.unref?.();
     reminderTimer.unref?.();
-    await registerTelegramMenu().catch((error) => {
-      console.error("[TELEGRAM MENU] Could not register Telegram commands:", error?.message || error);
-    });
-    await registerTelegramBrand().catch((error) => {
-      console.error("[TELEGRAM BRAND] Could not update Telegram bot profile name/description:", error?.message || error);
-    });
-    if (stopped) return;
-    console.log("[TELEGRAM] Control centre polling started.");
-    poll().catch((error) => console.error("[TELEGRAM]", error?.message || error));
+
+    // Run optional startup work independently so one slow dependency cannot
+    // prevent the other services from becoming available.
+    const startupTasks = [
+      ["reminders", () => loadReminders()],
+      ["owner state", () => ownerStateReady],
+      ["join queue", () => restoreJoinState()],
+      ["status schedules", () => restoreStatusSchedules()],
+      ["Telegram command menu", () => registerTelegramMenu()],
+      ["Telegram bot profile", () => registerTelegramBrand()],
+    ];
+    for (const [name, run] of startupTasks) {
+      Promise.resolve().then(run).catch((error) => {
+        console.error("[TELEGRAM STARTUP] " + name + " initialization failed; command polling remains active:", error?.message || error);
+      });
+    }
   }
 
   initializeTelegram().catch((error) => {
