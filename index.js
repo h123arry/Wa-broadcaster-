@@ -1372,7 +1372,7 @@ telegramController = startTelegramController({ requestPairingForSession, reconne
   const rows = await fs.readdir(SESSIONS_ROOT, { withFileTypes: true }).catch(() => []);
   const ids = [];
   for (const row of rows) {
-    if (!row.isDirectory() || !/^tg_\\d+(?:_[a-zA-Z0-9_-]+)?$/.test(row.name)) continue;
+    if (!row.isDirectory() || !/^tg_\d+(?:_[a-zA-Z0-9_-]+)?$/.test(row.name)) continue;
     try { await fs.access(path.join(SESSIONS_ROOT, row.name, "creds.json")); ids.push(row.name); } catch {}
   }
   return ids;
