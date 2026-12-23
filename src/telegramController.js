@@ -288,6 +288,15 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     { command: "groupsearch", description: "Search your joined groups" },
     { command: "groupinfo", description: "Inspect a WhatsApp group" },
     { command: "groupadmins", description: "List group admins" },
+    { command: "audience", description: "View or select audience segments" },
+    { command: "audienceadd", description: "Import opted-in audience contacts" },
+    { command: "audienceschedule", description: "Schedule an audience campaign" },
+    { command: "templates", description: "Browse saved campaign templates" },
+    { command: "templateadd", description: "Save campaign copy" },
+    { command: "templateuse", description: "Load a campaign template" },
+    { command: "templatedelete", description: "Delete a campaign template" },
+    { command: "mediahealth", description: "Check media processing support" },
+    { command: "mediahelp", description: "Browse media tools" },
     { command: "wa", description: "Run a WhatsApp command" },
     { command: "sessions", description: "List linked WhatsApp sessions" },
     { command: "section", description: "Switch WhatsApp section" },
@@ -1997,7 +2006,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await syncUserCommandMenu(chatId);
       await say(chatId, `✅ WhatsApp is now CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour full command menu is now unlocked. Use /start to open it.`, { reply_markup: menuKeyboard(chatId) }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     } else {
-      await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. If it says logged out, use /pair to create a fresh link.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
+      await syncUserCommandMenu(chatId);
+      await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. If it says logged out, use /pair to create a fresh link.`, { reply_markup: menuKeyboard(chatId) }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     }
   }
 
