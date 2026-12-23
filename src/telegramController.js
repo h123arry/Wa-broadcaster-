@@ -429,6 +429,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         [{ text: "🎯 Advanced Group Targeting", callback_data: "grouptarget" }, { text: "🎨 Creative Studio", callback_data: "creative" }],
         [{ text: "📊 Broadcast Analytics", callback_data: "analytics" }, { text: "🗓 Schedules", callback_data: "scheduled" }],
         [{ text: "🔗 Multi-link Broadcast", callback_data: "multilink" }],
+        [{ text: "🧠 Telegram Command Intelligence", callback_data: "botcommands" }],
         [{ text: "📣 Standard Gcast", callback_data: "campaign" }, { text: "🟢 Group Status", callback_data: "groupstatus" }],
         [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "↻ Reconnect", callback_data: "reconnect" }],
@@ -2029,6 +2030,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (data === "grouptarget") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/grouptarget" });
     if (data === "creative") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/creative" });
     if (data === "multilink") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/multilink" });
+    if (data === "botcommands") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/botcommands" });
     if (data === "audience") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/audience" });
     if (data === "templates") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/templates" });
     if (data === "analytics") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/analytics" });
