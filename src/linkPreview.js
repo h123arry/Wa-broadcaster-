@@ -58,7 +58,7 @@ async function readLimited(response, limit) {
   return Buffer.concat(chunks, size);
 }
 
-export async function fetchLinkPreview(text) {
+async function fetchLinkPreviewUncached(text) {
   const match = String(text || "").match(/https?:\/\/[^\s<>"']+/i);
   if (!match) return null;
   const url = publicHttpUrl(match[0].replace(/[),.!?;]+$/, ""));
@@ -100,4 +100,25 @@ export async function fetchLinkPreview(text) {
   } catch {
     return { url: url.href, title: url.hostname, description: "", imageUrl: null, imageBase64: null };
   }
+}
+
+const previewCache = new Map();
+const previewInflight = new Map();
+
+export async function fetchLinkPreview(text) {
+  const match = String(text || "").match(/https?:\/\/[^\s<>"']+/i);
+  if (!match) return null;
+  const key = match[0].replace(/[),.!?;]+$/, "");
+  const cached = previewCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (previewInflight.has(key)) return previewInflight.get(key);
+  const pending = fetchLinkPreviewUncached(text).then((value) => {
+    if (value) {
+      previewCache.set(key, { value, expiresAt: Date.now() + 120_000 });
+      while (previewCache.size > 8) previewCache.delete(previewCache.keys().next().value);
+    }
+    return value;
+  }).finally(() => previewInflight.delete(key));
+  previewInflight.set(key, pending);
+  return pending;
 }
