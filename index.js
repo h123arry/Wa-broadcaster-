@@ -551,8 +551,8 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
         !(pairingSock?.ws?.isOpen === true || pairingSock?.ws?.readyState === 1)) {
       throw new Error("WhatsApp closed the connection before the pairing request could be sent. Please retry pairing.");
     }
-    // Use Baileys' generated code for this diagnostic release to isolate custom-code rejection.
-    const code = await pairingSock.requestPairingCode(phone);
+    // Use VOID SPAM's branded pairing code.
+    const code = await pairingSock.requestPairingCode(phone, "VOIDSPAM");
     entry.lastPairCode = code;
     entry.pairingCodeIssuedAt = Date.now();
     entry.pairingInFlight = false;
