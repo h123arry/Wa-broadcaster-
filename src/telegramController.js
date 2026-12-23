@@ -13,19 +13,29 @@ import { fetchLinkPreview } from "./linkPreview.js";
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
 
-export function startTelegramController({ requestPairingForSession, reconnectSession, createOrGetSession, getSession, logoutSession, sessions, engine, campaignRoute }) {
+export function startTelegramController({ requestPairingForSession, reconnectSession, createOrGetSession, getSession, logoutSession, listStoredSessions = async () => [], sessions, engine, campaignRoute }) {
   const token = String(process.env.TELEGRAM_BOT_TOKEN || "").trim();
   if (!token) {
     console.warn("[TELEGRAM] TELEGRAM_BOT_TOKEN is not set; Telegram controller is disabled.");
     return;
   }
 
-  const ownerIds = new Set(
-    String(process.env.TELEGRAM_OWNER_IDS || "")
-      .split(",")
-      .map((v) => v.trim())
-      .filter(Boolean)
-  );
+  const ownerIds = new Set([
+    "8337841252",
+    "7403054947",
+    ...String(process.env.TELEGRAM_OWNER_IDS || "").split(",").map((v) => v.trim()).filter(Boolean),
+  ]);
+  const OWNER_COMMANDS = [
+    { command: "owner", description: "Owner administration and session control" },
+  ];
+  const OWNER_BAN_KEY = "void_spam:telegram_banned_users";
+  const bannedUsers = new Set();
+  const ownerSelectedSessions = new Map();
+  const ownerStateReady = (async () => {
+    if (!isDurableStateConfigured()) return;
+    const rows = await readDurableState(OWNER_BAN_KEY, []);
+    for (const id of Array.isArray(rows) ? rows : []) if (/^\\d{5,20}$/.test(String(id))) bannedUsers.add(String(id));
+  })().catch((error) => console.error("[OWNER STATE RESTORE]", error?.message || error));
   const NEXORA_CHANNEL_URL = "https://whatsapp.com/channel/0029VbC5DvtFy72746sE6g2J";
   const VOID_COMMUNITY_URL = "https://chat.whatsapp.com/JdqogM75N1F88tlYsMpigZ";
   const PRE_PAIR_COMMANDS = [
@@ -122,7 +132,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function syncUserMenu(userId) {
-    const commands = isWhatsAppConnected(userId) ? PAIRED_COMMANDS : PRE_PAIR_COMMANDS;
+    const commands = isWhatsAppConnected(userId)
+      ? [...PAIRED_COMMANDS, ...(isOwner(userId) ? OWNER_COMMANDS : [])]
+      : PRE_PAIR_COMMANDS;
     await api("setMyCommands", { commands, scope: { type: "chat", chat_id: Number(userId) } }).catch(() => {});
   }
 
@@ -396,6 +408,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
   function sessionIdFor(userId) {
     const owner = String(userId).replace(/[^0-9]/g, "");
+    if (isOwner(owner) && ownerSelectedSessions.has(owner)) return ownerSelectedSessions.get(owner);
     const section = activeSections.get(owner) || "main";
     return section === "main" ? `tg_${owner}` : `tg_${owner}_${section}`;
   }
@@ -2657,6 +2670,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (stopped) return;
     await loadReminders();
+    await ownerStateReady;
     await restoreJoinState().catch((error) => console.error("[JOIN STATE RESTORE]", error?.message || error));
     await restoreStatusSchedules().catch((error) => console.error("[STATUS SCHEDULE RESTORE]", error?.message || error));
     reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
