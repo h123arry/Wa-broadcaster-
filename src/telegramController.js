@@ -2128,6 +2128,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (data === "pair") return handlePair(chatId, userId);
     if (data === "botcommands") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/botcommands" });
     if (data === "multilink") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/multilink" });
+    if (data === "creative") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/creative" });
+    if (data === "grouptarget") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/grouptarget" });
     if (data === "grouptarget:all") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/grouptarget all" });
     if (data === "grouptarget:review") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/grouptarget review" });
     if (data === "reconnect" || data === "sessions:reconnect") return handleReconnect(chatId, userId);
