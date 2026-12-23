@@ -427,6 +427,92 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     return ownerIds.has(String(userId));
   }
 
+  async function persistBannedUsers() {
+    if (!isDurableStateConfigured()) return false;
+    await writeDurableState(OWNER_BAN_KEY, [...bannedUsers]);
+    return true;
+  }
+
+  async function ownerSessionRows() {
+    const stored = await listStoredSessions().catch(() => []);
+    const ids = new Set([...(Array.isArray(stored) ? stored : []), ...[...sessions.values()].map((entry) => entry.id)]);
+    return [...ids].filter((id) => /^tg_\\d+(?:_[a-zA-Z0-9_-]+)?$/.test(id)).sort().map((id) => {
+      const entry = getSession(id);
+      const match = id.match(/^tg_(\\d+)/);
+      const account = String(entry?.sock?.user?.id || "").split(":")[0].split("@")[0];
+      const status = entry?.status === "connected" && entry?.sock?.user ? "connected" : entry?.status || "saved · not loaded";
+      return { id, telegramId: match?.[1] || "unknown", status, account };
+    });
+  }
+
+  async function handleOwnerCommand(chatId, userId, rawText) {
+    if (!isOwner(userId)) return say(chatId, "This command is reserved for VOID SPAM owners.");
+    await ownerStateReady;
+    const args = String(rawText || "").trim().split(/\\s+/).slice(1);
+    const action = String(args.shift() || "help").toLowerCase();
+    if (action === "help") return say(chatId,
+      "VOID SPAM · OWNER CONSOLE\\n\\n/owner sessions · view every saved and active WhatsApp session\\n/owner use <session_id> · operate through a member's session\\n/owner use reset · return to your own session\\n/owner gstatus · prepare group status from the selected session\\n/owner unlink <session_id> · disconnect and remove a linked session\\n/owner ban <telegram_id> · block bot access\\n/owner unban <telegram_id> · restore bot access\\n/owner bans · list blocked Telegram accounts\\n\\nOwner administration is separate from the normal member feature set.");
+    if (action === "sessions" || action === "list" || action === "status") {
+      const rows = await ownerSessionRows();
+      if (!rows.length) return say(chatId, "No Telegram-linked WhatsApp sessions have been saved yet.");
+      const lines = rows.slice(0, 60).map((row, index) =>
+        (index + 1) + ". " + row.id + "\\n   Telegram: " + row.telegramId + " · " + row.status + (row.account ? " · WhatsApp +" + row.account : "")
+      );
+      return say(chatId, "VOID SPAM · ALL MEMBER SESSIONS\\nTotal: " + rows.length + "\\nSelected for owner actions: " + (ownerSelectedSessions.get(String(userId)) || "your own session") + "\\n\\n" + lines.join("\\n\\n") + "\\n\\nUse /owner use <session_id> to operate through a member's session. Use /owner unlink <session_id> to remove one.");
+    }
+    if (action === "use") {
+      const target = String(args[0] || "").trim();
+      if (target.toLowerCase() === "reset") {
+        ownerSelectedSessions.delete(String(userId));
+        await syncUserMenu(userId);
+        return say(chatId, "Owner session context reset. New commands now use your own WhatsApp session.");
+      }
+      if (!/^tg_\\d+(?:_[a-zA-Z0-9_-]+)?$/.test(target)) return say(chatId, "Use /owner use <session_id>. Get IDs from /owner sessions.");
+      const rows = await ownerSessionRows();
+      if (!rows.some((row) => row.id === target)) return say(chatId, "That session ID is not in the saved Telegram-linked session list.");
+      let entry = getSession(target);
+      if (!entry) entry = await createOrGetSession(target, { autoPromptCli: false });
+      ownerSelectedSessions.set(String(userId), target);
+      await syncUserMenu(userId);
+      return say(chatId, "OWNER SESSION SELECTED\\n\\n" + target + "\\nStatus: " + (entry?.status || "starting") + "\\n\\nYour normal WhatsApp commands now operate through this member's session. Use /owner gstatus to prepare a group status, or /owner use reset to return to your own session.");
+    }
+    if (action === "gstatus") {
+      if (!ownerSelectedSessions.has(String(userId))) return say(chatId, "Select a member session first with /owner use <session_id>.");
+      return handleGroupStatus(chatId, userId);
+    }
+    if (action === "unlink") {
+      const target = String(args[0] || "").trim();
+      if (!/^tg_\\d+(?:_[a-zA-Z0-9_-]+)?$/.test(target)) return say(chatId, "Use /owner unlink <session_id>. Get IDs from /owner sessions.");
+      if (ownerIds.has(target.match(/^tg_(\\d+)/)?.[1] || "")) return say(chatId, "Owner WhatsApp sessions are protected from unlink through this command.");
+      const rows = await ownerSessionRows();
+      if (!rows.some((row) => row.id === target)) return say(chatId, "That session ID is not in the saved Telegram-linked session list.");
+      try {
+        if (!getSession(target)) await createOrGetSession(target, { autoPromptCli: false });
+        await logoutSession(target);
+        for (const [owner, selected] of ownerSelectedSessions) if (selected === target) ownerSelectedSessions.delete(owner);
+        return say(chatId, "Session unlinked and its saved WhatsApp credentials removed: " + target);
+      } catch (error) {
+        return say(chatId, "Could not unlink " + target + ": " + String(error?.message || error).slice(0, 240));
+      }
+    }
+    if (action === "ban" || action === "unban") {
+      const target = String(args[0] || "").trim();
+      if (!/^\\d{5,20}$/.test(target)) return say(chatId, "Use /owner " + action + " <telegram_id>.");
+      if (ownerIds.has(target)) return say(chatId, "Owner accounts cannot be banned through this control.");
+      if (action === "ban") bannedUsers.add(target); else bannedUsers.delete(target);
+      try {
+        const durable = await persistBannedUsers();
+        return say(chatId, action === "ban"
+          ? "Telegram user " + target + " is now blocked from using VOID SPAM." + (durable ? "" : "\\nNote: durable storage is not configured, so this ban lasts only until the service restarts.")
+          : "Telegram user " + target + " has been unblocked." + (durable ? "" : "\\nNote: durable storage is not configured, so this change lasts only until the service restarts."));
+      } catch (error) {
+        return say(chatId, "The access change was applied in memory but could not be saved: " + String(error?.message || error).slice(0, 200));
+      }
+    }
+    if (action === "bans") return say(chatId, "BLOCKED TELEGRAM ACCOUNTS\\n\\n" + ([...bannedUsers].join("\\n") || "No accounts are currently blocked."));
+    return say(chatId, "Unknown owner action. Send /owner help to see the owner controls.");
+  }
+
   async function say(chatId, text, extra = {}) {
     return api("sendMessage", {
       chat_id: chatId,
@@ -1512,8 +1598,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const chatId = chat.id;
     const text = String(message.text || message.caption || "").trim();
     const userKey = String(user.id);
+    await ownerStateReady;
+    if (bannedUsers.has(userKey) && !isOwner(user.id)) return say(chatId, "Access to VOID SPAM has been suspended for this Telegram account. Contact an administrator if you believe this is a mistake.");
     await syncUserMenu(user.id);
     const command = text.split(/\s+/)[0].split("@")[0];
+    if (command === "/owner") return handleOwnerCommand(chatId, user.id, text);
     if (command === "/features") return say(chatId, "VOID SPAM · FEATURE PREVIEW\n\n🔒 Advanced Group Targeting\n🔒 Media & Creative Studio\n🔒 Broadcast Analytics\n🔒 Scheduled Gcast & Group Status\n🔒 Telegram Command Intelligence\n🔒 Multi-Link Broadcasting\n\nPair your WhatsApp to unlock these tools. Your account will get its own private WhatsApp session.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }], [{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (command === "/continue") {
       communityAcknowledged.add(String(user.id));
@@ -2121,6 +2210,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const data = query.data;
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
+    await ownerStateReady;
+    if (bannedUsers.has(String(userId)) && !isOwner(userId)) return say(chatId, "Access to VOID SPAM has been suspended for this Telegram account.");
     await syncUserMenu(userId);
     if (data === "onboard:features") return say(chatId, "VOID SPAM · FEATURE PREVIEW\n\n🔒 Advanced Group Targeting\n🔒 Media & Creative Studio\n🔒 Broadcast Analytics\n🔒 Scheduled Gcast & Group Status\n🔒 Telegram Command Intelligence\n🔒 Multi-Link Broadcasting\n\nPair your WhatsApp to unlock these tools. Your account will get its own private WhatsApp session.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }], [{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (data === "onboard:continue") {
