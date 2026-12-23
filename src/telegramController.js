@@ -1657,6 +1657,26 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const task = pending.get(userKey);
     if (task && task.expires < now) pending.delete(userKey);
 
+    if (task?.type === "status_schedule_content" && task.expires >= now && !text.startsWith("/")) {
+      if (!text || text.length > 7000) return say(chatId, "Status text must contain 1–7,000 characters.");
+      const preview = await fetchLinkPreview(text);
+      pending.set(userKey, { ...task, type: "confirm_status_schedule", text, preview: preview ? { url: preview.url, title: preview.title, description: preview.description } : null, dueAt: Date.now() + task.scheduleInMs, expires: Date.now() + 5 * 60_000 });
+      return showBroadcastPreview(chatId, { mode: task.groupJid ? "scheduled group status" : "scheduled WhatsApp status", text, preview, sessionId: task.sessionId, confirmData: "confirm_status_schedule", confirmLabel: "Confirm schedule" });
+    }
+
+    if (task?.type === "multilink_content" && task.expires >= now && !text.startsWith("/")) {
+      const urls = [...new Set((text.match(/https?:\\/\\/[^\\s<>"']+/gi) || []).map((url) => url.replace(/[),.!?;]+$/, "")))].slice(0, 5);
+      if (urls.length < 2) return say(chatId, "Send at least two valid http/https links, one per line. Maximum five.");
+      const previews = [];
+      for (const url of urls) previews.push(await fetchLinkPreview(url));
+      pending.set(userKey, { ...task, type: "confirm_multilink", urls, previews, expires: Date.now() + 5 * 60_000 });
+      const summary = previews.map((item, index) => (index + 1) + ". " + (item?.title || urls[index]) + "\\n" + urls[index] + (item?.description ? "\\n" + item.description : "")).join("\\n\\n");
+      const firstImage = previews.find((item) => item?.imageUrl);
+      const keyboard = { inline_keyboard: [[{ text: "Confirm multi-link broadcast", callback_data: "confirm_multilink" }, { text: "Cancel", callback_data: "cancel" }]] };
+      if (firstImage?.imageUrl) return api("sendPhoto", { chat_id: chatId, photo: firstImage.imageUrl, caption: styleTelegramText("MULTI-LINK BROADCAST PREVIEW\\n\\nSelected groups: " + task.targets.length + "\\nLinks: " + urls.length + "\\n\\n" + summary).slice(0, 950), reply_markup: styleInlineKeyboard(keyboard) });
+      return say(chatId, "MULTI-LINK BROADCAST PREVIEW\\n\\nSelected groups: " + task.targets.length + "\\nLinks: " + urls.length + "\\n\\n" + summary, { reply_markup: keyboard });
+    }
+
     if (task?.type === "new_section" && task.expires >= now && !text.startsWith("/")) {
       const requested = text.trim().toLowerCase();
       if (!/^[a-z0-9_-]{2,20}$/.test(requested)) return say(chatId, "Use 2–20 letters, numbers, _ or -. Try another session name.");
