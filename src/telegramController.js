@@ -1380,13 +1380,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         (!state.query || String(group.subject || "").toLowerCase().includes(state.query)) &&
         (!state.adminsOnly || Boolean(own?.admin)) && !state.excluded.includes(group.id);
     });
-    filtered = groups.filter((group) => {
-      const size = group.participants?.length || 0;
-      const own = (group.participants || []).find((p) => String(p.id || "").split(":")[0].split("@")[0] === ownNumber);
-      return size >= state.min && size <= state.max &&
-        (!state.query || String(group.subject || "").toLowerCase().includes(state.query)) &&
-        (!state.adminsOnly || Boolean(own?.admin)) && !state.excluded.includes(group.id);
-    });
+
     groupTargetStates.set(String(userId), state);
     const rows = filtered.slice(0, 30);
     const selectedSet = new Set(state.selected);
@@ -2354,7 +2348,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         for (let linkIndex = 0; linkIndex < task.urls.length; linkIndex++) {
           const url = task.urls[linkIndex];
           const preview = previews[linkIndex];
-          const caption = [task.caption, preview?.title, url].filter(Boolean).join("\\n").slice(0, 1800);
+          const caption = [task.caption, preview?.title, url].filter(Boolean).join("\n").slice(0, 1800);
           try {
             if (preview?.imageBase64) await entry.sock.sendMessage(jid, { image: Buffer.from(preview.imageBase64, "base64"), caption });
             else await entry.sock.sendMessage(jid, { text: caption });
@@ -2362,9 +2356,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           } catch (error) { failed++; console.warn("[MULTILINK] Delivery failed:", error?.message || error); }
           if (!(groupIndex === targets.length - 1 && linkIndex === task.urls.length - 1)) await sleep(4000);
         }
-        if (messageId) await api("editMessageText", { chat_id: chatId, message_id: messageId, text: "⚡ MULTI-LINK BROADCAST\\n\\nGroups: " + targets.length + "\\nLinks per group: " + task.urls.length + "\\nDelivered: " + sent + "\\nFailed: " + failed + "\\nProgress: " + Math.round(((groupIndex + 1) / targets.length) * 100) + "%" }).catch(() => {});
+        if (messageId) await api("editMessageText", { chat_id: chatId, message_id: messageId, text: "⚡ MULTI-LINK BROADCAST\n\nGroups: " + targets.length + "\nLinks per group: " + task.urls.length + "\nDelivered: " + sent + "\nFailed: " + failed + "\nProgress: " + Math.round(((groupIndex + 1) / targets.length) * 100) + "%" }).catch(() => {});
       }
-      return say(chatId, "MULTI-LINK BROADCAST COMPLETE\\nDelivered: " + sent + "\\nFailed: " + failed + "\\nGroups: " + targets.length + "\\nLinks: " + task.urls.length);
+      return say(chatId, "MULTI-LINK BROADCAST COMPLETE\nDelivered: " + sent + "\nFailed: " + failed + "\nGroups: " + targets.length + "\nLinks: " + task.urls.length);
     }
     if (data === "confirm_campaign") {
       const task = pending.get(String(userId));
