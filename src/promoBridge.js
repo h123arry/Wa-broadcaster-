@@ -957,7 +957,6 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
       currentItem: "",
       lastGroupName: "",
       errors: [],
-      linkPreview: linkPreview ? { url: linkPreview.url, title: linkPreview.title, description: linkPreview.description, thumbnail: Boolean(linkPreview.imageBase64) } : null,
     };
     liveJobs.set(jobId, job);
 
@@ -1042,6 +1041,7 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
       currentItem: "",
       lastGroupName: "",
       errors: [],
+      linkPreview: linkPreview ? { url: linkPreview.url, title: linkPreview.title, description: linkPreview.description, thumbnail: Boolean(linkPreview.imageBase64) } : null,
     };
     liveJobs.set(jobId, job);
 
