@@ -1688,7 +1688,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (vaultTask?.type === "community_vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
       if (!isOwner(user.id)) { pending.delete(userKey); return say(chatId, "Owner authorization is required for shared vault imports."); }
-      const rawLinks = text.split(/\\s+/).filter(Boolean);
+      const rawLinks = text.split(/\s+/).filter(Boolean);
       if (rawLinks.length > 5000) return say(chatId, "This import contains more than 5,000 entries. Split it into smaller batches; your import prompt is still active.");
       const result = await addCommunityVaultLinks(rawLinks, "owner:" + user.id);
       pending.delete(userKey);
@@ -1705,7 +1705,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return;
     }
     if (text === "/botcommands") {
-      return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\\n\\nADVANCED GROUP TARGETING\\n/grouptarget · search, filter, select, review and broadcast\\n\\nMEDIA & CREATIVE STUDIO\\n/creative · save, browse, preview and load reusable copy\\n\\nBROADCAST ANALYTICS\\n/analytics · delivered, failed, success rate and audience insights\\n\\nSCHEDULING\\n/schedule <minutes> · schedule Gcast\\n/statusschedule <minutes> · schedule WhatsApp status\\n/groupstatusschedule <minutes> <groupJID> · schedule a group status\\n\\nMULTI-LINK BROADCASTING\\n/multilink · send several rich link cards to selected groups\\n\\nUse /help for the full command library.");
+      return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\n\nADVANCED GROUP TARGETING\n/grouptarget · search, filter, select, review and broadcast\n\nMEDIA & CREATIVE STUDIO\n/creative · save, browse, preview and load reusable copy\n\nBROADCAST ANALYTICS\n/analytics · delivered, failed, success rate and audience insights\n\nSCHEDULING\n/schedule <minutes> · schedule Gcast\n/statusschedule <minutes> · schedule WhatsApp status\n/groupstatusschedule <minutes> <groupJID> · schedule a group status\n\nMULTI-LINK BROADCASTING\n/multilink · send several rich link cards to selected groups\n\nUse /help for the full command library.");
     }
     if (text === "/help") {
       await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
@@ -1723,16 +1723,16 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
 
     if (task?.type === "multilink_content" && task.expires >= now && !text.startsWith("/")) {
-      const urls = [...new Set((text.match(/https?:\\/\\/[^\\s<>"']+/gi) || []).map((url) => url.replace(/[),.!?;]+$/, "")))].slice(0, 5);
+      const urls = [...new Set((text.match(/https?:\/\/[^\s<>"']+/gi) || []).map((url) => url.replace(/[),.!?;]+$/, "")))].slice(0, 5);
       if (urls.length < 2) return say(chatId, "Send at least two valid http/https links, one per line. Maximum five.");
       const previews = [];
       for (const url of urls) previews.push(await fetchLinkPreview(url));
       pending.set(userKey, { ...task, type: "confirm_multilink", urls, previews, expires: Date.now() + 5 * 60_000 });
-      const summary = previews.map((item, index) => (index + 1) + ". " + (item?.title || urls[index]) + "\\n" + urls[index] + (item?.description ? "\\n" + item.description : "")).join("\\n\\n");
+      const summary = previews.map((item, index) => (index + 1) + ". " + (item?.title || urls[index]) + "\n" + urls[index] + (item?.description ? "\n" + item.description : "")).join("\n\n");
       const firstImage = previews.find((item) => item?.imageUrl);
       const keyboard = { inline_keyboard: [[{ text: "Confirm multi-link broadcast", callback_data: "confirm_multilink" }, { text: "Cancel", callback_data: "cancel" }]] };
-      if (firstImage?.imageUrl) return api("sendPhoto", { chat_id: chatId, photo: firstImage.imageUrl, caption: styleTelegramText("MULTI-LINK BROADCAST PREVIEW\\n\\nSelected groups: " + task.targets.length + "\\nLinks: " + urls.length + "\\n\\n" + summary).slice(0, 950), reply_markup: styleInlineKeyboard(keyboard) });
-      return say(chatId, "MULTI-LINK BROADCAST PREVIEW\\n\\nSelected groups: " + task.targets.length + "\\nLinks: " + urls.length + "\\n\\n" + summary, { reply_markup: keyboard });
+      if (firstImage?.imageUrl) return api("sendPhoto", { chat_id: chatId, photo: firstImage.imageUrl, caption: styleTelegramText("MULTI-LINK BROADCAST PREVIEW\n\nSelected groups: " + task.targets.length + "\nLinks: " + urls.length + "\n\n" + summary).slice(0, 950), reply_markup: styleInlineKeyboard(keyboard) });
+      return say(chatId, "MULTI-LINK BROADCAST PREVIEW\n\nSelected groups: " + task.targets.length + "\nLinks: " + urls.length + "\n\n" + summary, { reply_markup: keyboard });
     }
 
     if (task?.type === "new_section" && task.expires >= now && !text.startsWith("/")) {
@@ -2336,7 +2336,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       const job = { id, userId: String(userId), sessionId: task.sessionId, groupJid: task.groupJid || null, text: task.text, dueAt: task.dueAt, status: "scheduled", createdAt: new Date().toISOString() };
       scheduledStatusJobs.set(id, job);
       await persistScheduledStatusJobs().catch((error) => console.error("[STATUS SCHEDULE SAVE]", error?.message || error));
-      return say(chatId, "🗓 STATUS SCHEDULED\\n\\nType: " + (job.groupJid ? "Group status" : "WhatsApp status") + "\\nDue: " + new Date(job.dueAt).toLocaleString() + "\\nJob: " + id + "\\nStorage: " + (isDurableStateConfigured() ? "Saved for restart recovery" : "Temporary until this service restarts") + "\\n\\nUse /statusschedules to review pending status jobs.");
+      return say(chatId, "🗓 STATUS SCHEDULED\n\nType: " + (job.groupJid ? "Group status" : "WhatsApp status") + "\nDue: " + new Date(job.dueAt).toLocaleString() + "\nJob: " + id + "\nStorage: " + (isDurableStateConfigured() ? "Saved for restart recovery" : "Temporary until this service restarts") + "\n\nUse /statusschedules to review pending status jobs.");
     }
     if (data === "confirm_multilink") {
       const task = pending.get(String(userId));
