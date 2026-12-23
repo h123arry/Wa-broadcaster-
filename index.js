@@ -104,15 +104,19 @@ async function getOrRestoreSession(rawSessionId = defaultSessionId) {
 }
 
 async function waitForPairingReady(entry, timeoutMs = 45000) {
-  if (entry?.pairingReady) return true;
-  if (!entry?.pairingReadyPromise) return false;
-  let timeout;
-  const ready = await Promise.race([
-    entry.pairingReadyPromise.then(() => true),
-    new Promise((resolve) => { timeout = setTimeout(() => resolve(false), timeoutMs); }),
-  ]);
-  clearTimeout(timeout);
-  return Boolean(ready && entry.pairingReady);
+  if (!entry?.sock) return false;
+  const sock = entry.sock;
+  const generation = entry.socketGeneration;
+  const deadline = Date.now() + timeoutMs;
+  // Baileys can emit connection="connecting" before its WebSocket is open.
+  // Do not request a pairing code until the actual transport is ready.
+  while (Date.now() < deadline) {
+    if (entry.sock !== sock || entry.socketGeneration !== generation || entry.status === "logged_out") return false;
+    const socketOpen = sock.ws?.isOpen === true || sock.ws?.readyState === 1;
+    if (entry.pairingReady && socketOpen) return true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
 }
 
 const sessionCreationLocks = new Map();
