@@ -1400,7 +1400,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const input = String(raw || "").trim();
     const [action, ...rest] = input.split(/\s+/);
     const nameOrBody = rest.join(" ").trim();
-    if (!action || action === "help") return say(chatId, "VOID SPAM · MEDIA & CREATIVE STUDIO\n\n/creative list · browse saved copy\n/creative add <name> | <caption or campaign copy>\n/creative preview <name> · inspect a saved creative\n/creative use <name> · load it for your next campaign\n/creative delete <name>\n\nAttach an image or video directly to /gcast or /statuspost to use it in a campaign. Link thumbnails are fetched automatically.");
+    if (!action || action === "help") return say(chatId, "VOID SPAM · MEDIA & CREATIVE STUDIO\n\n/creative list · browse saved copy\n/creative add <name> | <caption or campaign copy>\n/creative preview <name> · inspect a saved creative\n/creative use <name> · load it for your next campaign\n/creative delete <name>\n\nAttach an image or video directly to /gcast or /statuspost. Use /mediahealth and /mediahelp for media processing tools. Link thumbnails are fetched automatically.");
     if (action === "list") {
       const result = await runCampaignRoute("/studio/template/list", chatId, userId);
       if (!result?.ok) return;
@@ -1732,10 +1732,13 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       for (const url of urls) previews.push(await fetchLinkPreview(url));
       pending.set(userKey, { ...task, type: "confirm_multilink", urls, previews, expires: Date.now() + 5 * 60_000 });
       const summary = previews.map((item, index) => (index + 1) + ". " + (item?.title || urls[index]) + "\n" + urls[index] + (item?.description ? "\n" + item.description : "")).join("\n\n");
-      const firstImage = previews.find((item) => item?.imageUrl);
       const keyboard = { inline_keyboard: [[{ text: "Confirm multi-link broadcast", callback_data: "confirm_multilink" }, { text: "Cancel", callback_data: "cancel" }]] };
-      if (firstImage?.imageUrl) return api("sendPhoto", { chat_id: chatId, photo: firstImage.imageUrl, caption: styleTelegramText("MULTI-LINK BROADCAST PREVIEW\n\nSelected groups: " + task.targets.length + "\nLinks: " + urls.length + "\n\n" + summary).slice(0, 950), reply_markup: styleInlineKeyboard(keyboard) });
-      return say(chatId, "MULTI-LINK BROADCAST PREVIEW\n\nSelected groups: " + task.targets.length + "\nLinks: " + urls.length + "\n\n" + summary, { reply_markup: keyboard });
+      for (let index = 0; index < previews.length; index++) {
+        const item = previews[index];
+        if (!item?.imageUrl) continue;
+        await api("sendPhoto", { chat_id: chatId, photo: item.imageUrl, caption: styleTelegramText((item.title || "Link " + (index + 1)) + "\n" + urls[index] + (item.description ? "\n" + item.description : "")).slice(0, 950) }).catch((error) => console.warn("[MULTILINK PREVIEW]", error?.message || error));
+      }
+      return say(chatId, "MULTI-LINK BROADCAST PREVIEW\n\nSelected groups: " + task.targets.length + "\nLinks: " + urls.length + "\n\n" + summary + "\n\nReview each thumbnail above, then confirm.", { reply_markup: keyboard });
     }
 
     if (task?.type === "new_section" && task.expires >= now && !text.startsWith("/")) {
