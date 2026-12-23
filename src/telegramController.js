@@ -1946,7 +1946,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await syncUserMenu(chatId);
       await say(chatId, `✅ WhatsApp is now CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour full VOID SPAM command centre is now unlocked. Send /start to open it.`, { reply_markup: menuKeyboard(chatId) }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     } else {
-      await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. If it says logged out, use /pair to create a fresh link.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
+      await syncUserMenu(chatId);
+      await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. Pair again to unlock the command centre.`, { reply_markup: menuKeyboard(chatId) }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     }
   }
 
@@ -1969,7 +1970,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
   async function handleStatus(chatId, userId) {
     const entry = getSession(sessionIdFor(userId));
-    if (!entry) return say(chatId, "No WhatsApp session yet. Choose Pair WhatsApp to get started.");
+    if (!entry) return showWelcome(chatId);
     const connected = entry.status === "connected" && Boolean(entry.sock?.user) && (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1);
     if (!connected) return say(chatId, "WhatsApp is not paired yet. Join the community or follow Nexora, then pair your WhatsApp to unlock the command centre.", { reply_markup: menuKeyboard(userId) });
     await say(chatId, `WhatsApp: CONNECTED\nSession: ${entry.id}\nAccount: ${entry.sock?.user?.id || "Linked"}\nPrefix: !`, { reply_markup: menuKeyboard(userId) });
