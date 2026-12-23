@@ -162,7 +162,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           { sessionId: job.sessionId, createOrGetSession });
         job.status = "sent";
         job.sentAt = new Date().toISOString();
-        await say(Number(job.userId), "🗓 Scheduled " + (job.groupJid ? "group status" : "WhatsApp status") + " published. Job: " + job.id);
+        await say(Number(job.userId), "🗓 Scheduled " + (job.groupStatusAll || job.groupJid ? "group status" : "WhatsApp status") + " published. Job: " + job.id);
       } catch (error) {
         job.status = "failed";
         job.error = String(error?.message || error).slice(0, 220);
@@ -1973,7 +1973,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (text === "/statusschedules") {
       const rows = [...scheduledStatusJobs.values()].filter((job) => job.userId === String(user.id) && job.status === "scheduled").sort((a, b) => a.dueAt - b.dueAt);
-      return say(chatId, "SCHEDULED STATUS JOBS · " + rows.length + "\n\n" + (rows.map((job) => job.id + " · " + new Date(job.dueAt).toLocaleString() + " · " + (job.groupStatusAll ? "Group status · all groups" : job.groupJid ? "Group status" : "WhatsApp status")).join("\n") || "No pending schedules.") + "\n\nCancel with /statusschedulecancel <job_id>.");
+      return say(chatId, "SCHEDULED STATUS JOBS · " + rows.length + "\n\n" + (rows.map((job) => job.id + " · " + new Date(job.dueAt).toLocaleString() + " · " + (job.groupStatusAll ? "Group status · all groups" : job.groupStatusAll ? "Group status · all groups" : job.groupJid ? "Group status" : "WhatsApp status")).join("\n") || "No pending schedules.") + "\n\nCancel with /statusschedulecancel <job_id>.");
     }
     if (text.startsWith("/statusschedulecancel ")) {
       const id = text.slice("/statusschedulecancel ".length).trim();
@@ -2266,7 +2266,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       scheduledStatusJobs.set(id, job);
       try { await persistStatusSchedules(); }
       catch (error) { scheduledStatusJobs.delete(id); return say(chatId, "Schedule could not be saved, so it was not armed: " + String(error?.message || error).slice(0, 200)); }
-      return say(chatId, "STATUS SCHEDULED\n\nType: " + (job.groupJid ? "Group status" : "WhatsApp status") + "\nDue: " + new Date(job.dueAt).toLocaleString() + "\nJob: " + id + "\nStorage: " + (isDurableStateConfigured() ? "restart-recoverable" : "temporary until service restart") + "\nUse /statusschedules to review or /statusschedulecancel " + id + " to cancel.");
+      return say(chatId, "STATUS SCHEDULED\n\nType: " + (job.groupStatusAll ? "Group status · all groups" : job.groupJid ? "Group status" : "WhatsApp status") + "\nDue: " + new Date(job.dueAt).toLocaleString() + "\nJob: " + id + "\nStorage: " + (isDurableStateConfigured() ? "restart-recoverable" : "temporary until service restart") + "\nUse /statusschedules to review or /statusschedulecancel " + id + " to cancel.");
     }
     if (data === "confirm_multilink") {
       const task = pending.get(String(userId));
@@ -2309,7 +2309,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (data === "statusschedules") {
       const rows = [...scheduledStatusJobs.values()].filter((job) => job.userId === String(userId) && job.status === "scheduled").sort((a, b) => a.dueAt - b.dueAt);
-      return say(chatId, "SCHEDULED STATUS JOBS · " + rows.length + "\n\n" + (rows.map((job) => job.id + " · " + new Date(job.dueAt).toLocaleString() + " · " + (job.groupJid ? "Group status" : "WhatsApp status")).join("\n") || "No pending status schedules.") + "\n\nCancel with /statusschedulecancel <job_id>.");
+      return say(chatId, "SCHEDULED STATUS JOBS · " + rows.length + "\n\n" + (rows.map((job) => job.id + " · " + new Date(job.dueAt).toLocaleString() + " · " + (job.groupStatusAll ? "Group status · all groups" : job.groupJid ? "Group status" : "WhatsApp status")).join("\n") || "No pending status schedules.") + "\n\nCancel with /statusschedulecancel <job_id>.");
     }
     if (["confirm_status", "confirm_group_status", "confirm_dm"].includes(data)) {
       const task = pending.get(String(userId));
