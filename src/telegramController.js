@@ -1340,7 +1340,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function handleCreativeStudio(chatId, userId, raw) {
     const [action = "help", ...rest] = String(raw || "").trim().split(/\s+/);
     const value = rest.join(" ").trim();
-    if (action === "help") return say(chatId, "MEDIA & CREATIVE STUDIO\n\n/creative list · browse saved templates\n/creative add <name> | <copy> · save campaign copy\n/creative use <name> · load a saved template\n/creative delete <name> · delete a template\n\nYou can also attach an image or video when preparing /gcast or /statuspost. Link previews are generated automatically.");
+    if (action === "help") return say(chatId, "MEDIA & CREATIVE STUDIO\n\n/creative list · browse saved templates\n/creative add <name> | <copy> · save campaign copy\n/creative use <name> · load a saved template\n/creative delete <name> · delete a template\n\nFor media campaigns, open /gcast or /statuspost and attach a photo or video. Link previews are generated automatically.", { reply_markup: { inline_keyboard: [[{ text: "Saved creatives", callback_data: "templates" }], [{ text: "Create a Gcast with media", callback_data: "campaign" }, { text: "Create a status with media", callback_data: "statuspost" }]] } });
     if (action === "list") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/templates" });
     if (action === "add") {
       const split = value.indexOf("|");
@@ -1361,9 +1361,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const entry = getSession(sessionId);
     if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first.");
     const groups = Object.values(await entry.sock.groupFetchAllParticipating().catch(() => ({})) || {}).filter((group) => typeof group.id === "string" && group.id.endsWith("@g.us"));
-    if (!groups.length) return say(chatId, "No joined WhatsApp groups are available for scheduled Gcast.");
-    pending.set(String(userId), { type: "schedule_gcast_content", sessionId, targets: groups.map((group) => group.id), groupNames: groups.slice(0, 20).map((group) => group.subject || "Unnamed group"), delayMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
-    return say(chatId, "SCHEDULED GCAST\n\nJoined groups: " + groups.length + "\nScheduled in: " + minutes + " minute(s)\n\nSend your message or link. A preview and confirmation will appear before the schedule is saved.");
+    const selected = groupTargetDrafts.get(String(userId))?.selected || [];
+    const targets = selected.length ? groups.filter((group) => selected.includes(group.id)).map((group) => group.id) : groups.map((group) => group.id);
+    if (!targets.length) return say(chatId, "No joined groups are available for scheduled Gcast.");
+    pending.set(String(userId), { type: "schedule_gcast_content", sessionId, targets, delayMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
+    return say(chatId, "SCHEDULED GCAST\n\nTarget groups: " + targets.length + (selected.length ? " · from your Advanced Group Targeting selection" : " · all joined groups") + "\nScheduled in: " + minutes + " minute(s)\n\nSend your message or link. A preview and confirmation will appear before the schedule is saved.");
   }
 
   async function beginStatusSchedule(chatId, userId, rawMinutes, groupJid = null) {
