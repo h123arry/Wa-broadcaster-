@@ -191,7 +191,8 @@ async function createOrGetSessionUnlocked(rawSessionId = "default", { autoPrompt
       const sock = makeWASocket({
         auth: state,
         logger: pino({ level: "silent" }),
-        browser: Browsers.ubuntu("Chrome"),
+        browser: Browsers.macOS("Chrome"),
+        printQRInTerminal: false,
         connectTimeoutMs: 60000,
         defaultQueryTimeoutMs: 60000,
         keepAliveIntervalMs: 15000,
@@ -543,7 +544,14 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
     if (!pairingReady || !entry.sock?.requestPairingCode) {
       throw new Error("WhatsApp did not emit its pairing-ready event within 45 seconds. No pairing code was requested.");
     }
-    const code = await entry.sock.requestPairingCode(phone, "VOIDSPAM");
+    // Allow the WhatsApp Web handshake to settle before sending the pairing IQ.
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    if (entry.sock !== entry.sock || entry.status === "logged_out" ||
+        !(entry.sock?.ws?.isOpen === true || entry.sock?.ws?.readyState === 1)) {
+      throw new Error("WhatsApp closed the connection before the pairing request could be sent. Please retry pairing.");
+    }
+    // Use Baileys' generated code for this diagnostic release to isolate custom-code rejection.
+    const code = await entry.sock.requestPairingCode(phone);
     entry.lastPairCode = code;
     entry.pairingCodeIssuedAt = Date.now();
     entry.pairingInFlight = false;
