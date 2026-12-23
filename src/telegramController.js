@@ -1931,11 +1931,15 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return say(chatId, "Status schedule cancelled: " + id);
     }
     if (text === "/analytics") {
-      const history = await runCampaignRoute("/campaign/history", chatId, user.id);
-      if (!history?.ok) return;
-      const result = await runCampaignRoute("/studio/analytics", chatId, user.id, { history: history.history || [] });
-      if (!result?.ok) return;
-      return say(chatId, "CAMPAIGN PERFORMANCE INTELLIGENCE\n\nCampaigns: " + result.campaigns + "\nRecipients processed: " + result.total + "\nDelivered: " + result.sent + "\nFailed: " + result.failed + "\nSuccess rate: " + result.successRate + "%\n\nAudience records: " + result.audience + "\nEligible audience: " + result.eligibleAudience + "\nAudience tags: " + result.tags + "\nSaved templates: " + result.templates + "\n\nUse /jobs for the live campaign monitor and /chistory for individual history.");
+      const history = await campaignRoute("/campaign/history", {}, { sessionId: sessionIdFor(user.id), createOrGetSession }).catch(() => null);
+      const result = await campaignRoute("/studio/analytics", { history: history?.history || [] }, { sessionId: sessionIdFor(user.id), createOrGetSession }).catch(() => null);
+      const groupJobs = await campaignRoute("/jobs/recent", {}, { sessionId: sessionIdFor(user.id), createOrGetSession }).catch(() => ({ jobs: [] }));
+      if (!result) return say(chatId, "Analytics are temporarily unavailable. Try again shortly.");
+      const recentGroups = (groupJobs?.jobs || []).slice(0, 8).map((job) =>
+        String(job.type || "GCAST").toUpperCase() + " · " + String(job.status || "unknown").toUpperCase() +
+        " · " + Number(job.sent || 0) + "/" + Number(job.total || 0) + " delivered · " + Number(job.failed || 0) + " failed"
+      ).join("\\n");
+      return say(chatId, "BROADCAST PERFORMANCE INTELLIGENCE\\n\\nCAMPAIGN ANALYTICS\\nCampaigns: " + result.campaigns + "\\nRecipients processed: " + result.total + "\\nDelivered: " + result.sent + "\\nFailed: " + result.failed + "\\nSuccess rate: " + result.successRate + "%\\n\\nAUDIENCE & CREATIVE\\nAudience records: " + result.audience + "\\nEligible audience: " + result.eligibleAudience + "\\nAudience tags: " + result.tags + "\\nSaved templates: " + result.templates + "\\n\\nRECENT GROUP BROADCASTS\\n" + (recentGroups || "No group broadcasts recorded in this running session.") + "\\n\\nUse /jobs for live campaign progress and /chistory for campaign history.");
     }
     await say(chatId, "Use the menu below to control your WhatsApp session.", { reply_markup: menuKeyboard() });
   }
