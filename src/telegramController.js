@@ -919,11 +919,20 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
   async function handleReconnect(chatId, userId, forcedSessionId = null) {
     const sid = forcedSessionId || sessionIdFor(userId);
-    const entry = getSession(sid);
-    if (!entry) return say(chatId, "No saved session is loaded for " + sectionLabel(sid, userId) + ". If it was paired before, check session storage; otherwise use Pair WhatsApp once.");
-    if (entry.status === "logged_out") return say(chatId, "WhatsApp has revoked this linked session. Reconnect cannot revive revoked credentials. Use Pair WhatsApp only for this session to create a new link.");
+    if (!forcedSessionId) {
+      const saved = ownedSessions(userId).filter((row) => row.status !== "logged_out");
+      if (saved.length > 1) {
+        return say(chatId, "Which saved WhatsApp session should I reconnect?", { reply_markup: { inline_keyboard: [
+          ...saved.slice(0, 20).map((row) => [{ text: sectionLabel(row.id, userId) + (row.status === "connected" ? " · Connected" : " · Reconnect"), callback_data: "reconnect:session:" + row.id }]),
+          [{ text: "Cancel", callback_data: "nav:sessions" }]
+        ] } });
+      }
+      if (saved.length === 1) return handleReconnect(chatId, userId, saved[0].id);
+    }
     if (typeof reconnectSession !== "function") return say(chatId, "Reconnect is temporarily unavailable.");
-    await say(chatId, "↻ Reconnecting your saved WhatsApp session… Existing credentials will be reused; no new pairing code will be requested.");
+    const entry = getSession(sid);
+    if (entry?.status === "logged_out") return say(chatId, "WhatsApp has revoked this linked session. Reconnect cannot revive revoked credentials. Use Pair WhatsApp only for this session to create a new link.");
+    await say(chatId, "↻ Reconnecting " + sectionLabel(sid, userId) + "… I’m loading its saved WhatsApp credentials and restoring the connection. No new pairing code will be requested.");
     try {
       const result = await reconnectSession(sid);
       return say(chatId, "Reconnect started for " + sectionLabel(sid, userId) + ". Current state: " + String(result.status || "connecting").toUpperCase() + ". Use /status to confirm when WhatsApp is online.", { reply_markup: menuKeyboard() });
@@ -2291,6 +2300,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (data === "vault:clear") { communityVaultSelections.delete(String(userId)); return showCommunityVault(chatId, userId); }
     if (data === "pair") return handlePair(chatId, userId);
     if (data === "reconnect" || data === "sessions:reconnect") return handleReconnect(chatId, userId);
+    if (data.startsWith("reconnect:session:")) {
+      const target = data.slice("reconnect:session:".length);
+      if (!ownedSessions(userId).some((row) => row.id === target)) return say(chatId, "That session is not available in your account.");
+      return handleReconnect(chatId, userId, target);
+    }
     if (data === "statuspost") return handleStatusPost(chatId, userId);
     if (data === "groupstatus") return handleGroupStatus(chatId, userId);
     if (data === "message") return handleDirectMessage(chatId, userId);
