@@ -1368,7 +1368,15 @@ server.listen(PORT, "0.0.0.0", () => {
   console.log(`[TG BRIDGE] listening on 0.0.0.0:${PORT}`);
 });
 
-telegramController = startTelegramController({ requestPairingForSession, reconnectSession: reconnectWhatsAppSession, createOrGetSession, getSession, logoutSession: logoutWhatsAppSession, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
+telegramController = startTelegramController({ requestPairingForSession, reconnectSession: reconnectWhatsAppSession, createOrGetSession, getSession, logoutSession: logoutWhatsAppSession, listStoredSessions: async () => {
+  const rows = await fs.readdir(SESSIONS_ROOT, { withFileTypes: true }).catch(() => []);
+  const ids = [];
+  for (const row of rows) {
+    if (!row.isDirectory() || !/^tg_\\d+(?:_[a-zA-Z0-9_-]+)?$/.test(row.name)) continue;
+    try { await fs.access(path.join(SESSIONS_ROOT, row.name, "creds.json")); ids.push(row.name); } catch {}
+  }
+  return ids;
+}, sessions, engine, campaignRoute: (route, payload, ctx) => handlePromoRoute(route, payload, ctx) });
 
 let shuttingDown = false;
 function shutdown(signal) {
