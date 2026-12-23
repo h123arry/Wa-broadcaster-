@@ -1092,8 +1092,22 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
   if (reqUrl === "/job/status") {
     const jobId = String(payload.jobId || "");
     const job = liveJobs.get(jobId);
-    if (!job) return { ok: false, error: "Job not found" };
+    if (!job || job.sessionId !== sessionId) return { ok: false, error: "Job not found" };
     return { ok: true, job };
+  }
+
+  if (reqUrl === "/jobs/recent") {
+    const jobs = [...liveJobs.values()]
+      .filter((job) => job.sessionId === sessionId)
+      .sort((a, b) => String(b.jobId).localeCompare(String(a.jobId)))
+      .slice(0, 20)
+      .map((job) => ({
+        jobId: job.jobId, type: job.type, status: job.status, total: job.total,
+        processed: job.processed, sent: job.sent, failed: job.failed,
+        currentItem: job.currentItem || "", startedAt: job.startedAt || null,
+        linkPreview: job.linkPreview || null,
+      }));
+    return { ok: true, jobs };
   }
 
   if (reqUrl === "/job/stop") {
