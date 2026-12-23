@@ -8,6 +8,7 @@ import { addVaultLinks, listVaultLinks, addCommunityVaultLinks, listCommunityVau
 import { BRAND_NAME, styleInlineKeyboard, styleTelegramText } from "./telegramPresentation.js";
 import { isDurableStateConfigured, readDurableState, writeDurableState } from "./durableStateStore.js";
 import { getCampaignSnapshot } from "./promoBridge.js";
+import { fetchLinkPreview } from "./linkPreview.js";
 
 const MAX_JOIN_BATCH = 200;
 const JOIN_DELAY_MS = 4000;
@@ -199,6 +200,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       const text = method === "sendPhoto" ? payload.caption : payload.text;
       context.messages.push({
         text: String(text || "").slice(0, 3900),
+        photo: method === "sendPhoto" ? String(payload.photo || "") : null,
         reply_markup: payload.reply_markup || null,
         kind: method === "sendPhoto" ? "photo" : "text",
       });
@@ -237,6 +239,46 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       ...extra,
       ...(extra.reply_markup ? { reply_markup: styleInlineKeyboard(extra.reply_markup) } : {}),
     });
+  }
+
+  function groupBroadcastSummary(groups) {
+    const list = Array.isArray(groups) ? groups : [];
+    const admins = list.reduce((sum, group) => sum + (group.participants || []).filter((participant) => Boolean(participant.admin)).length, 0);
+    return { groupCount: list.length, adminCount: admins, names: list.slice(0, 3).map((group) => String(group.subject || "WhatsApp group").slice(0, 48)) };
+  }
+
+  async function showBroadcastPreview(chatId, { mode, text, preview, media, sessionId, groupSummary, confirmData, confirmLabel }) {
+    const details = [
+      "⚡ VOID SPAM · " + mode.toUpperCase() + " PREVIEW",
+      "",
+      "Session: " + String(sessionId || "main").replace(/^tg_[0-9]+_?/, ""),
+      groupSummary ? "Groups: " + groupSummary.groupCount + " · Admins: " + groupSummary.adminCount : "Destination: WhatsApp Status",
+      groupSummary?.names?.length ? "Groups include: " + groupSummary.names.join(" · ") : "",
+      preview ? "Link: " + preview.url : "",
+      preview ? "Title: " + (preview.title || "Link preview") : "",
+      preview?.description ? preview.description : "",
+      "",
+      "Content:",
+      text || (media?.mediaType ? "[" + media.mediaType + " attachment]" : "[Link preview]"),
+      "",
+      "Confirm only if the preview and destination look right."
+    ].filter(Boolean).join("\n");
+    const reply_markup = { inline_keyboard: [[{ text: confirmLabel, callback_data: confirmData }, { text: "Cancel", callback_data: "cancel" }]] };
+    if (preview?.imageUrl) {
+      try {
+        return await api("sendPhoto", { chat_id: chatId, photo: preview.imageUrl, caption: styleTelegramText(details).slice(0, 950), reply_markup: styleInlineKeyboard(reply_markup) });
+      } catch (error) {
+        console.warn("[LINK PREVIEW] Telegram thumbnail delivery failed:", error?.message || error);
+      }
+    }
+    return say(chatId, details, { reply_markup });
+  }
+
+  async function resolveBroadcastContent(text, media) {
+    if (media) return { media, preview: null };
+    const preview = await fetchLinkPreview(text);
+    const resolvedMedia = preview?.imageBase64 ? { mediaBase64: preview.imageBase64, mediaType: "image" } : null;
+    return { media: resolvedMedia, preview };
   }
 
   async function getTelegramMedia(message) {
@@ -671,8 +713,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       const groups = Object.values(await entry.sock.groupFetchAllParticipating());
       const eligible = groups.filter((g) => typeof g?.id === "string" && g.id.endsWith("@g.us"));
       if (!eligible.length) return say(chatId, "This WhatsApp session has no joined groups available.");
-      pending.set(String(userId), { type: "gstatus_content", sessionId: sid, groupCount: eligible.length, expires: Date.now() + 5 * 60_000 });
-      return say(chatId, "👥 VOID SPAM · GROUP STATUS\n\nConnected session: " + sectionLabel(sid, userId) + "\nEligible joined groups: " + eligible.length + "\n\nSend the status text or attach one photo/video with an optional caption. It will be prepared for all groups joined by this session. You'll review before publishing.");
+      const groupSummary = groupBroadcastSummary(eligible);
+      pending.set(String(userId), { type: "gstatus_content", sessionId: sid, groupCount: eligible.length, groupSummary, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "👥 VOID SPAM · GROUP STATUS\n\nConnected session: " + sectionLabel(sid, userId) + "\nEligible joined groups: " + eligible.length + "\nAdmins across groups: " + groupSummary.adminCount + "\n\nSend the status text or attach one photo/video. You'll see the thumbnail and group summary before publishing.");
     } catch (error) {
       return say(chatId, "Could not load groups: " + String(error.message || error).slice(0, 250));
     }
@@ -692,8 +735,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const groups = Object.values(await entry.sock.groupFetchAllParticipating().catch(() => ({})) || {});
     const eligible = groups.filter((g) => typeof g?.id === "string" && g.id.endsWith("@g.us"));
     if (!eligible.length) return say(chatId, "This WhatsApp session has no joined groups available for Gcast.");
-    pending.set(String(userId), { type: "gcast_content", sessionId: sid, groupCount: eligible.length, expires: Date.now() + 5 * 60_000 });
-    return say(chatId, "📣 VOID SPAM · GCAST\n\nConnected session: " + sectionLabel(sid, userId) + "\nEligible joined groups: " + eligible.length + "\n\nSend your message, or attach one photo/video with an optional caption. No group IDs or recipient lists are needed. I'll show a final review before anything is sent.");
+    const groupSummary = groupBroadcastSummary(eligible);
+    pending.set(String(userId), { type: "gcast_content", sessionId: sid, groupCount: eligible.length, groupSummary, expires: Date.now() + 5 * 60_000 });
+    return say(chatId, "📣 VOID SPAM · GCAST\n\nConnected session: " + sectionLabel(sid, userId) + "\nEligible joined groups: " + eligible.length + "\nAdmins across groups: " + groupSummary.adminCount + "\n\nSend your message or attach a photo/video. You'll see the link thumbnail and group summary before confirming.");
   }
 
   async function runCampaignRoute(route, chatId, userId, payload = {}, forcedSessionId = null) {
@@ -1371,16 +1415,20 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
       if (vaultTask.type === "status_content") {
         if (!text && !media) return say(chatId, "Send status text or attach a photo/video.");
-        pending.set(userKey, { type: "confirm_status", sessionId: vaultTask.sessionId, text, ...(media || {}), expires: Date.now() + 5 * 60_000 });
-        return say(chatId, "READY TO PUBLISH WHATSAPP STATUS\n\n" + (text || "[Media attachment]") + "\n\nPublish this to your normal WhatsApp Status?", { reply_markup: { inline_keyboard: [[{ text: "Publish status", callback_data: "confirm_status" }, { text: "Cancel", callback_data: "cancel" }]] } });
+        const resolved = await resolveBroadcastContent(text, media);
+        const taskMedia = resolved.media || {};
+        pending.set(userKey, { type: "confirm_status", sessionId: vaultTask.sessionId, text, ...taskMedia, linkPreview: resolved.preview, expires: Date.now() + 5 * 60_000 });
+        return showBroadcastPreview(chatId, { mode: "WHATSAPP STATUS", text, media: media || taskMedia, preview: resolved.preview, sessionId: vaultTask.sessionId, confirmData: "confirm_status", confirmLabel: "Publish status" });
       }
       if (["gcast_content", "gstatus_content"].includes(vaultTask.type)) {
         if (!text && !media) return say(chatId, "Send message text or attach a photo/video.");
         if (text.length > 4000) return say(chatId, "Message must be 4,000 characters or fewer.");
         const statusMode = vaultTask.type === "gstatus_content";
         const type = statusMode ? "confirm_gstatus_all" : "confirm_gcast_all";
-        pending.set(userKey, { type, sessionId: vaultTask.sessionId, text, ...(media || {}), groupCount: vaultTask.groupCount, expires: Date.now() + 5 * 60_000 });
-        return say(chatId, (statusMode ? "READY TO PUBLISH GROUP STATUS" : "READY TO START GCAST") + "\n\nJoined groups: " + vaultTask.groupCount + "\nContent: " + (text || "[Media attachment]") + "\nMedia: " + (media?.mediaType || "text") + "\n\nThis action targets groups currently joined by the active WhatsApp session. Confirm to start?", { reply_markup: { inline_keyboard: [[{ text: statusMode ? "Publish to all groups" : "Send to all groups", callback_data: statusMode ? "confirm_gstatus_all" : "confirm_gcast_all" }, { text: "Cancel", callback_data: "cancel" }]] } });
+        const resolved = await resolveBroadcastContent(text, media);
+        const taskMedia = resolved.media || {};
+        pending.set(userKey, { type, sessionId: vaultTask.sessionId, text, ...taskMedia, linkPreview: resolved.preview, groupCount: vaultTask.groupCount, groupSummary: vaultTask.groupSummary, expires: Date.now() + 5 * 60_000 });
+        return showBroadcastPreview(chatId, { mode: statusMode ? "GROUP STATUS" : "GCAST", text, media: media || taskMedia, preview: resolved.preview, sessionId: vaultTask.sessionId, groupSummary: vaultTask.groupSummary, confirmData: type, confirmLabel: statusMode ? "Publish to all groups" : "Send to all groups" });
       }
       if (vaultTask.type === "dm_target") {
         const phone = text.replace(/\D/g, "");
