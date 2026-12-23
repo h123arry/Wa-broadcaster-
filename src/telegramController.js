@@ -272,6 +272,45 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     { command: "cscheduled", description: "View scheduled campaigns" },
     { command: "chistory", description: "View campaign history" },
     { command: "help", description: "Show command guide" },
+    { command: "ping", description: "Check controller response speed" },
+    { command: "commands", description: "Browse WhatsApp commands" },
+    { command: "replies", description: "Browse saved message replies" },
+    { command: "replyadd", description: "Save a reusable message template" },
+    { command: "replyuse", description: "Use a saved message template" },
+    { command: "replydelete", description: "Delete a saved message template" },
+    { command: "contacts", description: "Browse saved contacts" },
+    { command: "remind", description: "Create a personal reminder" },
+    { command: "reminders", description: "View pending reminders" },
+    { command: "remindcancel", description: "Cancel a pending reminder" },
+    { command: "contactadd", description: "Save a contact" },
+    { command: "contactsearch", description: "Search your contact book" },
+    { command: "contactdelete", description: "Delete a saved contact" },
+    { command: "groupsearch", description: "Search your joined groups" },
+    { command: "groupinfo", description: "Inspect a WhatsApp group" },
+    { command: "groupadmins", description: "List group admins" },
+    { command: "wa", description: "Run a WhatsApp command" },
+    { command: "sessions", description: "List linked WhatsApp sessions" },
+    { command: "section", description: "Switch WhatsApp section" },
+    { command: "join", description: "Join groups using invite links" },
+    { command: "link", description: "Save invite links to your vault" },
+    { command: "vault", description: "Browse the Community Vault" },
+    { command: "myvault", description: "Browse your private links" },
+    { command: "canceljoin", description: "Cancel a join job" },
+    { command: "joinstatus", description: "View join job progress" },
+    { command: "delay", description: "Set campaign delivery pacing" },
+    { command: "cscheduled", description: "List scheduled campaigns" },
+    { command: "cretry", description: "Retry failed campaign recipients" },
+    { command: "ccancel", description: "Cancel a scheduled campaign" },
+    { command: "message", description: "Send a private WhatsApp message" },
+    { command: "inbox", description: "Toggle private message forwarding" },
+    { command: "jobs", description: "View active promotion jobs" },
+    { command: "cstatus", description: "View campaign progress" },
+    { command: "cpause", description: "Pause active campaign" },
+    { command: "cresume", description: "Resume paused campaign" },
+    { command: "cstop", description: "Stop active campaign" },
+    { command: "optout", description: "Suppress a recipient" },
+    { command: "optin", description: "Record renewed recipient consent" },
+    { command: "optouts", description: "List suppressed recipients" },
   ];
 
   async function syncUserCommandMenu(userId) {
@@ -437,9 +476,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         [{ text: "📡 Connection status", callback_data: "status" }],
         [{ text: "👥 My groups", callback_data: "groups" }, { text: "➕ Join groups", callback_data: "join" }],
         [{ text: "📈 Join job monitor", callback_data: "joinstatus" }],
+        [{ text: "🎯 Group Targeting", callback_data: "grouptarget" }, { text: "🎨 Creative Studio", callback_data: "creative" }],
         [{ text: "📣 Campaign", callback_data: "campaign" }, { text: "🟢 WhatsApp Status", callback_data: "statuspost" }],
         [{ text: "🎯 Audience Studio", callback_data: "audience" }, { text: "🧩 Templates", callback_data: "templates" }],
         [{ text: "📊 Campaign Analytics", callback_data: "analytics" }, { text: "🗓 Schedules", callback_data: "scheduled" }],
+        [{ text: "🔗 Multi-link", callback_data: "multilink" }, { text: "⌘ Command Intelligence", callback_data: "botcommands" }],
         [{ text: "👥 Group Status", callback_data: "groupstatus" }, { text: "💬 Message", callback_data: "message" }],
         [{ text: "📥 Inbox ON", callback_data: "inbox_on" }, { text: "📴 Inbox OFF", callback_data: "inbox_off" }],
         [{ text: "🔗 Link vault", callback_data: "vault" }, { text: "⚡ WhatsApp commands", callback_data: "commands" }],
@@ -2090,6 +2131,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (data === "vault:submit") return submitCommunityVaultSelection(chatId, userId);
     if (data === "vault:clear") { communityVaultSelections.delete(String(userId)); return showCommunityVault(chatId, userId); }
     if (data === "pair") return handlePair(chatId, userId);
+    if (data === "botcommands") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/botcommands" });
+    if (data === "multilink") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/multilink" });
     if (data === "grouptarget:all") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/grouptarget all" });
     if (data === "grouptarget:review") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/grouptarget review" });
     if (data === "reconnect" || data === "sessions:reconnect") return handleReconnect(chatId, userId);
