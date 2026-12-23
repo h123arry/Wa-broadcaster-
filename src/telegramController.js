@@ -1297,7 +1297,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function handleAdvancedGroupTarget(chatId, userId, raw) {
-    const parts = String(raw || "").trim().split(/\\s+/).filter(Boolean);
+    const parts = String(raw || "").trim().split(/\s+/).filter(Boolean);
     const action = (parts.shift() || "list").toLowerCase();
     let draft = groupTargetDrafts.get(String(userId)) || { query: "", minSize: 0, maxSize: 100000, adminsOnly: false, selected: [], excluded: [], latest: [] };
     if (action === "help") return say(chatId, "ADVANCED GROUP TARGETING\n\n/grouptarget list\n/grouptarget search <group name>\n/grouptarget min <members>\n/grouptarget max <members>\n/grouptarget admins (toggle groups where you are admin)\n/grouptarget select 1,3,5\n/grouptarget all\n/grouptarget exclude 2\n/grouptarget review\n/grouptarget send <message>\n/grouptarget clear\n\nThis audience builder is separate from normal /gcast and /gstatus.");
@@ -1338,7 +1338,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function handleCreativeStudio(chatId, userId, raw) {
-    const [action = "help", ...rest] = String(raw || "").trim().split(/\\s+/);
+    const [action = "help", ...rest] = String(raw || "").trim().split(/\s+/);
     const value = rest.join(" ").trim();
     if (action === "help") return say(chatId, "MEDIA & CREATIVE STUDIO\n\n/creative list · browse saved templates\n/creative add <name> | <copy> · save campaign copy\n/creative use <name> · load a saved template\n/creative delete <name> · delete a template\n\nYou can also attach an image or video when preparing /gcast or /statuspost. Link previews are generated automatically.");
     if (action === "list") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/templates" });
@@ -1399,7 +1399,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const text = String(message.text || message.caption || "").trim();
     const userKey = String(user.id);
     await syncUserMenu(user.id);
-    const command = text.split(/\\s+/)[0].split("@")[0];
+    const command = text.split(/\s+/)[0].split("@")[0];
     if (command === "/continue") return say(chatId, "Thanks for checking the community links. Membership isn't verifiable from this WhatsApp link, so this is a self-confirmation. You can now pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
     if (command === "/community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (command === "/nexora") return say(chatId, "Follow the Nexora WhatsApp channel:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
@@ -1450,7 +1450,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (command === "/creative") return handleCreativeStudio(chatId, user.id, text.slice(command.length).trim());
     if (command === "/gcschedule") return beginGroupCastSchedule(chatId, user.id, text.slice(command.length).trim());
     if (command === "/statusschedule") return beginStatusSchedule(chatId, user.id, text.slice(command.length).trim(), null);
-    if (command === "/groupstatusschedule") { const args = text.split(/\\s+/); return beginStatusSchedule(chatId, user.id, args[1] || "", args[2] || ""); }
+    if (command === "/groupstatusschedule") { const args = text.split(/\s+/); return beginStatusSchedule(chatId, user.id, args[1] || "", args[2] || ""); }
     if (command === "/multilink") return beginMultiLinkBroadcast(chatId, user.id, text.slice(command.length).trim());
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
@@ -1544,18 +1544,18 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         return showBroadcastPreview(chatId, { mode: vaultTask.groupJid ? "SCHEDULED GROUP STATUS" : "SCHEDULED WHATSAPP STATUS", text, media: media || resolved.media, preview: resolved.preview, sessionId: vaultTask.sessionId, confirmData: "confirm_status_schedule", confirmLabel: "Confirm schedule" });
       }
       if (vaultTask.type === "multilink_content") {
-        const lines = text.split(/\\r?\\n/).map((line) => line.trim()).filter(Boolean);
-        const urls = [...new Set(lines.flatMap((line) => line.match(/https?:\\/\\/[^\\s<>"']+/gi) || []).map((url) => url.replace(/[),.!?;]+$/, "")))].slice(0, 5);
+        const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+        const urls = [...new Set(lines.flatMap((line) => line.match(/https?:\/\/[^\s<>"']+/gi) || []).map((url) => url.replace(/[),.!?;]+$/, "")))].slice(0, 5);
         if (urls.length < 2) return say(chatId, "Send at least two unique http/https links, one per line. Maximum five.");
         const previews = [];
         for (const url of urls) previews.push(await fetchLinkPreview(url));
-        const caption = lines.find((line) => !/^https?:\\/\\//i.test(line)) || "";
+        const caption = lines.find((line) => !/^https?:\/\//i.test(line)) || "";
         pending.set(userKey, { type: "confirm_multilink", sessionId: vaultTask.sessionId, targets: vaultTask.targets, urls, previews, caption, expires: Date.now() + 5 * 60_000 });
-        const summary = urls.map((url, index) => (index + 1) + ". " + (previews[index]?.title || url) + "\\n" + url + (previews[index]?.description ? "\\n" + previews[index].description : "")).join("\\n\\n");
+        const summary = urls.map((url, index) => (index + 1) + ". " + (previews[index]?.title || url) + "\n" + url + (previews[index]?.description ? "\n" + previews[index].description : "")).join("\n\n");
         const firstImage = previews.find((item) => item?.imageUrl);
         const keyboard = { inline_keyboard: [[{ text: "Confirm multi-link broadcast", callback_data: "confirm_multilink" }, { text: "Cancel", callback_data: "cancel" }]] };
-        if (firstImage?.imageUrl) return api("sendPhoto", { chat_id: chatId, photo: firstImage.imageUrl, caption: styleTelegramText("MULTI-LINK BROADCAST PREVIEW\\nSelected groups: " + vaultTask.targets.length + "\\nLinks: " + urls.length + "\\n\\n" + summary).slice(0, 950), reply_markup: styleInlineKeyboard(keyboard) });
-        return say(chatId, "MULTI-LINK BROADCAST PREVIEW\\nSelected groups: " + vaultTask.targets.length + "\\nLinks: " + urls.length + "\\n\\n" + summary, { reply_markup: keyboard });
+        if (firstImage?.imageUrl) return api("sendPhoto", { chat_id: chatId, photo: firstImage.imageUrl, caption: styleTelegramText("MULTI-LINK BROADCAST PREVIEW\nSelected groups: " + vaultTask.targets.length + "\nLinks: " + urls.length + "\n\n" + summary).slice(0, 950), reply_markup: styleInlineKeyboard(keyboard) });
+        return say(chatId, "MULTI-LINK BROADCAST PREVIEW\nSelected groups: " + vaultTask.targets.length + "\nLinks: " + urls.length + "\n\n" + summary, { reply_markup: keyboard });
       }
 
       if (vaultTask.type === "audience_import") {
@@ -1652,7 +1652,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (vaultTask?.type === "community_vault_add" && vaultTask.expires >= now && !text.startsWith("/")) {
       if (!isOwner(user.id)) { pending.delete(userKey); return say(chatId, "Owner authorization is required for shared vault imports."); }
-      const rawLinks = text.split(/\\s+/).filter(Boolean);
+      const rawLinks = text.split(/\s+/).filter(Boolean);
       if (rawLinks.length > 5000) return say(chatId, "This import contains more than 5,000 entries. Split it into smaller batches; your import prompt is still active.");
       const result = await addCommunityVaultLinks(rawLinks, "owner:" + user.id);
       pending.delete(userKey);
@@ -1668,7 +1668,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await showMenu(chatId, user.id);
       return;
     }
-    if (text === "/botcommands") return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\\n\\n/grouptarget · Advanced Group Targeting\\n/creative · Media & Creative Studio\\n/analytics · Broadcast Analytics\\n/gcschedule <minutes> · Scheduled Gcast to joined groups\\n/statusschedule <minutes> · Scheduled WhatsApp Status\\n/groupstatusschedule <minutes> <groupJID> · Scheduled Group Status\\n/multilink · Multi-link Broadcasting\\n\\nStandard commands remain separate: /gcast and /gstatus.");
+    if (text === "/botcommands") return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\n\n/grouptarget · Advanced Group Targeting\n/creative · Media & Creative Studio\n/analytics · Broadcast Analytics\n/gcschedule <minutes> · Scheduled Gcast to joined groups\n/statusschedule <minutes> · Scheduled WhatsApp Status\n/groupstatusschedule <minutes> <groupJID> · Scheduled Group Status\n/multilink · Multi-link Broadcasting\n\nStandard commands remain separate: /gcast and /gstatus.");
     if (text === "/help" && !isWhatsAppConnected(user.id)) return showWelcome(chatId);
     if (text === "/help") {
       await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
