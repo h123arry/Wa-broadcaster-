@@ -150,7 +150,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
   }
 
+  let statusScheduleBusy = false;
   async function runDueStatusSchedules() {
+    if (statusScheduleBusy) return;
+    statusScheduleBusy = true;
+    try {
     for (const job of scheduledStatusJobs.values()) {
       if (job.status !== "scheduled" || job.dueAt > Date.now()) continue;
       job.status = "sending";
@@ -171,7 +175,29 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           }
         }
         const result = await campaignRoute(route, payload, { sessionId: job.sessionId, createOrGetSession });
-        job.status = "sent";
+        if (job.groupStatusAll && result?.jobId) {
+          let finalJob = null;
+          for (let attempt = 0; attempt < 720; attempt++) {
+            await sleep(2500);
+            const snapshot = await campaignRoute("/job/status", { jobId: result.jobId }, { sessionId: job.sessionId, createOrGetSession }).catch(() => null);
+            finalJob = snapshot?.job || finalJob;
+            if (["completed", "stopped", "failed"].includes(finalJob?.status)) break;
+          }
+          if (finalJob?.status === "completed") {
+            job.status = "sent";
+            job.delivery = { sent: Number(finalJob.sent || 0), failed: Number(finalJob.failed || 0), total: Number(finalJob.total || 0), jobId: result.jobId };
+          } else if (finalJob?.status === "stopped" || finalJob?.status === "failed") {
+            throw new Error("Group status job ended as " + finalJob.status + " (" + Number(finalJob.sent || 0) + "/" + Number(finalJob.total || 0) + " delivered).");
+          } else {
+            job.status = "running";
+            job.deliveryJobId = result.jobId;
+            await persistStatusSchedules().catch(() => {});
+            await say(Number(job.userId), "Your scheduled group status is still processing. Track it with /jobs. Job: " + result.jobId);
+            continue;
+          }
+        } else {
+          job.status = "sent";
+        }
         job.sentAt = new Date().toISOString();
         await say(Number(job.userId), "🗓 Scheduled " + (job.groupStatusAll || job.groupJid ? "group status" : "WhatsApp status") + " published. Job: " + job.id);
       } catch (error) {
@@ -181,6 +207,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       }
       await persistStatusSchedules().catch(() => {});
     }
+    } finally { statusScheduleBusy = false; }
   }
   const pending = new Map();
   const joinJobs = new Map();
