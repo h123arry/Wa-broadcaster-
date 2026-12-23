@@ -1403,7 +1403,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (command === "/continue") return say(chatId, "Thanks for checking the community links. Membership isn't verifiable from this WhatsApp link, so this is a self-confirmation. You can now pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
     if (command === "/community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (command === "/nexora") return say(chatId, "Follow the Nexora WhatsApp channel:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
-    if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/nexora"].includes(command)) {
+    if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/nexora", "/continue"].includes(command)) {
       return say(chatId, "🔒 Pair your WhatsApp first to unlock this command. You can still join the VOID community or follow Nexora below.", { reply_markup: menuKeyboard(user.id) });
     }
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
@@ -2237,11 +2237,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       if (!task || task.type !== "confirm_campaign" || task.expires < Date.now()) return say(chatId, "This campaign confirmation expired. Start again with /grouptarget or /campaign.");
       pending.delete(String(userId));
       if (!getSession(task.sessionId)?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
-      return runCampaignRoute("/campaign/enqueue", {
+      return runCampaignRoute("/campaign/enqueue", chatId, userId, {
         targets: task.targets, text: task.text, audienceTag: task.audienceTag || undefined, cooldownDays: 7,
         mediaBase64: task.mediaBase64, mediaType: task.mediaType,
         ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
-      }, { sessionId: task.sessionId, createOrGetSession });
+      }, task.sessionId);
     }
     if (data === "statusschedules") {
       const rows = [...scheduledStatusJobs.values()].filter((job) => job.userId === String(userId) && job.status === "scheduled").sort((a, b) => a.dueAt - b.dueAt);
