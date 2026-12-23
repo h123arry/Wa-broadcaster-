@@ -257,6 +257,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     { command: "schedule", description: "Schedule a Gcast campaign" },
     { command: "statusschedule", description: "Schedule WhatsApp status" },
     { command: "groupstatusschedule", description: "Schedule a group status" },
+    { command: "statusschedules", description: "View scheduled statuses" },
+    { command: "statusschedulecancel", description: "Cancel a scheduled status" },
     { command: "multilink", description: "Broadcast multiple rich links" },
     { command: "botcommands", description: "Browse all bot commands" },
     { command: "gcast", description: "Normal group broadcast" },
@@ -282,7 +284,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (!isDurableStateConfigured()) return false;
     await writeDurableState(GROUP_STATUS_SCHEDULE_KEY, {
       version: 1,
-      jobs: [...scheduledStatusJobs.values()].filter((job) => job.status === "scheduled"),
+      jobs: [...scheduledStatusJobs.values()].filter((job) => ["scheduled", "sending"].includes(job.status)),
       savedAt: new Date().toISOString(),
     });
     return true;
@@ -294,6 +296,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (saved?.version !== 1 || !Array.isArray(saved.jobs)) return;
     for (const job of saved.jobs) {
       if (!job?.id || !job.userId || !job.sessionId || !job.text || !Number.isFinite(job.dueAt)) continue;
+      if (job.status === "sending") job.status = "scheduled";
       if (job.dueAt <= Date.now()) job.dueAt = Date.now() + 5000;
       scheduledStatusJobs.set(job.id, job);
     }
@@ -1286,7 +1289,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     try { groups = Object.values(await entry.sock.groupFetchAllParticipating() || {}); }
     catch (error) { return say(chatId, "Could not load your groups: " + error.message); }
     const ownNumber = String(entry.sock.user.id || "").split(":")[0].split("@")[0];
-    const filtered = groups.filter((group) => {
+    let filtered = groups.filter((group) => {
       const size = group.participants?.length || 0;
       const own = (group.participants || []).find((p) => String(p.id || "").split(":")[0].split("@")[0] === ownNumber);
       const isAdmin = Boolean(own?.admin);
@@ -1329,6 +1332,13 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     } else if (!["list", "help"].includes(action)) {
       return say(chatId, "Unknown group targeting action. Use /grouptarget help.");
     }
+    filtered = groups.filter((group) => {
+      const size = group.participants?.length || 0;
+      const own = (group.participants || []).find((p) => String(p.id || "").split(":")[0].split("@")[0] === ownNumber);
+      return size >= state.min && size <= state.max &&
+        (!state.query || String(group.subject || "").toLowerCase().includes(state.query)) &&
+        (!state.adminsOnly || Boolean(own?.admin)) && !state.excluded.includes(group.id);
+    });
     groupTargetStates.set(String(userId), state);
     const rows = filtered.slice(0, 30);
     const selectedSet = new Set(state.selected);
@@ -1381,7 +1391,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
   async function beginMultiLink(chatId, userId, raw) {
     const state = groupTargetStates.get(String(userId));
-    const targets = (state?.selected || []).slice(0, 25);
+    const targets = (state?.selected || []).slice(0, 10);
     if (!targets.length) return say(chatId, "Choose groups first with /grouptarget list and /grouptarget select. Multi-link has its own command and uses only that explicit selection.");
     pending.set(String(userId), { type: "multilink_content", sessionId: sessionIdFor(userId), targets, caption: raw.slice(0, 500), expires: Date.now() + 10 * 60_000 });
     return say(chatId, "Send 2–5 links, one per line. The first line may optionally be a short caption followed by a blank line. Each link gets its own thumbnail card where available. Selected groups: " + targets.length + ". A final preview and confirmation is required.");
@@ -1967,9 +1977,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
   async function handleStatus(chatId, userId) {
     const entry = getSession(sessionIdFor(userId));
-    if (!entry) return say(chatId, "No WhatsApp session yet. Choose Pair WhatsApp to get started.");
+    if (!entry) return say(chatId, "No WhatsApp session yet. Choose Pair WhatsApp to get started.", { reply_markup: menuKeyboard(userId) });
     const connected = entry.status === "connected" && Boolean(entry.sock?.user) && (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1);
-    await say(chatId, `WhatsApp: ${connected ? "CONNECTED" : String(entry.status || "NOT CONNECTED")}\nSession: ${entry.id}\nAccount: ${entry.sock?.user?.id || "Not linked"}\nPrefix: !`, { reply_markup: menuKeyboard() });
+    await syncUserCommandMenu(userId);
+    await say(chatId, `WhatsApp: ${connected ? "CONNECTED" : String(entry.status || "NOT CONNECTED")}\nSession: ${entry.id}\nAccount: ${entry.sock?.user?.id || "Not linked"}\nPrefix: !`, { reply_markup: menuKeyboard(userId) });
   }
 
   async function handleGroups(chatId, userId) {
