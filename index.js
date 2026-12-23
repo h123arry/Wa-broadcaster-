@@ -545,13 +545,14 @@ async function requestPairingForSession(rawSessionId, rawPhone) {
       throw new Error("WhatsApp did not emit its pairing-ready event within 45 seconds. No pairing code was requested.");
     }
     // Allow the WhatsApp Web handshake to settle before sending the pairing IQ.
+    const pairingSock = entry.sock;
     await new Promise((resolve) => setTimeout(resolve, 5000));
-    if (entry.sock !== entry.sock || entry.status === "logged_out" ||
-        !(entry.sock?.ws?.isOpen === true || entry.sock?.ws?.readyState === 1)) {
+    if (entry.sock !== pairingSock || entry.status === "logged_out" ||
+        !(pairingSock?.ws?.isOpen === true || pairingSock?.ws?.readyState === 1)) {
       throw new Error("WhatsApp closed the connection before the pairing request could be sent. Please retry pairing.");
     }
     // Use Baileys' generated code for this diagnostic release to isolate custom-code rejection.
-    const code = await entry.sock.requestPairingCode(phone);
+    const code = await pairingSock.requestPairingCode(phone);
     entry.lastPairCode = code;
     entry.pairingCodeIssuedAt = Date.now();
     entry.pairingInFlight = false;
