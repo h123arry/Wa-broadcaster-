@@ -1509,6 +1509,26 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     const vaultTask = pending.get(userKey);
     if (vaultTask && vaultTask.expires >= now && !text.startsWith("/")) {
+      if (vaultTask.type === "status_schedule_content") {
+        if (!text || text.length > 7000) return say(chatId, "Status content must contain 1–7,000 characters.");
+        const resolved = await resolveBroadcastContent(text, media);
+        pending.set(userKey, { type: "confirm_status_schedule", sessionId: vaultTask.sessionId, groupJid: vaultTask.groupJid || null, text, ...(resolved.media || {}), preview: resolved.preview, dueAt: Date.now() + vaultTask.delayMs, expires: Date.now() + 5 * 60_000 });
+        return showBroadcastPreview(chatId, { mode: vaultTask.groupJid ? "SCHEDULED GROUP STATUS" : "SCHEDULED WHATSAPP STATUS", text, media: media || resolved.media, preview: resolved.preview, sessionId: vaultTask.sessionId, confirmData: "confirm_status_schedule", confirmLabel: "Confirm schedule" });
+      }
+      if (vaultTask.type === "multilink_content") {
+        const lines = text.split(/\\r?\\n/).map((line) => line.trim()).filter(Boolean);
+        const urls = [...new Set(lines.flatMap((line) => line.match(/https?:\\/\\/[^\\s<>"']+/gi) || []).map((url) => url.replace(/[),.!?;]+$/, "")))].slice(0, 5);
+        if (urls.length < 2) return say(chatId, "Send at least two unique http/https links, one per line. Maximum five.");
+        const previews = [];
+        for (const url of urls) previews.push(await fetchLinkPreview(url));
+        const caption = lines.find((line) => !/^https?:\\/\\//i.test(line)) || "";
+        pending.set(userKey, { type: "confirm_multilink", sessionId: vaultTask.sessionId, targets: vaultTask.targets, urls, previews, caption, expires: Date.now() + 5 * 60_000 });
+        const summary = urls.map((url, index) => (index + 1) + ". " + (previews[index]?.title || url) + "\\n" + url + (previews[index]?.description ? "\\n" + previews[index].description : "")).join("\\n\\n");
+        const firstImage = previews.find((item) => item?.imageUrl);
+        const keyboard = { inline_keyboard: [[{ text: "Confirm multi-link broadcast", callback_data: "confirm_multilink" }, { text: "Cancel", callback_data: "cancel" }]] };
+        if (firstImage?.imageUrl) return api("sendPhoto", { chat_id: chatId, photo: firstImage.imageUrl, caption: styleTelegramText("MULTI-LINK BROADCAST PREVIEW\\nSelected groups: " + vaultTask.targets.length + "\\nLinks: " + urls.length + "\\n\\n" + summary).slice(0, 950), reply_markup: styleInlineKeyboard(keyboard) });
+        return say(chatId, "MULTI-LINK BROADCAST PREVIEW\\nSelected groups: " + vaultTask.targets.length + "\\nLinks: " + urls.length + "\\n\\n" + summary, { reply_markup: keyboard });
+      }
 
       if (vaultTask.type === "audience_import") {
         const contacts = text.split(/\r?\n/).map((line) => {
