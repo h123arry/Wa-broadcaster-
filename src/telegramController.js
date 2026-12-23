@@ -1530,12 +1530,14 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const vaultTask = pending.get(userKey);
     if (vaultTask && vaultTask.expires >= now && !text.startsWith("/")) {
       if (vaultTask.type === "schedule_gcast_content") {
+        if (media) return say(chatId, "Scheduled Gcast currently supports text and link previews. Use /gcast for an immediate image or video campaign.");
         if (!text || text.length > 4000) return say(chatId, "Gcast text must contain 1–4,000 characters.");
         const resolved = await resolveBroadcastContent(text, media);
         pending.set(userKey, { type: "confirm_schedule", sessionId: vaultTask.sessionId, targets: vaultTask.targets, text, ...(resolved.media || {}), audienceTag: null, scheduleInMs: vaultTask.delayMs, repeatEveryDays: 0, expires: Date.now() + 5 * 60_000 });
         return showBroadcastPreview(chatId, { mode: "SCHEDULED GCAST", text, media: media || resolved.media, preview: resolved.preview, sessionId: vaultTask.sessionId, confirmData: "confirm_schedule", confirmLabel: "Confirm Gcast schedule" });
       }
       if (vaultTask.type === "status_schedule_content") {
+        if (media) return say(chatId, "Scheduled status currently supports text and link previews. Use /statuspost or /groupstatus for immediate photo/video status.");
         if (!text || text.length > 7000) return say(chatId, "Status content must contain 1–7,000 characters.");
         const resolved = await resolveBroadcastContent(text, media);
         pending.set(userKey, { type: "confirm_status_schedule", sessionId: vaultTask.sessionId, groupJid: vaultTask.groupJid || null, text, ...(resolved.media || {}), preview: resolved.preview, dueAt: Date.now() + vaultTask.delayMs, expires: Date.now() + 5 * 60_000 });
