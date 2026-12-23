@@ -1432,7 +1432,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
 
   async function beginStatusSchedule(chatId, userId, rawMinutes, groupJid = null, groupStatusAll = false) {
     const minutes = Number(rawMinutes);
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200) return say(chatId, groupJid ? "Use /groupstatusschedule <minutes> <groupJID>." : "Use /statusschedule <minutes>.");
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200) return say(chatId, groupStatusAll ? "Use /groupstatusschedule <minutes> [groupJID]." : "Use /statusschedule <minutes>.");
     const sessionId = sessionIdFor(userId);
     const entry = getSession(sessionId);
     if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first.");
