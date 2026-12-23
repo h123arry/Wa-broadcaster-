@@ -1272,15 +1272,14 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     const chatId = chat.id;
     const text = String(message.text || message.caption || "").trim();
-    if (ownerIds.size === 0) {
-      if (text === "/id") return say(chatId, "Your Telegram numeric ID: " + user.id + "\n\nSend this ID to the bot owner so it can be added to TELEGRAM_OWNER_IDS. Control access is locked until an owner is configured.");
-      return say(chatId, "🔒 VOID SPAM access is locked because TELEGRAM_OWNER_IDS is not configured. Send /id to retrieve your numeric Telegram ID, then ask the owner to configure the allowlist.");
-    }
-    if (!isOwner(user.id)) {
-      await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
-      return;
-    }
     const userKey = String(user.id);
+    await syncUserMenu(user.id);
+    const command = text.split(/\\s+/)[0].split("@")[0];
+    if (command === "/community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
+    if (command === "/nexora") return say(chatId, "Follow the Nexora WhatsApp channel:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
+    if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/nexora"].includes(command)) {
+      return say(chatId, "🔒 Pair your WhatsApp first to unlock this command. You can still join the VOID community or follow Nexora below.", { reply_markup: menuKeyboard(user.id) });
+    }
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
     if (!text && !media) return;
 
@@ -1321,6 +1320,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return say(chatId, "Reminder cancelled.");
     }
     if (text === "/app") return renderAppScreen(chatId, user.id, "home");
+    if (command === "/grouptarget") return handleAdvancedGroupTarget(chatId, user.id, text.slice(command.length).trim());
+    if (command === "/creative") return handleCreativeStudio(chatId, user.id, text.slice(command.length).trim());
+    if (command === "/statusschedule") return beginStatusSchedule(chatId, user.id, text.slice(command.length).trim(), null);
+    if (command === "/groupstatusschedule") { const args = text.split(/\\s+/); return beginStatusSchedule(chatId, user.id, args[1] || "", args[2] || ""); }
+    if (command === "/multilink") return beginMultiLinkBroadcast(chatId, user.id, text.slice(command.length).trim());
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
     if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
@@ -1506,9 +1510,10 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
 
     if (text === "/start" || text === "/menu") {
-      await showMenu(chatId);
+      await showMenu(chatId, user.id);
       return;
     }
+    if (text === "/botcommands") return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\\n\\n/grouptarget · Advanced Group Targeting\\n/creative · Media & Creative Studio\\n/analytics · Broadcast Analytics\\n/schedule <minutes> · Scheduled Gcast\\n/statusschedule <minutes> · Scheduled WhatsApp Status\\n/groupstatusschedule <minutes> <groupJID> · Scheduled Group Status\\n/multilink · Multi-link Broadcasting\\n\\nStandard commands remain separate: /gcast and /gstatus.");
     if (text === "/help") {
       await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
@@ -1770,7 +1775,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const chatId = Number(match[1]);
     if (status === "connected") {
       const account = String(details.user?.id || "WhatsApp account").split(":")[0].split("@")[0];
-      await say(chatId, `✅ WhatsApp is now CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour WhatsApp connection is ready. Use /status anytime to check it.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
+      await syncUserMenu(chatId);
+      await say(chatId, `✅ WhatsApp is now CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour full VOID SPAM command centre is now unlocked. Send /start to open it.`, { reply_markup: menuKeyboard(chatId) }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     } else {
       await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. If it says logged out, use /pair to create a fresh link.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     }
@@ -1823,12 +1829,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const data = query.data;
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
-    if (ownerIds.size === 0 || !isOwner(userId)) {
-      await say(chatId, "🔒 Access is restricted. Configure TELEGRAM_OWNER_IDS with the owner's numeric Telegram ID.");
-      return;
-    }
+    await syncUserMenu(userId);
+    if (data === "onboard:community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }]] } });
+    if (data === "onboard:nexora") return say(chatId, "Follow Nexora:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
+    if (!isWhatsAppConnected(userId) && !["pair", "status", "cancel"].includes(data)) return say(chatId, "Pair WhatsApp first to unlock the full control centre.", { reply_markup: menuKeyboard(userId) });
 
-    if (data.startsWith("nav:")) return handleAppNavigation(query);
+        if (data.startsWith("nav:")) return handleAppNavigation(query);
     if (data === "app:home") return renderAppScreen(chatId, userId, "home", query.message?.message_id || null, true);
     if (data === "confirm_session_switch") {
       const task = pending.get(String(userId));
@@ -1847,6 +1853,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return renderAppScreen(chatId, userId, "sessions", query.message?.message_id || null, false);
     }
     if (data === "dashboard") return handleDashboard(chatId, userId);
+    if (data === "grouptarget") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/grouptarget" });
+    if (data === "creative") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/creative" });
+    if (data === "multilink") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/multilink" });
     if (data === "audience") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/audience" });
     if (data === "templates") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/templates" });
     if (data === "analytics") return processText({ chat: { id: chatId, type: "private" }, from: { id: userId }, text: "/analytics" });
