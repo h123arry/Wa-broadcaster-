@@ -1270,6 +1270,123 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     for (let i = 1; i < pages.length; i++) await say(chatId, "COMMANDS · " + (i + 1) + "/" + pages.length + "\n" + pages[i]);
   }
 
+  async function handleGroupTargetCommand(chatId, userId, raw) {
+    const sessionId = sessionIdFor(userId);
+    const entry = getSession(sessionId);
+    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first with /pair.");
+    const parts = String(raw || "").trim().split(/\\s+/).filter(Boolean);
+    const action = (parts.shift() || "help").toLowerCase();
+    let state = groupTargetStates.get(String(userId)) || { query: "", min: 0, max: 100000, adminsOnly: false, selected: [], excluded: [] };
+    if (action === "clear") {
+      state = { query: "", min: 0, max: 100000, adminsOnly: false, selected: [], excluded: [] };
+      groupTargetStates.set(String(userId), state);
+      return say(chatId, "Advanced group targeting cleared. Use /grouptarget list to start a new selection.");
+    }
+    let groups;
+    try { groups = Object.values(await entry.sock.groupFetchAllParticipating() || {}); }
+    catch (error) { return say(chatId, "Could not load your groups: " + error.message); }
+    const ownNumber = String(entry.sock.user.id || "").split(":")[0].split("@")[0];
+    const filtered = groups.filter((group) => {
+      const size = group.participants?.length || 0;
+      const own = (group.participants || []).find((p) => String(p.id || "").split(":")[0].split("@")[0] === ownNumber);
+      const isAdmin = Boolean(own?.admin);
+      return size >= state.min && size <= state.max &&
+        (!state.query || String(group.subject || "").toLowerCase().includes(state.query)) &&
+        (!state.adminsOnly || isAdmin) && !state.excluded.includes(group.id);
+    });
+    if (action === "search") {
+      state.query = parts.join(" ").toLowerCase().slice(0, 80);
+      state.selected = [];
+    } else if (action === "min") {
+      const n = Number(parts[0]); if (!Number.isInteger(n) || n < 0 || n > 100000) return say(chatId, "Use /grouptarget min <members>, from 0 to 100000.");
+      state.min = n; state.selected = [];
+    } else if (action === "max") {
+      const n = Number(parts[0]); if (!Number.isInteger(n) || n < 1 || n > 100000 || n < state.min) return say(chatId, "Use /grouptarget max <members>, greater than your minimum.");
+      state.max = n; state.selected = [];
+    } else if (action === "admins") {
+      state.adminsOnly = !state.adminsOnly; state.selected = [];
+    } else if (action === "select") {
+      const indexes = parts.join(" ").split(/[ ,]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= filtered.length);
+      if (!indexes.length) return say(chatId, "Use /grouptarget select <number(s)> from the latest list, e.g. /grouptarget select 1,3,5.");
+      for (const index of indexes) if (!state.selected.includes(filtered[index - 1].id)) state.selected.push(filtered[index - 1].id);
+    } else if (action === "all") {
+      state.selected = filtered.slice(0, 100).map((group) => group.id);
+    } else if (action === "exclude") {
+      const indexes = parts.join(" ").split(/[ ,]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0 && n <= filtered.length);
+      for (const index of indexes) if (!state.excluded.includes(filtered[index - 1].id)) state.excluded.push(filtered[index - 1].id);
+      state.selected = state.selected.filter((id) => !state.excluded.includes(id));
+    } else if (action === "review") {
+      const selected = groups.filter((group) => state.selected.includes(group.id));
+      if (!selected.length) return say(chatId, "No groups selected yet. Use /grouptarget list, then /grouptarget select 1,2.");
+      return say(chatId, "ADVANCED GROUP TARGETING · REVIEW\\n\\nSelected: " + selected.length + "\\nAdmins among selected: " + selected.filter((g) => (g.participants || []).some((p) => String(p.id || "").split(":")[0].split("@")[0] === ownNumber && p.admin)).length + "\\n\\n" + selected.slice(0, 20).map((g, i) => (i + 1) + ". " + (g.subject || "Unnamed group") + " · " + (g.participants?.length || 0) + " members").join("\\n") + (selected.length > 20 ? "\\n…and " + (selected.length - 20) + " more." : "") + "\\n\\nUse /grouptarget send <message> to prepare a separate confirmed broadcast. This does not change normal /gcast.");
+    } else if (action === "send") {
+      const selected = groups.filter((group) => state.selected.includes(group.id)).map((group) => group.id);
+      const message = parts.join(" ").trim();
+      if (!selected.length) return say(chatId, "Select groups first with /grouptarget list and /grouptarget select.");
+      if (!message || message.length > 4000) return say(chatId, "Use /grouptarget send <message> (1–4,000 characters).");
+      pending.set(String(userId), { type: "confirm_campaign", sessionId, targets: selected, text: message, groupTargetCampaign: true, expires: Date.now() + 5 * 60_000 });
+      return say(chatId, "ADVANCED GROUP TARGETING · CAMPAIGN REVIEW\\n\\nSelected groups: " + selected.length + "\\nMessage:\\n" + message + "\\n\\nThis is a separate targeting campaign, not normal /gcast. Confirm to queue it.", { reply_markup: { inline_keyboard: [[{ text: "Confirm targeted broadcast", callback_data: "confirm_campaign" }, { text: "Cancel", callback_data: "cancel" }]] } });
+    } else if (!["list", "help"].includes(action)) {
+      return say(chatId, "Unknown group targeting action. Use /grouptarget help.");
+    }
+    groupTargetStates.set(String(userId), state);
+    const rows = filtered.slice(0, 30);
+    const selectedSet = new Set(state.selected);
+    return say(chatId, "ADVANCED GROUP TARGETING\\n\\nGroups found: " + filtered.length + " / " + groups.length + "\\nFilters: " + (state.query || "any name") + " · " + state.min + "–" + state.max + " members · Admin-only: " + (state.adminsOnly ? "ON" : "OFF") + "\\nSelected: " + state.selected.length + "\\n\\n" + (rows.map((g, i) => (i + 1) + ". " + (selectedSet.has(g.id) ? "☑ " : "") + (g.subject || "Unnamed group") + " · " + (g.participants?.length || 0) + " members" + ((g.participants || []).some((p) => String(p.id || "").split(":")[0].split("@")[0] === ownNumber && p.admin) ? " · Admin" : "")).join("\\n") || "No groups match these filters.") + "\\n\\nCommands:\\n/grouptarget search <name>\\n/grouptarget min <members>\\n/grouptarget max <members>\\n/grouptarget admins\\n/grouptarget select 1,2\\n/grouptarget all\\n/grouptarget exclude 3\\n/grouptarget review\\n/grouptarget send <message>\\n/grouptarget clear", { reply_markup: { inline_keyboard: [[{ text: "Select all matching", callback_data: "grouptarget:all" }, { text: "Review selection", callback_data: "grouptarget:review" }]] } });
+  }
+
+  async function handleCreativeCommand(chatId, userId, raw) {
+    const input = String(raw || "").trim();
+    const [action, ...rest] = input.split(/\\s+/);
+    const nameOrBody = rest.join(" ").trim();
+    if (!action || action === "help") return say(chatId, "VOID SPAM · MEDIA & CREATIVE STUDIO\\n\\n/creative list · browse saved copy\\n/creative add <name> | <caption or campaign copy>\\n/creative preview <name> · inspect a saved creative\\n/creative use <name> · load it for your next campaign\\n/creative delete <name>\\n\\nAttach an image or video directly to /gcast or /statuspost to use it in a campaign. Link thumbnails are fetched automatically.");
+    if (action === "list") {
+      const result = await runCampaignRoute("/studio/template/list", chatId, userId);
+      if (!result?.ok) return;
+      return say(chatId, "CREATIVE LIBRARY · " + (result.templates?.length || 0) + "\\n\\n" + ((result.templates || []).map((item, i) => (i + 1) + ". " + item.name + " · " + item.text.length + " characters").join("\\n") || "No saved creatives yet."));
+    }
+    if (action === "add") {
+      const split = nameOrBody.indexOf("|");
+      if (split < 1) return say(chatId, "Use /creative add <name> | <creative copy>.");
+      const name = nameOrBody.slice(0, split).trim();
+      const text = nameOrBody.slice(split + 1).trim();
+      const result = await runCampaignRoute("/studio/template/save", chatId, userId, { name, text });
+      if (!result?.ok) return;
+      return say(chatId, "Creative saved: " + result.template.name + "\\nUse /creative preview " + encodeURIComponent(result.template.name) + " to inspect it.");
+    }
+    if (action === "preview" || action === "use") {
+      const result = await runCampaignRoute("/studio/template/get", chatId, userId, { name: nameOrBody });
+      if (!result?.ok) return;
+      if (action === "use") pending.set(String(userId), { type: "creative_loaded", template: result.template, sessionId: sessionIdFor(userId), expires: Date.now() + 10 * 60_000 });
+      return say(chatId, "CREATIVE · " + result.template.name + "\\n\\n" + result.template.text + (action === "use" ? "\\n\\nCreative loaded. Use /gcast or /campaign to choose recipients and confirm delivery." : ""));
+    }
+    if (action === "delete") {
+      const result = await runCampaignRoute("/studio/template/delete", chatId, userId, { name: nameOrBody });
+      return say(chatId, result.deleted ? "Creative deleted: " + nameOrBody : "Creative not found: " + nameOrBody);
+    }
+    return say(chatId, "Unknown creative action. Use /creative help.");
+  }
+
+  async function beginStatusSchedule(chatId, userId, rawMinutes, groupJid) {
+    const minutes = Number(rawMinutes);
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 43200) return say(chatId, groupJid ? "Use /groupstatusschedule <minutes> <groupJID>. Schedule 1 minute to 30 days ahead." : "Use /statusschedule <minutes>. Schedule 1 minute to 30 days ahead.");
+    if (groupJid && !/^\\d{5,40}-\\d{5,40}@g\\.us$/.test(groupJid)) return say(chatId, "Use a valid group JID. Find it with /groups.");
+    if (groupJid) {
+      const groups = await getSession(sessionIdFor(userId))?.sock?.groupFetchAllParticipating?.().catch(() => ({}));
+      if (!groups?.[groupJid]) return say(chatId, "That group is not part of your linked WhatsApp account.");
+    }
+    pending.set(String(userId), { type: "status_schedule_content", sessionId: sessionIdFor(userId), groupJid: groupJid || null, scheduleInMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
+    return say(chatId, "Send the text or link for your " + (groupJid ? "group status" : "WhatsApp status") + ". I'll show a review before scheduling it.");
+  }
+
+  async function beginMultiLink(chatId, userId, raw) {
+    const state = groupTargetStates.get(String(userId));
+    const targets = (state?.selected || []).slice(0, 25);
+    if (!targets.length) return say(chatId, "Choose groups first with /grouptarget list and /grouptarget select. Multi-link has its own command and uses only that explicit selection.");
+    pending.set(String(userId), { type: "multilink_content", sessionId: sessionIdFor(userId), targets, caption: raw.slice(0, 500), expires: Date.now() + 10 * 60_000 });
+    return say(chatId, "Send 2–5 links, one per line. The first line may optionally be a short caption followed by a blank line. Each link gets its own thumbnail card where available. Selected groups: " + targets.length + ". A final preview and confirmation is required.");
+  }
+
   async function processText(message) {
     const chat = message.chat;
     const user = message.from;
@@ -1279,13 +1396,17 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     const chatId = chat.id;
     const text = String(message.text || message.caption || "").trim();
-    if (ownerIds.size === 0) {
-      if (text === "/id") return say(chatId, "Your Telegram numeric ID: " + user.id + "\n\nSend this ID to the bot owner so it can be added to TELEGRAM_OWNER_IDS. Control access is locked until an owner is configured.");
-      return say(chatId, "🔒 VOID SPAM access is locked because TELEGRAM_OWNER_IDS is not configured. Send /id to retrieve your numeric Telegram ID, then ask the owner to configure the allowlist.");
+    await syncUserCommandMenu(user.id);
+    const command = text.split(/\\s+/)[0].split("@")[0];
+    if (command === "/community" || command === "/joingroup") {
+      const url = command === "/community"
+        ? String(process.env.VOID_SPAM_COMMUNITY_URL || "").trim()
+        : String(process.env.VOID_SPAM_SUPPORT_GROUP_URL || process.env.VOID_SPAM_COMMUNITY_URL || "").trim();
+      const label = command === "/community" ? "Join Community" : "Join Group";
+      return say(chatId, url ? "Open the VOID SPAM invite:" : "The invite link has not been configured yet.", url ? { reply_markup: { inline_keyboard: [[{ text: label, url }]] } } : {});
     }
-    if (!isOwner(user.id)) {
-      await say(chatId, "⛔ This Telegram control centre is private. Ask the bot owner to add your Telegram ID to TELEGRAM_OWNER_IDS.");
-      return;
+    if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/joingroup"].includes(command)) {
+      return say(chatId, "🔒 Pair your WhatsApp first to unlock this feature. Use /pair or tap Pair WhatsApp below.", { reply_markup: menuKeyboard(user.id) });
     }
     const userKey = String(user.id);
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
@@ -1328,6 +1449,15 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return say(chatId, "Reminder cancelled.");
     }
     if (text === "/app") return renderAppScreen(chatId, user.id, "home");
+    if (command === "/grouptarget") return handleGroupTargetCommand(chatId, user.id, text.slice(command.length).trim());
+    if (command === "/creative") return handleCreativeCommand(chatId, user.id, text.slice(command.length).trim());
+    if (command === "/statusschedule") return beginStatusSchedule(chatId, user.id, text.slice(command.length).trim(), null);
+    if (command === "/groupstatusschedule") {
+      const parts = text.split(/\\s+/);
+      return beginStatusSchedule(chatId, user.id, parts[1] || "", parts[2] || "");
+    }
+    if (command === "/multilink") return beginMultiLink(chatId, user.id, text.slice(command.length).trim());
+    if (command === "/gstatus") return handleGroupStatus(chatId, user.id);
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
     if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
@@ -1513,8 +1643,11 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
 
     if (text === "/start" || text === "/menu") {
-      await showMenu(chatId);
+      await showMenu(chatId, user.id);
       return;
+    }
+    if (text === "/botcommands") {
+      return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\\n\\nADVANCED GROUP TARGETING\\n/grouptarget · search, filter, select, review and broadcast\\n\\nMEDIA & CREATIVE STUDIO\\n/creative · save, browse, preview and load reusable copy\\n\\nBROADCAST ANALYTICS\\n/analytics · delivered, failed, success rate and audience insights\\n\\nSCHEDULING\\n/schedule <minutes> · schedule Gcast\\n/statusschedule <minutes> · schedule WhatsApp status\\n/groupstatusschedule <minutes> <groupJID> · schedule a group status\\n\\nMULTI-LINK BROADCASTING\\n/multilink · send several rich link cards to selected groups\\n\\nUse /help for the full command library.");
     }
     if (text === "/help") {
       await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
