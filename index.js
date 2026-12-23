@@ -890,6 +890,15 @@ const httpServer = http.createServer((req, res) => {
         return res.end(JSON.stringify({ ok: true, sessionId, reacted: true }));
       }
 
+      if (pathname === "/link-preview") {
+        const preview = await fetchLinkPreview(String(payload.text || ""));
+        res.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+        return res.end(JSON.stringify({
+          ok: true,
+          preview: preview ? { url: preview.url, title: preview.title, description: preview.description, imageUrl: preview.imageUrl } : null,
+        }));
+      }
+
       if (pathname === "/status") {
         const entry = await getOrRestoreSession(sessionId);
         if (!entry) {
