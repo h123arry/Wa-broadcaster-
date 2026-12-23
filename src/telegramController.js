@@ -156,10 +156,21 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       job.status = "sending";
       await persistStatusSchedules().catch(() => {});
       try {
-        const route = job.groupStatusAll ? "/blast/start" : job.groupJid ? "/group/status" : "/status/publish";
-        const result = await campaignRoute(route,
-          job.groupStatusAll ? { mode: "gstatus", text: job.text, delayMs: 5000 } : { text: job.text, ...(job.groupJid ? { groupJid: job.groupJid } : {}) },
-          { sessionId: job.sessionId, createOrGetSession });
+        let route = job.groupStatusAll ? "/blast/start" : job.groupJid ? "/group/status" : "/status/publish";
+        let payload = { text: job.text, ...(job.groupJid ? { groupJid: job.groupJid } : {}) };
+        if (job.groupStatusAll || job.groupJid) {
+          const suppression = await campaignRoute("/campaign/optouts", {}, { sessionId: job.sessionId, createOrGetSession });
+          const optedOut = new Set(suppression?.targets || []);
+          if (job.groupJid && optedOut.has(job.groupJid)) throw new Error("The selected group is on your opt-out list.");
+          if (job.groupStatusAll) {
+            const entry = getSession(job.sessionId);
+            const groups = Object.values(await entry?.sock?.groupFetchAllParticipating?.() || {});
+            const targets = groups.map((group) => group.id).filter((jid) => jid?.endsWith("@g.us") && !optedOut.has(jid));
+            if (!targets.length) throw new Error("No eligible groups remain after applying your opt-out list.");
+            payload = { mode: "gstatus", text: job.text, targets, delayMs: 5000 };
+          }
+        }
+        const result = await campaignRoute(route, payload, { sessionId: job.sessionId, createOrGetSession });
         job.status = "sent";
         job.sentAt = new Date().toISOString();
         await say(Number(job.userId), "🗓 Scheduled " + (job.groupStatusAll || job.groupJid ? "group status" : "WhatsApp status") + " published. Job: " + job.id);
