@@ -586,11 +586,14 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
       if (!mediaBuffer.length || mediaBuffer.length > 15 * 1024 * 1024) throw new Error("Campaign media is empty or exceeds the 15 MB upload limit.");
       campaignMediaBuffers.set(sessionId, { buffer: mediaBuffer, type: mediaType });
     }
+    const campaignLinkPreview = !mediaBuffer ? await fetchLinkPreview(template) : null;
+    const campaignLinkImage = campaignLinkPreview?.imageBase64 ? Buffer.from(campaignLinkPreview.imageBase64, "base64") : null;
 
     const state = {
       sessionId,
       status: "running",
-      mediaType: mediaBuffer ? mediaType : "text",
+      mediaType: mediaBuffer ? mediaType : campaignLinkImage ? "link-preview" : "text",
+      linkPreview: campaignLinkPreview ? { url: campaignLinkPreview.url, title: campaignLinkPreview.title, description: campaignLinkPreview.description, thumbnail: Boolean(campaignLinkImage) } : null,
       total: targets.length,
       requestedTotal: requestedTargets.length,
       suppressed: suppressedTargets.length,
@@ -658,6 +661,7 @@ export async function handlePromoRoute(reqUrl, payload, { sessionId, createOrGet
           const media = campaignMediaBuffers.get(sessionId);
           if (media?.buffer && media.type === "image") await entry.sock.sendMessage(jid, { image: media.buffer, caption: msgText });
           else if (media?.buffer && media.type === "video") await entry.sock.sendMessage(jid, { video: media.buffer, caption: msgText });
+          else if (campaignLinkImage) await entry.sock.sendMessage(jid, { image: campaignLinkImage, caption: msgText });
           else await entry.sock.sendMessage(jid, { text: msgText });
           state.sent++;
           state.sentJids.push(jid);
