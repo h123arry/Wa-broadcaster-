@@ -1906,6 +1906,18 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       pending.set(userKey, { type: "template_audience_tag", sessionId: sessionIdFor(user.id), template: result.template, expires: Date.now() + 10 * 60_000 });
       return say(chatId, "Template loaded: " + result.template.name + "\n\n" + result.template.text + "\n\nNow send the audience tag to prepare this template for that segment.");
     }
+    if (text === "/statusschedules") {
+      const rows = [...scheduledStatusJobs.values()].filter((job) => job.userId === String(user.id) && job.status === "scheduled").sort((a, b) => a.dueAt - b.dueAt);
+      return say(chatId, "SCHEDULED STATUS JOBS · " + rows.length + "\n\n" + (rows.map((job) => job.id + " · " + new Date(job.dueAt).toLocaleString() + " · " + (job.groupJid ? "Group status" : "WhatsApp status")).join("\n") || "No pending schedules.") + "\n\nCancel with /statusschedulecancel <job_id>.");
+    }
+    if (text.startsWith("/statusschedulecancel ")) {
+      const id = text.slice("/statusschedulecancel ".length).trim();
+      const job = scheduledStatusJobs.get(id);
+      if (!job || job.userId !== String(user.id) || job.status !== "scheduled") return say(chatId, "Scheduled status job not found.");
+      job.status = "cancelled";
+      await persistStatusSchedules().catch(() => {});
+      return say(chatId, "Status schedule cancelled: " + id);
+    }
     if (text === "/analytics") {
       const history = await runCampaignRoute("/campaign/history", chatId, user.id);
       if (!history?.ok) return;
@@ -2163,7 +2175,68 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (data === "commands") return listWhatsAppCommands(chatId);
     if (data === "cancel") {
       pending.delete(String(userId));
-      return say(chatId, "Cancelled.", { reply_markup: menuKeyboard() });
+      return say(chatId, "Cancelled.", { reply_markup: menuKeyboard(userId) });
+    }
+    if (data === "grouptarget:all") {
+      const draft = groupTargetDrafts.get(String(userId)) || { query: "", minSize: 0, maxSize: 100000, adminsOnly: false, selected: [], excluded: [], latest: [] };
+      draft.selected = draft.latest.slice(0, 200).filter((group) => !draft.excluded.includes(group.id)).map((group) => group.id);
+      return showGroupTargeting(chatId, userId, draft);
+    }
+    if (data === "grouptarget:review") return handleAdvancedGroupTarget(chatId, userId, "review");
+    if (data === "grouptarget:clear") return handleAdvancedGroupTarget(chatId, userId, "clear");
+    if (data === "confirm_status_schedule") {
+      const task = pending.get(String(userId));
+      if (!task || task.type !== "confirm_status_schedule" || task.expires < Date.now()) return say(chatId, "This schedule confirmation expired. Start again.");
+      pending.delete(String(userId));
+      const id = "ss_" + randomUUID().slice(0, 12);
+      const job = { id, userId: String(userId), sessionId: task.sessionId, groupJid: task.groupJid || null, text: task.text, dueAt: task.dueAt, status: "scheduled", createdAt: new Date().toISOString() };
+      scheduledStatusJobs.set(id, job);
+      try { await persistStatusSchedules(); }
+      catch (error) { scheduledStatusJobs.delete(id); return say(chatId, "Schedule could not be saved, so it was not armed: " + String(error?.message || error).slice(0, 200)); }
+      return say(chatId, "STATUS SCHEDULED\n\nType: " + (job.groupJid ? "Group status" : "WhatsApp status") + "\nDue: " + new Date(job.dueAt).toLocaleString() + "\nJob: " + id + "\nStorage: " + (isDurableStateConfigured() ? "restart-recoverable" : "temporary until service restart") + "\nUse /statusschedules to review or /statusschedulecancel " + id + " to cancel.");
+    }
+    if (data === "confirm_multilink") {
+      const task = pending.get(String(userId));
+      if (!task || task.type !== "confirm_multilink" || task.expires < Date.now()) return say(chatId, "This multi-link confirmation expired. Start again with /multilink.");
+      pending.delete(String(userId));
+      const entry = getSession(task.sessionId);
+      if (!entry?.sock?.user) return say(chatId, "WhatsApp is offline. Reconnect and try again.");
+      const progress = await say(chatId, "MULTI-LINK BROADCAST STARTED\nGroups: " + task.targets.length + "\nLinks per group: " + task.urls.length + "\nPreparing paced delivery…");
+      const messageId = progress?.message_id;
+      void (async () => {
+        let delivered = 0, failed = 0;
+        for (let groupIndex = 0; groupIndex < task.targets.length; groupIndex++) {
+          const groupJid = task.targets[groupIndex];
+          for (let linkIndex = 0; linkIndex < task.urls.length; linkIndex++) {
+            const url = task.urls[linkIndex], preview = task.previews[linkIndex];
+            const caption = [task.caption, preview?.title, url].filter(Boolean).join("\n").slice(0, 1800);
+            try {
+              if (preview?.imageBase64) await entry.sock.sendMessage(groupJid, { image: Buffer.from(preview.imageBase64, "base64"), caption });
+              else await entry.sock.sendMessage(groupJid, { text: caption });
+              delivered++;
+            } catch (error) { failed++; console.warn("[MULTI-LINK] Delivery failed:", error?.message || error); }
+            if (!(groupIndex === task.targets.length - 1 && linkIndex === task.urls.length - 1)) await sleep(4500);
+          }
+          if (messageId) await api("editMessageText", { chat_id: chatId, message_id: messageId, text: "MULTI-LINK BROADCAST\n\nGroups: " + task.targets.length + "\nLinks: " + task.urls.length + "\nDelivered: " + delivered + "\nFailed: " + failed + "\nProgress: " + Math.round((groupIndex + 1) / task.targets.length * 100) + "%" }).catch(() => {});
+        }
+        await say(chatId, "MULTI-LINK BROADCAST COMPLETE\n\nDelivered: " + delivered + "\nFailed: " + failed + "\nGroups: " + task.targets.length + "\nLinks per group: " + task.urls.length);
+      })().catch((error) => say(chatId, "Multi-link broadcast stopped: " + String(error?.message || error).slice(0, 220)).catch(() => {}));
+      return;
+    }
+    if (data === "confirm_campaign") {
+      const task = pending.get(String(userId));
+      if (!task || task.type !== "confirm_campaign" || task.expires < Date.now()) return say(chatId, "This campaign confirmation expired. Start again with /grouptarget or /campaign.");
+      pending.delete(String(userId));
+      if (!getSession(task.sessionId)?.sock?.user) return say(chatId, "Your WhatsApp session is no longer connected. Pair again.");
+      return runCampaignRoute("/campaign/enqueue", {
+        targets: task.targets, text: task.text, audienceTag: task.audienceTag || undefined, cooldownDays: 7,
+        mediaBase64: task.mediaBase64, mediaType: task.mediaType,
+        ...(campaignSettings.get(String(userId)) || { minDelayMs: 4000, maxDelayMs: 8000 }),
+      }, { sessionId: task.sessionId, createOrGetSession });
+    }
+    if (data === "statusschedules") {
+      const rows = [...scheduledStatusJobs.values()].filter((job) => job.userId === String(userId) && job.status === "scheduled").sort((a, b) => a.dueAt - b.dueAt);
+      return say(chatId, "SCHEDULED STATUS JOBS · " + rows.length + "\n\n" + (rows.map((job) => job.id + " · " + new Date(job.dueAt).toLocaleString() + " · " + (job.groupJid ? "Group status" : "WhatsApp status")).join("\n") || "No pending status schedules.") + "\n\nCancel with /statusschedulecancel <job_id>.");
     }
     if (["confirm_status", "confirm_group_status", "confirm_dm"].includes(data)) {
       const task = pending.get(String(userId));
@@ -2454,7 +2527,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (stopped) return;
     await loadReminders();
     await restoreJoinState().catch((error) => console.error("[JOIN STATE RESTORE]", error?.message || error));
-    reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
+    await restoreStatusSchedules().catch((error) => console.error("[STATUS SCHEDULE RESTORE]", error?.message || error));
+    reminderTimer = setInterval(() => { void deliverDueReminders(); void runDueStatusSchedules(); }, 15000);
+    statusScheduleTimer = setInterval(() => { void runDueStatusSchedules(); }, 15000);
     stateCleanupTimer = setInterval(() => {
       const now = Date.now();
       for (const [key, task] of pending) if (!task || Number(task.expires) <= now) pending.delete(key);
@@ -2533,6 +2608,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       if (stopped) return;
       stopped = true;
       if (reminderTimer) clearInterval(reminderTimer);
+      if (statusScheduleTimer) clearInterval(statusScheduleTimer);
       if (stateCleanupTimer) clearInterval(stateCleanupTimer);
       stopController.abort(new Error("Telegram controller stopping"));
       activePollController?.abort(new Error("Telegram long poll cancelled for shutdown"));
