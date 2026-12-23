@@ -2295,7 +2295,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
             } catch (error) { failed++; console.warn("[MULTI-LINK] Delivery failed:", error?.message || error); }
             if (!(groupIndex === targets.length - 1 && linkIndex === task.urls.length - 1)) await sleep(4500);
           }
-          if (messageId) await api("editMessageText", { chat_id: chatId, message_id: messageId, text: "MULTI-LINK BROADCAST\n\nGroups: " + task.targets.length + "\nLinks: " + task.urls.length + "\nDelivered: " + delivered + "\nFailed: " + failed + "\nProgress: " + Math.round((groupIndex + 1) / targets.length * 100) + "%" }).catch(() => {});
+          if (messageId) await api("editMessageText", { chat_id: chatId, message_id: messageId, text: "MULTI-LINK BROADCAST\n\nGroups: " + targets.length + "\nSuppressed: " + suppressed + "\nLinks: " + task.urls.length + "\nDelivered: " + delivered + "\nFailed: " + failed + "\nProgress: " + Math.round((groupIndex + 1) / targets.length * 100) + "%" }).catch(() => {});
         }
         await say(chatId, "MULTI-LINK BROADCAST COMPLETE\n\nDelivered: " + delivered + "\nFailed: " + failed + "\nGroups: " + targets.length + "\nSuppressed: " + suppressed + "\nLinks per group: " + task.urls.length);
       })().catch((error) => say(chatId, "Multi-link broadcast stopped: " + String(error?.message || error).slice(0, 220)).catch(() => {}));
