@@ -1418,8 +1418,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (action === "preview" || action === "use") {
       const result = await runCampaignRoute("/studio/template/get", chatId, userId, { name: nameOrBody });
       if (!result?.ok) return;
-      if (action === "use") pending.set(String(userId), { type: "creative_loaded", template: result.template, sessionId: sessionIdFor(userId), expires: Date.now() + 10 * 60_000 });
-      return say(chatId, "CREATIVE · " + result.template.name + "\n\n" + result.template.text + (action === "use" ? "\n\nCreative loaded. Use /gcast or /campaign to choose recipients and confirm delivery." : ""));
+      if (action === "use") pending.set(String(userId), { type: "template_audience_tag", template: result.template, sessionId: sessionIdFor(userId), expires: Date.now() + 10 * 60_000 });
+      return say(chatId, "CREATIVE · " + result.template.name + "\n\n" + result.template.text + (action === "use" ? "\n\nCreative loaded. Send an audience tag to prepare a consent-eligible campaign with this copy, then review and confirm." : ""));
     }
     if (action === "delete") {
       const result = await runCampaignRoute("/studio/template/delete", chatId, userId, { name: nameOrBody });
@@ -1509,6 +1509,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await saveReminders();
       return say(chatId, "Reminder cancelled.");
     }
+    if (text === "/mediahealth") return runWhatsAppCommand(chatId, user.id, "mediahealth");
+    if (text === "/mediahelp") return runWhatsAppCommand(chatId, user.id, "mediahelp");
     if (text === "/app") return renderAppScreen(chatId, user.id, "home");
     if (command === "/grouptarget") return handleGroupTargetCommand(chatId, user.id, text.slice(command.length).trim());
     if (command === "/creative") return handleCreativeCommand(chatId, user.id, text.slice(command.length).trim());
