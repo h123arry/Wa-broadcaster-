@@ -240,10 +240,14 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1));
   }
 
+  const NEXORA_CHANNEL_URL = "https://whatsapp.com/channel/0029VbC5DvtFy72746sE6g2J";
+  const VOID_COMMUNITY_URL = "https://chat.whatsapp.com/JdqogM75N1F88tlYsMpigZ";
+  const communityJoinAcknowledged = new Set();
+
   const PRE_PAIR_COMMANDS = [
     { command: "start", description: "Welcome and get started" },
-    { command: "community", description: "Join the VOID SPAM community" },
-    { command: "joingroup", description: "Join the support group" },
+    { command: "community", description: "Join the VOID community" },
+    { command: "nexora", description: "Follow the Nexora WhatsApp channel" },
     { command: "pair", description: "Link your WhatsApp account" },
     { command: "status", description: "Check pairing status" },
   ];
@@ -471,8 +475,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   function menuKeyboard(userId = null) {
     if (userId != null && !isWhatsAppConnected(userId)) {
       return { inline_keyboard: [
-        [{ text: "🌐 Join Community", callback_data: "onboard:community" }],
-        [{ text: "👥 Join Group", callback_data: "onboard:group" }],
+        [{ text: "🌐 VOID Community", url: VOID_COMMUNITY_URL }],
+        [{ text: "📢 Follow Nexora Channel", url: NEXORA_CHANNEL_URL }],
+        [{ text: "✓ I've joined", callback_data: "onboard:joined" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }],
         [{ text: "↻ Check pairing", callback_data: "status" }],
       ] };
@@ -793,6 +798,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   }
 
   async function handlePair(chatId, userId) {
+    if (!communityJoinAcknowledged.has(String(userId))) {
+      return say(chatId, "Before pairing, please join the VOID community. You can also follow the Nexora channel for Nexora updates. After joining, tap “I've joined” and continue to pair your WhatsApp.", { reply_markup: menuKeyboard(userId) });
+    }
     const sid = sessionIdFor(userId);
     const current = getSession(sid);
     if (current?.status === "connected" && current?.sock?.user && (current.sock.ws?.isOpen === true || current.sock.ws?.readyState === 1)) {
@@ -1459,14 +1467,16 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const text = String(message.text || message.caption || "").trim();
     await syncUserCommandMenu(user.id);
     const command = text.split(/\s+/)[0].split("@")[0];
-    if (command === "/community" || command === "/joingroup") {
-      const url = command === "/community"
-        ? String(process.env.VOID_SPAM_COMMUNITY_URL || "").trim()
-        : String(process.env.VOID_SPAM_SUPPORT_GROUP_URL || process.env.VOID_SPAM_COMMUNITY_URL || "").trim();
-      const label = command === "/community" ? "Join Community" : "Join Group";
-      return say(chatId, url ? "Open the VOID SPAM invite:" : "The invite link has not been configured yet.", url ? { reply_markup: { inline_keyboard: [[{ text: label, url }]] } } : {});
+    if (["/community", "/joingroup", "/nexora"].includes(command)) {
+      const channel = command === "/nexora";
+      const url = channel ? NEXORA_CHANNEL_URL : VOID_COMMUNITY_URL;
+      return say(chatId, channel
+        ? "📢 NEXORA · WHATSAPP CHANNEL\\nFollow Nexora for product news, updates and launches."
+        : "🌐 VOID SPAM · MAIN COMMUNITY\\nJoin the main VOID community for VOID Domain, VOID Hackers, recruitment, developers and related groups.", {
+        reply_markup: { inline_keyboard: [[{ text: channel ? "Follow Nexora Channel" : "Join VOID Community", url }], [{ text: "I've joined", callback_data: "onboard:joined" }]] }
+      });
     }
-    if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/joingroup"].includes(command)) {
+    if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/joingroup", "/nexora"].includes(command)) {
       return say(chatId, "🔒 Pair your WhatsApp first to unlock this feature. Use /pair or tap Pair WhatsApp below.", { reply_markup: menuKeyboard(user.id) });
     }
     const userKey = String(user.id);
@@ -2066,15 +2076,14 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const data = query.data;
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
-    if (!isWhatsAppConnected(userId) && !["pair", "status", "cancel", "onboard:community", "onboard:group"].includes(data)) {
+    if (!isWhatsAppConnected(userId) && !["pair", "status", "cancel", "onboard:community", "onboard:group", "onboard:joined"].includes(data)) {
       await say(chatId, "Pair WhatsApp first to unlock the full control centre.", { reply_markup: menuKeyboard(userId) });
       return;
     }
 
-    if (data === "onboard:community" || data === "onboard:group") {
-      const url = data === "onboard:community" ? String(process.env.VOID_SPAM_COMMUNITY_URL || "").trim() : String(process.env.VOID_SPAM_SUPPORT_GROUP_URL || process.env.VOID_SPAM_COMMUNITY_URL || "").trim();
-      const label = data === "onboard:community" ? "Join Community" : "Join Group";
-      return say(chatId, url ? "Open the VOID SPAM invite:" : "The invite link has not been configured yet.", url ? { reply_markup: { inline_keyboard: [[{ text: label, url }]] } } : {});
+    if (data === "onboard:joined") {
+      communityJoinAcknowledged.add(String(userId));
+      return say(chatId, "Thanks for supporting the VOID community. You can now pair your WhatsApp account. (Telegram cannot independently verify WhatsApp community membership.)", { reply_markup: { inline_keyboard: [[{ text: "🔗 Pair WhatsApp", callback_data: "pair" }], [{ text: "📢 Follow Nexora Channel", url: NEXORA_CHANNEL_URL }]] } });
     }
     if (!isWhatsAppConnected(userId) && !["pair", "status", "cancel", "onboard:community", "onboard:group"].includes(data)) {
       return say(chatId, "Pair WhatsApp first to unlock the full control centre.", { reply_markup: menuKeyboard(userId) });
