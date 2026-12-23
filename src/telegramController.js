@@ -33,6 +33,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     { command: "community", description: "Join the VOID community" },
     { command: "nexora", description: "Follow the Nexora WhatsApp channel" },
     { command: "pair", description: "Link your WhatsApp account" },
+    { command: "continue", description: "Continue after joining or reviewing the community links" },
     { command: "status", description: "Check WhatsApp pairing" },
   ];
   const PAIRED_COMMANDS = [
@@ -44,6 +45,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     { command: "gcschedule", description: "Schedule Gcast to joined groups" },
     { command: "statusschedule", description: "Schedule WhatsApp status" },
     { command: "groupstatusschedule", description: "Schedule group status" },
+    { command: "statusschedules", description: "Review scheduled status jobs" },
+    { command: "statusschedulecancel", description: "Cancel a scheduled status job" },
     { command: "multilink", description: "Broadcast multiple link cards" },
     { command: "botcommands", description: "Browse VOID SPAM commands" },
     { command: "gcast", description: "Standard group broadcast" },
@@ -76,6 +79,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const keyboard = { inline_keyboard: [
       [{ text: "📣 Follow Nexora Channel", url: NEXORA_CHANNEL_URL }],
       [{ text: "👥 Join VOID Community", url: VOID_COMMUNITY_URL }],
+      [{ text: "✓ I've joined · Continue", callback_data: "onboard:continue" }],
       [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }],
       [{ text: "↻ Check pairing", callback_data: "status" }],
     ] };
@@ -414,6 +418,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return { inline_keyboard: [
         [{ text: "📣 Follow Nexora Channel", url: NEXORA_CHANNEL_URL }],
         [{ text: "👥 Join VOID Community", url: VOID_COMMUNITY_URL }],
+        [{ text: "✓ I've joined · Continue", callback_data: "onboard:continue" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }],
         [{ text: "↻ Check pairing", callback_data: "status" }],
       ] };
@@ -1395,6 +1400,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const userKey = String(user.id);
     await syncUserMenu(user.id);
     const command = text.split(/\\s+/)[0].split("@")[0];
+    if (command === "/continue") return say(chatId, "Thanks for checking the community links. Membership isn't verifiable from this WhatsApp link, so this is a self-confirmation. You can now pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
     if (command === "/community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (command === "/nexora") return say(chatId, "Follow the Nexora WhatsApp channel:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/nexora"].includes(command)) {
@@ -1661,6 +1667,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return;
     }
     if (text === "/botcommands") return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\\n\\n/grouptarget · Advanced Group Targeting\\n/creative · Media & Creative Studio\\n/analytics · Broadcast Analytics\\n/gcschedule <minutes> · Scheduled Gcast to joined groups\\n/statusschedule <minutes> · Scheduled WhatsApp Status\\n/groupstatusschedule <minutes> <groupJID> · Scheduled Group Status\\n/multilink · Multi-link Broadcasting\\n\\nStandard commands remain separate: /gcast and /gstatus.");
+    if (text === "/help" && !isWhatsAppConnected(user.id)) return showWelcome(chatId);
     if (text === "/help") {
       await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
@@ -1962,7 +1969,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const entry = getSession(sessionIdFor(userId));
     if (!entry) return say(chatId, "No WhatsApp session yet. Choose Pair WhatsApp to get started.");
     const connected = entry.status === "connected" && Boolean(entry.sock?.user) && (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1);
-    await say(chatId, `WhatsApp: ${connected ? "CONNECTED" : String(entry.status || "NOT CONNECTED")}\nSession: ${entry.id}\nAccount: ${entry.sock?.user?.id || "Not linked"}\nPrefix: !`, { reply_markup: menuKeyboard() });
+    if (!connected) return say(chatId, "WhatsApp is not paired yet. Join the community or follow Nexora, then pair your WhatsApp to unlock the command centre.", { reply_markup: menuKeyboard(userId) });
+    await say(chatId, `WhatsApp: CONNECTED\nSession: ${entry.id}\nAccount: ${entry.sock?.user?.id || "Linked"}\nPrefix: !`, { reply_markup: menuKeyboard(userId) });
   }
 
   async function handleGroups(chatId, userId) {
@@ -1989,6 +1997,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (!userId || !chatId) return;
     if (query.message?.chat?.type !== "private") return say(chatId, "Use the bot in a private chat.");
     await syncUserMenu(userId);
+    if (data === "onboard:continue") return say(chatId, "Thanks for checking the community links. Membership isn't verifiable from the WhatsApp invite, so this is a self-confirmation. Pair your WhatsApp to unlock the command centre.", { reply_markup: { inline_keyboard: [[{ text: "Pair WhatsApp", callback_data: "pair" }]] } });
     if (data === "onboard:community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }]] } });
     if (data === "onboard:nexora") return say(chatId, "Follow Nexora:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (!isWhatsAppConnected(userId) && !["pair", "status", "cancel"].includes(data)) return say(chatId, "Pair WhatsApp first to unlock the full control centre.", { reply_markup: menuKeyboard(userId) });
@@ -2528,8 +2537,9 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     await loadReminders();
     await restoreJoinState().catch((error) => console.error("[JOIN STATE RESTORE]", error?.message || error));
     await restoreStatusSchedules().catch((error) => console.error("[STATUS SCHEDULE RESTORE]", error?.message || error));
-    reminderTimer = setInterval(() => { void deliverDueReminders(); void runDueStatusSchedules(); }, 15000);
+    reminderTimer = setInterval(() => { void deliverDueReminders(); }, 15000);
     statusScheduleTimer = setInterval(() => { void runDueStatusSchedules(); }, 15000);
+    statusScheduleTimer.unref?.();
     stateCleanupTimer = setInterval(() => {
       const now = Date.now();
       for (const [key, task] of pending) if (!task || Number(task.expires) <= now) pending.delete(key);
