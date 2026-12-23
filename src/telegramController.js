@@ -1457,7 +1457,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (command === "/multilink") return beginMultiLinkBroadcast(chatId, user.id, text.slice(command.length).trim());
     if (text === "/dashboard") return handleDashboard(chatId, user.id);
     if (text === "/statuspost") return handleStatusPost(chatId, user.id);
-    if (text === "/groupstatus") return handleGroupStatus(chatId, user.id);
+    if (text === "/groupstatus" || text === "/gstatus") return handleGroupStatus(chatId, user.id);
     if (text === "/message") return handleDirectMessage(chatId, user.id);
     if (text === "/inbox on") {
       inboxEnabled.add(String(user.id));
