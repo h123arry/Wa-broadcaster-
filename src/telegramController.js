@@ -26,8 +26,95 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       .map((v) => v.trim())
       .filter(Boolean)
   );
-  if (ownerIds.size === 0) {
-    console.error("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS is empty. All controller actions are locked until the owner allowlist is configured.");
+  const NEXORA_CHANNEL_URL = "https://whatsapp.com/channel/0029VbC5DvtFy72746sE6g2J";
+  const VOID_COMMUNITY_URL = "https://chat.whatsapp.com/JdqogM75N1F88tlYsMpigZ";
+  const PRE_PAIR_COMMANDS = [
+    { command: "start", description: "Welcome and get started" },
+    { command: "community", description: "Join the VOID community" },
+    { command: "nexora", description: "Follow the Nexora WhatsApp channel" },
+    { command: "pair", description: "Link your WhatsApp account" },
+    { command: "status", description: "Check WhatsApp pairing" },
+  ];
+  const PAIRED_COMMANDS = [
+    ...PRE_PAIR_COMMANDS,
+    { command: "grouptarget", description: "Advanced group targeting studio" },
+    { command: "creative", description: "Media and creative studio" },
+    { command: "analytics", description: "Broadcast analytics and reports" },
+    { command: "schedule", description: "Schedule a group broadcast" },
+    { command: "statusschedule", description: "Schedule WhatsApp status" },
+    { command: "groupstatusschedule", description: "Schedule group status" },
+    { command: "multilink", description: "Broadcast multiple link cards" },
+    { command: "botcommands", description: "Browse VOID SPAM commands" },
+    { command: "gcast", description: "Standard group broadcast" },
+    { command: "gstatus", description: "Standard group status" },
+    { command: "groups", description: "Browse joined groups" },
+    { command: "templates", description: "Browse saved creatives" },
+    { command: "templateadd", description: "Save a creative template" },
+    { command: "templateuse", description: "Load a saved creative" },
+    { command: "cscheduled", description: "View scheduled broadcasts" },
+    { command: "chistory", description: "View campaign history" },
+    { command: "help", description: "Show help" },
+  ];
+  const groupTargetDrafts = new Map();
+  const scheduledStatusJobs = new Map();
+  const STATUS_SCHEDULE_KEY = "void-spam-status-schedules-v1";
+  let statusScheduleTimer = null;
+
+  function isWhatsAppConnected(userId) {
+    const entry = getSession(sessionIdFor(userId));
+    return Boolean(entry?.status === "connected" && entry?.sock?.user &&
+      (entry.sock.ws?.isOpen === true || entry.sock.ws?.readyState === 1));
+  }
+
+  async function syncUserMenu(userId) {
+    const commands = isWhatsAppConnected(userId) ? PAIRED_COMMANDS : PRE_PAIR_COMMANDS;
+    await api("setMyCommands", { commands, scope: { type: "chat", chat_id: Number(userId) } }).catch(() => {});
+  }
+
+  async function showWelcome(chatId) {
+    const keyboard = { inline_keyboard: [
+      [{ text: "📣 Follow Nexora Channel", url: NEXORA_CHANNEL_URL }],
+      [{ text: "👥 Join VOID Community", url: VOID_COMMUNITY_URL }],
+      [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }],
+      [{ text: "↻ Check pairing", callback_data: "status" }],
+    ] };
+    return say(chatId, "✞ 𝚅𝙾⃠𝗜𝗗 𝚂𝙿𝙰𝙼\nVOID SPAM · CONTROL CENTRE\n\nWelcome. Follow the Nexora WhatsApp channel for product updates, and join the main VOID community for Domain, Hackers, Recruitment, Developers and more.\n\nYou can explore those links now. Pair your WhatsApp when you're ready; that unlocks the full command centre. Joining links are invitations and are not automatically verified.", { reply_markup: keyboard });
+  }
+
+  async function persistStatusSchedules() {
+    if (!isDurableStateConfigured()) return false;
+    await writeDurableState(STATUS_SCHEDULE_KEY, [...scheduledStatusJobs.values()].filter((job) => job.status === "scheduled"));
+    return true;
+  }
+
+  async function restoreStatusSchedules() {
+    if (!isDurableStateConfigured()) return;
+    const rows = await readDurableState(STATUS_SCHEDULE_KEY, []);
+    for (const job of Array.isArray(rows) ? rows : []) {
+      if (!job?.id || !job.userId || !job.sessionId || !job.text || !Number.isFinite(job.dueAt) || job.status !== "scheduled") continue;
+      scheduledStatusJobs.set(job.id, job);
+    }
+  }
+
+  async function runDueStatusSchedules() {
+    for (const job of scheduledStatusJobs.values()) {
+      if (job.status !== "scheduled" || job.dueAt > Date.now()) continue;
+      job.status = "sending";
+      await persistStatusSchedules().catch(() => {});
+      try {
+        const result = await campaignRoute(job.groupJid ? "/group/status" : "/status/publish",
+          { text: job.text, ...(job.groupJid ? { groupJid: job.groupJid } : {}) },
+          { sessionId: job.sessionId, createOrGetSession });
+        job.status = "sent";
+        job.sentAt = new Date().toISOString();
+        await say(Number(job.userId), "🗓 Scheduled " + (job.groupJid ? "group status" : "WhatsApp status") + " published. Job: " + job.id);
+      } catch (error) {
+        job.status = "failed";
+        job.error = String(error?.message || error).slice(0, 220);
+        await say(Number(job.userId), "Scheduled status failed: " + job.error);
+      }
+      await persistStatusSchedules().catch(() => {});
+    }
   }
   const pending = new Map();
   const joinJobs = new Map();
@@ -321,10 +408,22 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     return { mediaBase64: bytes.toString("base64"), mediaType };
   }
 
-  function menuKeyboard() {
+  function menuKeyboard(userId = null) {
+    if (userId != null && !isWhatsAppConnected(userId)) {
+      return { inline_keyboard: [
+        [{ text: "📣 Follow Nexora Channel", url: NEXORA_CHANNEL_URL }],
+        [{ text: "👥 Join VOID Community", url: VOID_COMMUNITY_URL }],
+        [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }],
+        [{ text: "↻ Check pairing", callback_data: "status" }],
+      ] };
+    }
     return {
       inline_keyboard: [
         [{ text: "⚡ Open VOID SPAM app", callback_data: "app:home" }],
+        [{ text: "🎯 Advanced Group Targeting", callback_data: "grouptarget" }, { text: "🎨 Creative Studio", callback_data: "creative" }],
+        [{ text: "📊 Broadcast Analytics", callback_data: "analytics" }, { text: "🗓 Schedules", callback_data: "scheduled" }],
+        [{ text: "🔗 Multi-link Broadcast", callback_data: "multilink" }],
+        [{ text: "📣 Standard Gcast", callback_data: "campaign" }, { text: "🟢 Group Status", callback_data: "groupstatus" }],
         [{ text: "📊 Dashboard", callback_data: "dashboard" }, { text: "🗂 Sessions", callback_data: "sessions" }],
         [{ text: "🔗 Pair WhatsApp", callback_data: "pair" }, { text: "↻ Reconnect", callback_data: "reconnect" }],
         [{ text: "📡 Connection status", callback_data: "status" }],
@@ -343,19 +442,21 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     };
   }
 
-  async function showMenu(chatId) {
+  async function showMenu(chatId, userId = chatId) {
+    await syncUserMenu(userId);
+    if (!isWhatsAppConnected(userId)) return showWelcome(chatId);
     try {
       await api("sendPhoto", {
         chat_id: chatId,
         photo: "https://raw.githubusercontent.com/h123arry/Wa-broadcaster-/main/public/file_00000000cc708243b65965c500829d5e.png",
         caption: styleTelegramText("⚡⚡ " + BRAND_NAME + "\n𝗖𝗢𝗡𝗧𝗥𝗢𝗟 𝗖𝗘𝗡𝗧𝗥𝗘\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below."),
-        reply_markup: styleInlineKeyboard(menuKeyboard()),
+        reply_markup: styleInlineKeyboard(menuKeyboard(userId)),
       });
     } catch (imageError) {
       console.warn("[TELEGRAM MENU] Artwork delivery failed; sending text menu:", imageError?.message || imageError);
       await say(chatId,
         "⚡⚡ VOID SPAM · CONTROL CENTRE\n\nYour Telegram account controls only its own linked WhatsApp session. Choose an action below.",
-        { reply_markup: menuKeyboard() }
+        { reply_markup: menuKeyboard(userId) }
       );
     }
   }
@@ -370,63 +471,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   // Telegram's bottom-left Menu button is populated through Bot API commands.
   // Keep this list limited to commands that are actually implemented here.
   async function registerTelegramMenu() {
-    const commands = [
-      { command: "start", description: "Open the control centre" },
-      { command: "app", description: "Open the interactive app experience" },
-      { command: "ping", description: "Check controller response speed" },
-      { command: "dashboard", description: "Live sessions and system overview" },
-      { command: "commands", description: "Browse active WhatsApp commands" },
-      { command: "replies", description: "Browse your saved message replies" },
-      { command: "replyadd", description: "Save a reusable message template" },
-      { command: "replyuse", description: "Use a saved message template" },
-      { command: "replydelete", description: "Delete a saved message template" },
-      { command: "contacts", description: "Browse your saved contacts" },
-      { command: "remind", description: "Create a personal reminder" },
-      { command: "reminders", description: "View pending reminders" },
-      { command: "remindcancel", description: "Cancel a pending reminder" },
-      { command: "contactadd", description: "Save a contact" },
-      { command: "contactsearch", description: "Search your contact book" },
-      { command: "contactdelete", description: "Delete a saved contact" },
-      { command: "groupsearch", description: "Search groups joined by your WhatsApp account" },
-      { command: "groupinfo", description: "Inspect a group you belong to" },
-      { command: "groupadmins", description: "List admins of one of your groups" },
-      { command: "wa", description: "Run a WhatsApp command from Telegram" },
-      { command: "sessions", description: "List your linked WhatsApp sessions" },
-      { command: "section", description: "Switch the active WhatsApp section" },
-      { command: "pair", description: "Pair your WhatsApp account" },
-      { command: "reconnect", description: "Reconnect using your saved WhatsApp session" },
-      { command: "status", description: "Check your WhatsApp connection" },
-      { command: "groups", description: "Count and list your groups" },
-      { command: "join", description: "Join groups using invited links" },
-      { command: "link", description: "Save WhatsApp invite links to your vault" },
-      { command: "vault", description: "Browse the shared VOID SPAM Community Vault" },
-      { command: "vaultadd", description: "Owner: add links to the shared vault" },
-      { command: "myvault", description: "Browse your private invite links" },
-      { command: "canceljoin", description: "Cancel your active group join job" },
-      { command: "joinstatus", description: "View live join job progress" },
-      { command: "campaign", description: "Prepare a confirmed recipient campaign" },
-      { command: "gcast", description: "Send a confirmed message to selected groups" },
-      { command: "delay", description: "Set campaign delivery delay" },
-      { command: "schedule", description: "Schedule a confirmed campaign" },
-      { command: "cscheduled", description: "List your scheduled campaigns" },
-      { command: "cretry", description: "Retry failed campaign recipients" },
-      { command: "ccancel", description: "Cancel a scheduled campaign" },
-      { command: "statuspost", description: "Publish a WhatsApp status update" },
-      { command: "groupstatus", description: "Publish a status to a selected group" },
-      { command: "message", description: "Send a private WhatsApp message" },
-      { command: "inbox", description: "Toggle private-message forwarding" },
-      { command: "jobs", description: "View active promotion jobs" },
-      { command: "cstatus", description: "View campaign progress and report" },
-      { command: "cpause", description: "Pause your active campaign" },
-      { command: "cresume", description: "Resume your paused campaign" },
-      { command: "cstop", description: "Stop your active campaign" },
-      { command: "chistory", description: "View recent campaign reports" },
-      { command: "optout", description: "Suppress a recipient from future campaigns" },
-      { command: "optin", description: "Remove a recipient from the opt-out list" },
-      { command: "optouts", description: "List suppressed recipients" },
-      { command: "help", description: "Show command help" }
-    ];
-    await api("setMyCommands", { commands, scope: { type: "all_private_chats" } });
+    await api("setMyCommands", { commands: PRE_PAIR_COMMANDS, scope: { type: "all_private_chats" } });
     await api("setChatMenuButton", { menu_button: { type: "commands" } });
   }
 
