@@ -40,7 +40,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     { command: "grouptarget", description: "Advanced group targeting studio" },
     { command: "creative", description: "Media and creative studio" },
     { command: "analytics", description: "Broadcast analytics and reports" },
-    { command: "schedule", description: "Schedule a group broadcast" },
+    { command: "schedule", description: "Schedule a recipient campaign" },
+    { command: "gcschedule", description: "Schedule Gcast to joined groups" },
     { command: "statusschedule", description: "Schedule WhatsApp status" },
     { command: "groupstatusschedule", description: "Schedule group status" },
     { command: "multilink", description: "Broadcast multiple link cards" },
@@ -1348,6 +1349,18 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     return say(chatId, "Unknown creative action. Use /creative help.");
   }
 
+  async function beginGroupCastSchedule(chatId, userId, rawMinutes) {
+    const minutes = Number(rawMinutes);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200) return say(chatId, "Use /gcschedule <minutes>. Schedule 1 minute to 30 days ahead.");
+    const sessionId = sessionIdFor(userId);
+    const entry = getSession(sessionId);
+    if (!entry?.sock?.user) return say(chatId, "Pair WhatsApp first.");
+    const groups = Object.values(await entry.sock.groupFetchAllParticipating().catch(() => ({})) || {}).filter((group) => typeof group.id === "string" && group.id.endsWith("@g.us"));
+    if (!groups.length) return say(chatId, "No joined WhatsApp groups are available for scheduled Gcast.");
+    pending.set(String(userId), { type: "schedule_gcast_content", sessionId, targets: groups.map((group) => group.id), groupNames: groups.slice(0, 20).map((group) => group.subject || "Unnamed group"), delayMs: minutes * 60000, expires: Date.now() + 10 * 60_000 });
+    return say(chatId, "SCHEDULED GCAST\n\nJoined groups: " + groups.length + "\nScheduled in: " + minutes + " minute(s)\n\nSend your message or link. A preview and confirmation will appear before the schedule is saved.");
+  }
+
   async function beginStatusSchedule(chatId, userId, rawMinutes, groupJid = null) {
     const minutes = Number(rawMinutes);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 43200) return say(chatId, groupJid ? "Use /groupstatusschedule <minutes> <groupJID>." : "Use /statusschedule <minutes>.");
@@ -1429,6 +1442,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (text === "/app") return renderAppScreen(chatId, user.id, "home");
     if (command === "/grouptarget") return handleAdvancedGroupTarget(chatId, user.id, text.slice(command.length).trim());
     if (command === "/creative") return handleCreativeStudio(chatId, user.id, text.slice(command.length).trim());
+    if (command === "/gcschedule") return beginGroupCastSchedule(chatId, user.id, text.slice(command.length).trim());
     if (command === "/statusschedule") return beginStatusSchedule(chatId, user.id, text.slice(command.length).trim(), null);
     if (command === "/groupstatusschedule") { const args = text.split(/\\s+/); return beginStatusSchedule(chatId, user.id, args[1] || "", args[2] || ""); }
     if (command === "/multilink") return beginMultiLinkBroadcast(chatId, user.id, text.slice(command.length).trim());
@@ -1509,6 +1523,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     const vaultTask = pending.get(userKey);
     if (vaultTask && vaultTask.expires >= now && !text.startsWith("/")) {
+      if (vaultTask.type === "schedule_gcast_content") {
+        if (!text || text.length > 4000) return say(chatId, "Gcast text must contain 1–4,000 characters.");
+        const resolved = await resolveBroadcastContent(text, media);
+        pending.set(userKey, { type: "confirm_schedule", sessionId: vaultTask.sessionId, targets: vaultTask.targets, text, ...(resolved.media || {}), audienceTag: null, scheduleInMs: vaultTask.delayMs, repeatEveryDays: 0, expires: Date.now() + 5 * 60_000 });
+        return showBroadcastPreview(chatId, { mode: "SCHEDULED GCAST", text, media: media || resolved.media, preview: resolved.preview, sessionId: vaultTask.sessionId, confirmData: "confirm_schedule", confirmLabel: "Confirm Gcast schedule" });
+      }
       if (vaultTask.type === "status_schedule_content") {
         if (!text || text.length > 7000) return say(chatId, "Status content must contain 1–7,000 characters.");
         const resolved = await resolveBroadcastContent(text, media);
@@ -1640,7 +1660,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       await showMenu(chatId, user.id);
       return;
     }
-    if (text === "/botcommands") return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\\n\\n/grouptarget · Advanced Group Targeting\\n/creative · Media & Creative Studio\\n/analytics · Broadcast Analytics\\n/schedule <minutes> · Scheduled Gcast\\n/statusschedule <minutes> · Scheduled WhatsApp Status\\n/groupstatusschedule <minutes> <groupJID> · Scheduled Group Status\\n/multilink · Multi-link Broadcasting\\n\\nStandard commands remain separate: /gcast and /gstatus.");
+    if (text === "/botcommands") return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\\n\\n/grouptarget · Advanced Group Targeting\\n/creative · Media & Creative Studio\\n/analytics · Broadcast Analytics\\n/gcschedule <minutes> · Scheduled Gcast to joined groups\\n/statusschedule <minutes> · Scheduled WhatsApp Status\\n/groupstatusschedule <minutes> <groupJID> · Scheduled Group Status\\n/multilink · Multi-link Broadcasting\\n\\nStandard commands remain separate: /gcast and /gstatus.");
     if (text === "/help") {
       await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
