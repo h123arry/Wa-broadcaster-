@@ -508,7 +508,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
   async function showMenu(chatId, userId = chatId) {
     await syncUserCommandMenu(userId);
     if (!isWhatsAppConnected(userId)) {
-      return say(chatId, "⚡ VOID SPAM · WELCOME\\n\\nYour WhatsApp account is not linked yet. Start by joining the community or pairing your WhatsApp. The full command centre unlocks automatically after a successful pairing.", { reply_markup: menuKeyboard(userId) });
+      return say(chatId, "⚡ VOID SPAM · WELCOME\n\nYour WhatsApp account is not linked yet. Join the main VOID community, optionally follow Nexora, then confirm and pair your WhatsApp. The full command centre unlocks after pairing.", { reply_markup: menuKeyboard(userId) });
     }
     try {
       await api("sendPhoto", {
@@ -1471,8 +1471,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       const channel = command === "/nexora";
       const url = channel ? NEXORA_CHANNEL_URL : VOID_COMMUNITY_URL;
       return say(chatId, channel
-        ? "📢 NEXORA · WHATSAPP CHANNEL\\nFollow Nexora for product news, updates and launches."
-        : "🌐 VOID SPAM · MAIN COMMUNITY\\nJoin the main VOID community for VOID Domain, VOID Hackers, recruitment, developers and related groups.", {
+        ? "📢 NEXORA · WHATSAPP CHANNEL\nFollow Nexora for product news, updates and launches."
+        : "🌐 VOID SPAM · MAIN COMMUNITY\nJoin the main VOID community for VOID Domain, VOID Hackers, recruitment, developers and related groups.", {
         reply_markup: { inline_keyboard: [[{ text: channel ? "Follow Nexora Channel" : "Join VOID Community", url }], [{ text: "I've joined", callback_data: "onboard:joined" }]] }
       });
     }
