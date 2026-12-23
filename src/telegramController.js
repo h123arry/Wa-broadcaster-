@@ -1615,7 +1615,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
     if (command === "/community") return say(chatId, "Join the main VOID community:", { reply_markup: { inline_keyboard: [[{ text: "Join VOID Community", url: VOID_COMMUNITY_URL }], [{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
     if (command === "/nexora") return say(chatId, "Follow the Nexora WhatsApp channel:", { reply_markup: { inline_keyboard: [[{ text: "Follow Nexora", url: NEXORA_CHANNEL_URL }]] } });
-    if (!isWhatsAppConnected(user.id) && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/nexora", "/continue"].includes(command)) {
+    const awaitingPairNumber = pending.get(userKey)?.type === "pair" && pending.get(userKey)?.expires >= Date.now();
+    if (!isWhatsAppConnected(user.id) && !awaitingPairNumber && !["/start", "/menu", "/pair", "/status", "/help", "/community", "/nexora", "/continue"].includes(command)) {
       return say(chatId, "🔒 Pair your WhatsApp first to unlock this command. You can still join the VOID community or follow Nexora below.", { reply_markup: menuKeyboard(user.id) });
     }
     const media = await getTelegramMedia(message).catch((error) => { throw error; });
