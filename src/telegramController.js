@@ -27,7 +27,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       .filter(Boolean)
   );
   if (ownerIds.size === 0) {
-    console.error("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS is empty. All controller actions are locked until the owner allowlist is configured.");
+    console.warn("[TELEGRAM SECURITY] TELEGRAM_OWNER_IDS is empty. Self-service pairing remains available; owner-only dashboard and shared-vault controls are disabled.");
   }
   const pending = new Map();
   const joinJobs = new Map();
@@ -1713,7 +1713,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
       return say(chatId, "VOID SPAM · COMMAND INTELLIGENCE\n\nADVANCED GROUP TARGETING\n/grouptarget · search, filter, select, review and broadcast\n\nMEDIA & CREATIVE STUDIO\n/creative · save, browse, preview and load reusable copy\n\nBROADCAST ANALYTICS\n/analytics · delivered, failed, success rate and audience insights\n\nSCHEDULING\n/schedule <minutes> · schedule Gcast\n/statusschedule <minutes> · schedule WhatsApp status\n/groupstatusschedule <minutes> <groupJID> · schedule a group status\n\nMULTI-LINK BROADCASTING\n/multilink · send several rich link cards to selected groups\n\nUse /help for the full command library.");
     }
     if (text === "/help") {
-      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
+      await say(chatId, "Commands:\n/start - open the control menu\n/audience - audience totals and tags\n/audienceadd - import contacts with recorded opt-in\n/audience <tag> - prepare a consent-eligible segment\n/audienceschedule <minutes> <repeat> <tag> - schedule a consent-eligible segment\n/templates, /templateadd, /templateuse <name> - template library\n/analytics - campaign and audience analytics\n/schedule <minutes> - schedule a one-time campaign\n/cscheduled - list scheduled campaigns\n/ccancel <id> - cancel a scheduled campaign\n/cretry - retry failed recipients\n/statuspost - publish normal WhatsApp status\n/groupstatus - publish to a selected group\n/grouptarget - advanced group targeting, separate from /gcast\n/creative - media and creative studio\n/multilink - broadcast multiple rich link previews\n/statusschedule and /groupstatusschedule - schedule statuses\n/analytics - broadcast analytics\n/botcommands - command intelligence\n/message - send a private WhatsApp message\n/inbox on|off - private WhatsApp message forwarding\n/campaign or /gcast - confirmed promotion campaign\n/delay <min> <max> - configure campaign delay\n/jobs - campaign report\n/status - WhatsApp connection status\n/pair - pair your own WhatsApp account\n/groups - list groups your account has joined\n/join - submit invited group links\n/cstatus - campaign progress and analytics\n/cqueue, /cstartqueue - queued campaign jobs\n/cpause, /cresume, /cstop - campaign controls\n\nWhatsApp command prefix: !\nKeep your pairing code private.");
       return;
     }
 
@@ -1721,6 +1721,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     if (task && task.expires < now) pending.delete(userKey);
 
     if (task?.type === "status_schedule_content" && task.expires >= now && !text.startsWith("/")) {
+      if (media) return say(chatId, "Scheduled statuses currently support text and rich links. Use /statuspost for an immediate photo or video status.");
       if (!text || text.length > 7000) return say(chatId, "Status text must contain 1–7,000 characters.");
       const preview = await fetchLinkPreview(text);
       pending.set(userKey, { ...task, type: "confirm_status_schedule", text, preview: preview ? { url: preview.url, title: preview.title, description: preview.description } : null, dueAt: Date.now() + task.scheduleInMs, expires: Date.now() + 5 * 60_000 });
@@ -1728,6 +1729,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     }
 
     if (task?.type === "multilink_content" && task.expires >= now && !text.startsWith("/")) {
+      if (media) return say(chatId, "Multi-link campaigns use URL previews. Send the 2–5 links as text, one per line.");
       const urls = [...new Set((text.match(/https?:\/\/[^\s<>"']+/gi) || []).map((url) => url.replace(/[),.!?;]+$/, "")))].slice(0, 5);
       if (urls.length < 2) return say(chatId, "Send at least two valid http/https links, one per line. Maximum five.");
       const previews = [];
@@ -2365,7 +2367,7 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
         for (let linkIndex = 0; linkIndex < task.urls.length; linkIndex++) {
           const url = task.urls[linkIndex];
           const preview = previews[linkIndex];
-          const caption = [task.caption, preview?.title, url].filter(Boolean).join("\n").slice(0, 1800);
+          const caption = [task.caption, preview?.title, preview?.description, url].filter(Boolean).join("\n").slice(0, 1800);
           try {
             if (preview?.imageBase64) await entry.sock.sendMessage(jid, { image: Buffer.from(preview.imageBase64, "base64"), caption });
             else await entry.sock.sendMessage(jid, { text: caption });
