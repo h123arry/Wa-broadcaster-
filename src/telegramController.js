@@ -2000,7 +2000,8 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
     const chatId = Number(match[1]);
     if (status === "connected") {
       const account = String(details.user?.id || "WhatsApp account").split(":")[0].split("@")[0];
-      await say(chatId, `✅ WhatsApp is now CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour WhatsApp connection is ready. Use /status anytime to check it.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
+      await syncUserCommandMenu(chatId);
+      await say(chatId, `✅ WhatsApp is now CONNECTED\n\nAccount: +${account}\nSession: ${sessionId}\n\nYour full command menu is now unlocked. Use /start to open it.`, { reply_markup: menuKeyboard(chatId) }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     } else {
       await say(chatId, `⚠️ WhatsApp disconnected\nSession: ${sessionId}\nReason code: ${details.statusCode ?? "unknown"}\n\nUse /status to check the session. If it says logged out, use /pair to create a fresh link.`, { reply_markup: menuKeyboard() }).catch((error) => console.error("[TELEGRAM STATUS ALERT]", error?.message || error));
     }
