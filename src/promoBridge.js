@@ -196,6 +196,49 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function buildNativeLinkPreview(sock, text, scrapedPreview) {
+  const match = String(text || "").match(/https?:\/\/[^\s<>"']+/i);
+  if (!match) return null;
+  const matchedText = match[0].replace(/[),.!?;]+$/, "");
+  const invite = matchedText.match(/^https?:\/\/chat\.whatsapp\.com\/([A-Za-z0-9]{15,})/i);
+  let title = scrapedPreview?.title || "";
+  let description = scrapedPreview?.description || "";
+  let thumbnailSource = scrapedPreview?.imageUrl || null;
+  if (invite && typeof sock.groupGetInviteInfo === "function") {
+    try {
+      const info = await sock.groupGetInviteInfo(invite[1]);
+      title = String(info?.subject || title || "WhatsApp group");
+      description = Number(info?.size) > 0 ? "👥 Members: " + Number(info.size) : description;
+      if (info?.id && typeof sock.profilePictureUrl === "function") {
+        thumbnailSource = await sock.profilePictureUrl(info.id, "image").catch(() => thumbnailSource);
+      }
+    } catch (error) {
+      console.warn("[GROUP INVITE PREVIEW] WhatsApp metadata lookup failed:", error?.message || error);
+    }
+  }
+  const nativePreview = {
+    "canonical-url": scrapedPreview?.url || matchedText,
+    "matched-text": matchedText,
+    title: title || new URL(matchedText).hostname,
+    description: description || "",
+    previewType: 0,
+  };
+  try {
+    let mediaInput = null;
+    if (thumbnailSource) mediaInput = { image: { url: thumbnailSource } };
+    else if (scrapedPreview?.imageBase64) mediaInput = { image: Buffer.from(scrapedPreview.imageBase64, "base64") };
+    if (mediaInput && typeof sock.waUploadToServer === "function") {
+      const prepared = await prepareWAMessageMedia(mediaInput, { upload: sock.waUploadToServer, mediaTypeOverride: "thumbnail-link" });
+      const imageMessage = prepared?.imageMessage;
+      if (imageMessage?.jpegThumbnail) nativePreview.jpegThumbnail = Buffer.from(imageMessage.jpegThumbnail);
+      if (imageMessage) nativePreview.highQualityThumbnail = imageMessage;
+    }
+  } catch (error) {
+    console.warn("[LINK PREVIEW] Thumbnail preparation failed; sending a text link card:", error?.message || error);
+  }
+  return nativePreview;
+}
+
 function classifyDeliveryError(error) {
   const message = String(error?.message || error || "").toLowerCase();
   if (/rate.?limit|429|too many|throttl/.test(message)) return "rate_limited";
@@ -1004,7 +1047,9 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
     const mediaType = String(payload.mediaType || "image");
     const caption = String(payload.caption || "");
     const linkPreview = !media && !imageUrl ? await fetchLinkPreview(text || caption) : null;
-    if (!media && !imageUrl && linkPreview?.imageBase64) media = linkPreview.imageBase64;
+    const nativeLinkPreview = !media && !imageUrl && mode === "gcast"
+      ? await buildNativeLinkPreview(entry.sock, text || caption, linkPreview)
+      : null;
     const resolvedMediaType = media && !payload.mediaBase64 ? "image" : mediaType;
     const delayMs = Math.max(4000, Number(payload.delayMs || 5000));
 
@@ -1071,7 +1116,7 @@ export async function handleBlastAndJoinRoute(reqUrl, payload, { sessionId, crea
               caption: spunCaption,
             });
           } else {
-            await entry.sock.sendMessage(jid, { text: spunText });
+            await entry.sock.sendMessage(jid, { text: spunText, ...(nativeLinkPreview ? { linkPreview: nativeLinkPreview } : {}) });
           }
           job.sent++;
         } catch (err) {
@@ -1364,3 +1409,5 @@ export async function handleDirectPairRoute(reqUrl, payload, ctx) {
   const result = await requestPairingForSession(sessionId, payload.phone);
   return { ok: true, ...result };
 }
+
+// Group invite links use native WhatsApp preview metadata, not image-message attachments.
