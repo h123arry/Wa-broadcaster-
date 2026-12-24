@@ -1254,8 +1254,13 @@ export async function handleExtendedBridgeRoute(reqUrl, payload, ctx) {
     case "/group/invite_info": {
       requireConnected();
       const code = String(payload.code || "").replace(/^https?:\/\/chat\.whatsapp\.com\//, "").trim();
+      if (!/^[A-Za-z0-9_-]{10,}$/.test(code)) throw new Error("Invalid WhatsApp invite code.");
       const info = await sock.groupGetInviteInfo(code);
-      return { ok: true, id: info.id, subject: info.subject, size: info.size };
+      let thumbnailUrl = null;
+      if (info?.id && typeof sock.profilePictureUrl === "function") {
+        thumbnailUrl = await sock.profilePictureUrl(info.id, "image").catch(() => null);
+      }
+      return { ok: true, id: info.id, subject: info.subject, size: Number(info.size || 0), thumbnailUrl };
     }
 
     case "/group/revoke_code": {
