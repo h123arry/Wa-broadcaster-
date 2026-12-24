@@ -566,7 +566,12 @@ export function startTelegramController({ requestPairingForSession, reconnectSes
           preview = preview || { url: invite[0], title: "WhatsApp group", description: "", imageUrl: null, imageBase64: null };
           preview.groupInvite = { id: String(info?.id || ""), subject: String(info?.subject || preview.title || "WhatsApp group"), members: Number(info?.size || 0) };
           preview.title = preview.groupInvite.subject;
-          if (preview.groupInvite.members) preview.description = "👥 Members: " + preview.groupInvite.members;
+          preview.description = preview.groupInvite.members ? "👥 Members: " + preview.groupInvite.members : "";
+          // Resolve the invite's own group photo only. Do not enumerate session groups or admins.
+          if (preview.groupInvite.id && typeof sock.profilePictureUrl === "function") {
+            const groupPhoto = await sock.profilePictureUrl(preview.groupInvite.id, "image").catch(() => null);
+            if (groupPhoto) preview.imageUrl = groupPhoto;
+          }
         } catch (error) {
           console.warn("[GROUP INVITE PREVIEW] Metadata lookup failed:", error?.message || error);
         }
