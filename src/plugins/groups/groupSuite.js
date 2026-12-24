@@ -64,7 +64,7 @@ export default {
     },
     {
       name: "admins",
-      aliases: ["adminlist"],
+      aliases: ["adminlist", "staff", "tagadmins"],
       desc: "List and mention all current group admins",
       run: async ({ sock, jid, isGroup }, args) => {
         let target = jid;
@@ -121,7 +121,7 @@ export default {
     },
     {
       name: "invitelink",
-      aliases: ["gclink"],
+      aliases: ["gclink", "grouplink"],
       desc: "Fetch the group invite URL (requires bot admin rights)",
       run: async ({ sock, jid, isGroup, sender }) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
@@ -132,6 +132,7 @@ export default {
     },
     {
       name: "revokelink",
+      aliases: ["revoke"],
       desc: "Revoke and generate a fresh group invite URL",
       run: async ({ sock, jid, isGroup, sender }) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
@@ -142,7 +143,7 @@ export default {
     },
     {
       name: "mute",
-      aliases: ["lockgc"],
+      aliases: ["lockgc", "lockgroup"],
       desc: "Restrict group chat to admins only",
       run: async ({ sock, jid, isGroup, sender }) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
@@ -153,7 +154,7 @@ export default {
     },
     {
       name: "unmute",
-      aliases: ["unlockgc"],
+      aliases: ["unlockgc", "unlockgroup"],
       desc: "Allow all members to send messages in the group",
       run: async ({ sock, jid, isGroup, sender }) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
@@ -164,11 +165,12 @@ export default {
     },
     {
       name: "setsubject",
+      aliases: ["setname"],
       desc: "Change the group subject/title",
       run: async ({ sock, jid, isGroup, sender }, args) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
         if (!await requireGroupAdmin({ sock, jid, sender })) return;
-        if (!args.trim()) return sock.sendMessage(jid, { text: "⚠️ Usage: `.setsubject New Group Name`" });
+        if (!args.trim()) return sock.sendMessage(jid, { text: "⚠️ Usage: `!setsubject New Group Name`" });
         await sock.groupUpdateSubject(jid, args.trim());
         await sock.sendMessage(jid, { text: `✅ Group title updated to *${args.trim()}*.` });
       },
@@ -179,7 +181,7 @@ export default {
       run: async ({ sock, jid, isGroup, sender }, args) => {
         if (!isGroup) return sock.sendMessage(jid, { text: "⚠️ Use this inside a WhatsApp group." });
         if (!await requireGroupAdmin({ sock, jid, sender })) return;
-        if (!args.trim()) return sock.sendMessage(jid, { text: "⚠️ Usage: `.setdesc New description`" });
+        if (!args.trim()) return sock.sendMessage(jid, { text: "⚠️ Usage: `!setdesc New description`" });
         await sock.groupUpdateDescription(jid, args.trim());
         await sock.sendMessage(jid, { text: "✅ Group description updated." });
       },
