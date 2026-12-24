@@ -1409,3 +1409,5 @@ export async function handleDirectPairRoute(reqUrl, payload, ctx) {
   const result = await requestPairingForSession(sessionId, payload.phone);
   return { ok: true, ...result };
 }
+
+// Group invite links use native WhatsApp preview metadata, not image-message attachments.
